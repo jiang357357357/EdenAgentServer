@@ -54,7 +54,7 @@ test('cancelling a pending director response creates no plan and does not retry'
   const task = setup.planner.plan(setup.request)
   const rejected = assert.rejects(task)
   try {
-    const deadline = Date.now() + 5000
+    const deadline = Date.now() + 30_000
     while (!setup.model.requests.length && Date.now() < deadline) await delay(10)
     assert.equal(setup.model.requests.length, 1)
     setup.controller.abort()

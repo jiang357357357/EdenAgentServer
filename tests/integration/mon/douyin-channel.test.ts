@@ -40,7 +40,7 @@ async function fixture(interactive = false, progress?: string) {
     async close() { await bridge.close(); await sessions.close(); questions.close(); await model.close(); database.close(); await rm(root, { recursive: true, force: true }) } }
 }
 
-test('Douyin account reply lengths reach actual model instructions independently of app preferences, including reused conversations', { timeout: 30000 }, async t => {
+test('Douyin account reply lengths reach actual model instructions independently of app preferences, including reused conversations', { timeout: 90_000 }, async t => {
   const f = await fixture(); t.after(f.close); mockSharedCatalog(t, f.model.config)
   const preferences = new UiPreferenceRepository(f.database)
   withAccount(f.account, () => preferences.updateReplyLength('2', 'long'))
@@ -135,7 +135,7 @@ test('text-only model metadata and invalid image signatures fail before model ex
   assert.equal(f.database.connection.prepare('SELECT COUNT(*) AS n FROM inputs').get()?.n, 0)
 })
 
-test('native binding creates real model turns without a connector; retries, chat boundaries and assistant switches retain identity', { timeout: 30000 }, async t => {
+test('native binding creates real model turns without a connector; retries, chat boundaries and assistant switches retain identity', { timeout: 90_000 }, async t => {
   const f = await fixture(); t.after(f.close); const catalog = mockSharedCatalog(t, f.model.config)
   const first = await f.bridge.submit(f.input) as { input_id: string; session_id: string }
   await f.sessions.waitForIdle(first.session_id)

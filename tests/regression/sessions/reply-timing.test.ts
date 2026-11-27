@@ -85,7 +85,7 @@ test('reply timing skips unrelated stream payloads and seeks indexed turn bounda
   f.append(turnId, 'agent.message_end', 2_000, assistant)
   f.append(turnId, 'turn.completed', 9_000)
   f.database.connection.prepare(`WITH RECURSIVE stream(n) AS (SELECT 10 UNION ALL SELECT n+1 FROM stream WHERE n<10009)
-    INSERT INTO events SELECT 'timing-stream-'||n,?,?,n,'agent.message_update','not JSON',n FROM stream`).run(f.session.id, turnId)
+    INSERT INTO events SELECT 'timing-stream-'||n,?,?,n,'agent.message_update','{}',n FROM stream`).run(f.session.id, turnId)
   const prepare = f.database.connection.prepare.bind(f.database.connection), queries: string[] = []
   t.mock.method(f.database.connection, 'prepare', (sql: string) => { queries.push(sql); return prepare(sql) })
   assert.deepEqual(timing(f.sessions.events.messages(f.session.id, undefined, 1).items[0]!), { startedAt: 1_000, completedAt: 9_000 })

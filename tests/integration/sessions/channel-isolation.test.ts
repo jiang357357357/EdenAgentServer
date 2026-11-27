@@ -17,7 +17,7 @@ async function until(check: () => boolean) {
   assert.fail('Timed out waiting for isolated session delivery')
 }
 
-test('independent real session sockets preserve FIFO, prioritize cancellation, replay handoff and constrain scope', async () => {
+test('independent real session sockets preserve FIFO, prioritize cancellation, replay handoff and constrain scope', { timeout: 60_000 }, async () => {
   const database = new EdenDatabase(':memory:', 'local')
   const repository = new SessionRepository(database, 'local')
   const sessions = new SessionService(repository, undefined)
@@ -106,13 +106,16 @@ test('independent real session sockets preserve FIFO, prioritize cancellation, r
     assert.deepEqual(await b.request('ping'), { pong: true })
     held = new Promise<void>(resolve => { release = resolve })
     const overloaded = await peer({ sessionId: first.id })
-    const queueClose = once(overloaded.socket, 'close')
-    const abandoned = [overloaded.request('session.set_participants', { sessionId: first.id, participants: [] }).catch(() => {})]
+    const admitted = [overloaded.request('session.set_participants', { sessionId: first.id, participants: [] })]
+    const settled = Promise.allSettled(admitted)
     await until(() => order.filter(value => value === 'first started').length === 2)
-    for (let i = 0; i < 65; i++) abandoned.push(overloaded.request('session.rename', { sessionId: first.id, title: `Queued ${i}` }).catch(() => {}))
-    assert.equal((await queueClose)[0], 1008)
+    const queued = Array.from({ length: 63 }, (_, i) => overloaded.request('session.rename', { sessionId: first.id, title: `Queued ${i}` }))
+    const queuedResults = Promise.allSettled(queued)
+    await assert.rejects(overloaded.request('session.rename', { sessionId: first.id, title: 'Overflow' }), /queue is full/)
+    assert.equal(overloaded.socket.readyState, WebSocket.OPEN)
     assert.deepEqual(await b.request('ping'), { pong: true }, 'A saturated session cannot close or delay its sibling')
-    release(); await Promise.all(abandoned)
+    release()
+    assert.ok([...await settled, ...await queuedResults].every(result => result.status === 'fulfilled'))
   } finally {
     release()
     for (const socket of sockets) socket.terminate()

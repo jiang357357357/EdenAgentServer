@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { WebSocket } from 'ws'
-import { tokenProtocolPrefix, websocketProtocol } from '@eden/api'
+import { streamCompactedEvent, tokenProtocolPrefix, websocketProtocol } from '@eden/api'
 import { recordedModel } from '@eden/runtime-pi/testing'
 import { loadConfig } from '../../../src/bootstrap/config.ts'
 import { AccountRuntimes } from '../../../src/bootstrap/account-runtimes.ts'
@@ -21,6 +21,11 @@ async function until(predicate, label) {
     if (Date.now() > deadline) throw new Error(`Timeout waiting for ${label}`)
     await delay(10)
   }
+}
+
+function semanticIds(events) {
+  return events.flatMap(event =>
+    [streamCompactedEvent, 'agent.message_update'].includes(event.eventType ?? event.kind) ? [] : [event.id])
 }
 
 async function peer(baseUrl, capabilityToken, coreToken, sockets) {
@@ -71,7 +76,7 @@ test('two concurrent tool sessions retain independent channels through account r
     const config = { ...loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_PORT: '0',
       EDEN_AGENT_DATA_ROOT: path.join(root, 'storage'),
       EDEN_AGENT_TERMINAL_SETTINGS_PATH: path.join(root, 'terminal-settings.json'),
-    }), coreBaseUrl }
+    }), coreBaseUrl, monWorkspaceRoot: undefined }
     const runtimes = new AccountRuntimes(config)
     const http = createServer((_, response) => response.end('fixture'))
     const websocket = attachWebsocket(http, config, token => runtimes.resolve(token))
@@ -132,12 +137,12 @@ test('two concurrent tool sessions retain independent channels through account r
       const delivered = new Set(received.map(event => event.id))
       for (const session of sessions) {
         const history = runtime.services.repository.events.list(session.id, '0', 1000)
-        const queued = history.filter(event => !delivered.has(event.id))
+        const queued = history.filter(event => !delivered.has(event.id) && event.kind !== streamCompactedEvent)
         assert.ok(history.some(event => event.kind === 'operation.completed'))
         assert.ok(history.some(event => event.kind === 'turn.completed'))
         pending.push(...queued)
         assert.equal(await readFile(path.join(runtime.services.workspace.forSession(session.id).root(), `${session.name}.txt`), 'utf8'), session.name)
-        assert.deepEqual(sameAccount.events.filter(event => event.sessionId === session.id).map(event => event.id), history.map(event => event.id),
+        assert.deepEqual(semanticIds(sameAccount.events.filter(event => event.sessionId === session.id)), semanticIds(history),
           'Peer connection must receive each completed tool session before the browser refresh finishes')
       }
       await until(() => received.slice(before).some(event => event.eventType === 'turn.completed'),
@@ -150,14 +155,15 @@ test('two concurrent tool sessions retain independent channels through account r
       await refreshed
       await until(() => pending.every(event => received.some(value => value.id === event.id)), 'both session buffers delivered')
       await sameAccount.request('ping')
-      assert.deepEqual(new Set(received.map(event => event.id)), new Set(sameAccount.events.map(event => event.id)),
+      assert.deepEqual(new Set(semanticIds(received)), new Set(semanticIds(sameAccount.events)),
         'Independent session channels preserve all durable events; cross-session ordering is intentionally unconstrained')
       for (const [index, session] of sessions.entries()) {
         const history = await browser.transport.rpcRequest('event.list', { sessionId: session.id, afterSeq: '0', limit: 1000 })
         const live = received.filter(event => event.sessionId === session.id)
-        assert.deepEqual(live.map(event => event.id), history.items.map(event => event.id), 'No missing or duplicate events within a session')
+        assert.deepEqual(semanticIds(live), semanticIds(history.items), 'No missing or duplicate semantic events within a session')
         for (let offset = 1; offset < live.length; offset++)
-          assert.equal(BigInt(live[offset].seq), BigInt(live[offset - 1].seq) + 1n)
+          assert.equal(BigInt(live[offset].eventType === streamCompactedEvent ? live[offset].payload.firstSeq : live[offset].seq),
+            BigInt(live[offset - 1].seq) + 1n)
         assert.equal(live.filter(event => event.eventType === 'operation.started' && event.payload.name === 'write_file').length, 1)
         assert.ok(live.some(event => event.payload.message?.role === 'assistant'
           && JSON.stringify(event.payload.message.content).includes(`${session.name.toUpperCase()}_TOOL_COMPLETED`)))

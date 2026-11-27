@@ -11,8 +11,9 @@ test('account HTTP dispatch keeps the exact internal route allowlist', async () 
     qqChannelHttp: { handle: (request: IncomingMessage) => routed.push(`qq:${request.url}`) },
     selfAwakeHttp: { handle: (request: IncomingMessage) => routed.push(`wake:${request.url}`) },
   }
-  const accounts = new AccountHttp({ origin: 'local' } as ServerConfig,
-    { defaultRuntime: () => runtime } as unknown as AccountRuntimes)
+  const config = { origin: 'local' } as ServerConfig
+  const accounts = new AccountHttp(config,
+    { config, defaultRuntime: () => runtime } as unknown as AccountRuntimes)
   const response = {} as ServerResponse
   const qqPaths = ['turns', 'status', 'availability', 'permissions', 'permission-mode', 'upload', 'file', 'stage']
     .map(action => `/internal/channels/qq/${action}`)

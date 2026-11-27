@@ -59,7 +59,7 @@ test('reads use bounded indexed boundaries, ignore stream bodies and use exact e
   const input = f.inputs.claim(f.session.id)!
   f.database.connection.prepare('UPDATE turns SET created_at=999 WHERE id=?').run(input.turnId)
   f.database.connection.prepare(`WITH RECURSIVE stream(n) AS (SELECT 10 UNION ALL SELECT n+1 FROM stream WHERE n<10009)
-    INSERT INTO events SELECT 'timer-stream-'||n,?,?,n,'agent.message_update','not JSON',n FROM stream`).run(f.session.id, input.turnId)
+    INSERT INTO events SELECT 'timer-stream-'||n,?,?,n,'agent.message_update','{}',n FROM stream`).run(f.session.id, input.turnId)
   f.at(20000); f.inputs.finish(input)
   const original = f.database.connection.prepare.bind(f.database.connection), queries: string[] = []
   t.mock.method(f.database.connection, 'prepare', (sql: string) => { queries.push(sql); return original(sql) })

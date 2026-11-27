@@ -42,7 +42,7 @@ test('repeated desktop reminder requests reuse authentication with built-in rece
   const config = { ...loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_PORT: '0',
     MON_WORKSPACE_ROOT: directory,
     EDEN_AGENT_DATA_ROOT: path.join(directory, 'data'), EDEN_AGENT_TERMINAL_SETTINGS_PATH: path.join(directory, 'terminal.json') }),
-    coreBaseUrl: `http://127.0.0.1:${(core.address() as AddressInfo).port}` }
+    monWorkspaceRoot: undefined, coreBaseUrl: `http://127.0.0.1:${(core.address() as AddressInfo).port}` }
   const runtimes = new AccountRuntimes(config), host = createServer()
   const server = attachWebsocket(host, config, token => runtimes.resolve(token))
   let rpc: ReturnType<typeof createRealmRpc> | undefined

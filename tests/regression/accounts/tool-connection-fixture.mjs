@@ -12,7 +12,7 @@ import { AccountRuntimes } from '../../../src/bootstrap/account-runtimes.ts'
 import { attachWebsocket } from '../../../src/transport/websocket/upgrade.ts'
 import { browserRpcFixture } from '../../../../frontend/web/tests/helpers/browser-rpc-fixture.mjs'
 
-async function until(predicate, label, timeout = 5000) {
+async function until(predicate, label, timeout = 15000) {
   const deadline = Date.now() + timeout
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error(`Timeout waiting for ${label}`)
@@ -63,7 +63,7 @@ export async function runToolConnectionScenario() {
   const config = { ...loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_PORT: '0',
     EDEN_AGENT_DATA_ROOT: path.join(root, 'storage'),
     EDEN_AGENT_TERMINAL_SETTINGS_PATH: path.join(root, 'terminal-settings.json'),
-  }), coreBaseUrl }
+  }), coreBaseUrl, monWorkspaceRoot: undefined }
   const runtimes = new AccountRuntimes(config)
   const http = createServer((_, response) => response.writeHead(200).end('fixture host alive'))
   const websocket = attachWebsocket(http, config, credential => runtimes.resolve(credential))

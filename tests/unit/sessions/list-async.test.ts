@@ -131,7 +131,7 @@ test('session.list RPC awaits the async repository, preserves its schema and for
     return original(...args)
   })
   t.mock.method(repository, 'list', () => { throw new Error('The RPC must not run the synchronous list path') })
-  const service = { repository, isRunning: (id: string) => id === ids[2] } as SessionService
+  const service = { repository, isExecutionBusy: (id: string) => id === ids[2] } as SessionService
   const routes = sessionRoutes(service, controller.signal)
   const result = rpcMethods['session.list'].result.parse(await routes['session.list']!({ limit: 2 }))
   assert.deepEqual(result.map(session => session.id), ids.toReversed().slice(0, 2))

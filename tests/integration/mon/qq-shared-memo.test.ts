@@ -6,7 +6,7 @@ import { MemoRepository, MemoNotifications, MemoDeliveryRepository } from '../..
 import { InputRepository } from '../../../src/modules/sessions/input/input-repository.ts'
 import { qqGroupOrigin, sharedGroupRuntime } from '../../../src/modules/qq-channel/index.ts'
 import { withAccount } from '../../../src/modules/accounts/index.ts'
-import { account, sharedFixture, groupInput } from './qq-shared-support.ts'
+import { account, environment, sharedFixture, groupInput } from './qq-shared-support.ts'
 
 test('a group reminder retains its creator after another member speaks', { timeout: 30_000 }, async t => {
   const f = await sharedFixture([{ text: 'A 创建提醒' }, { text: 'B 提问' }]); t.after(f.close)
@@ -21,7 +21,8 @@ test('a group reminder retains its creator after another member speaks', { timeo
   const delivery = deliveries.claim()!; assert.ok(delivery)
   const inputs = new InputRepository(f.database, f.repository.events)
   const accepted = withAccount(account, () => inputs.enqueue(f.session.id, '提醒老师喝水', 'memo-input',
-    { job: { id: job.id, kind: job.kind } }, 'prompt', undefined, value => deliveries.attachInput(delivery, value.inputId)))
+    { sourceChannel: 'qq', environment, job: { id: job.id, kind: job.kind } },
+    'prompt', undefined, value => deliveries.attachInput(delivery, value.inputId)))
   const running = inputs.claim(f.session.id)!; assert.ok(running)
   assert.equal(qqGroupOrigin(f.database, f.session.id, accepted.turnId)?.contact_qq, '200001')
   const rendered = sharedGroupRuntime(f.database, running, '')

@@ -122,7 +122,7 @@ test('a 100 MB quoted group file reaches signed HTTP, its speaker input and the 
   const foreign = inputs.claim(other.id)!
   const reader = attachmentTool(new AttachmentRepository(database), attachments, other.id, foreign.turnId)
   await assert.rejects(reader.execute({ action: 'read', blobId: info.blobId },
-    { callId: 'foreign', signal: new AbortController().signal }), /当前输入/)
+    { callId: 'foreign', signal: new AbortController().signal }), /共享群输入无法确认附件作者/)
   const old = attachmentTool(new AttachmentRepository(database), attachments, session.id, accepted.turn_id)
   await assert.rejects(old.execute({ action: 'list' }, { callId: 'old', signal: new AbortController().signal }), /active input/)
 })
