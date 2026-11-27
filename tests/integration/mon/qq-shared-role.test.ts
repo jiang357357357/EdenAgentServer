@@ -2,9 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { withAccount } from '../../../src/modules/accounts/index.ts'
-import { QqGroupBridge } from '../../../src/modules/qq-channel/group-bridge.ts'
-import type { MonBindingService } from '../../../src/modules/mon/index.ts'
-import { account, identity, sharedFixture, groupInput } from './qq-shared-support.ts'
+import { account, sharedFixture, groupInput } from './qq-shared-support.ts'
 import { mockSharedCatalog } from './qq-shared-catalog.ts'
 
 test('role changes retain the shared conversation and explicitly invalidate its system prefix', { timeout: 30_000 }, async t => {
@@ -22,8 +20,6 @@ test('role changes retain the shared conversation and explicitly invalidate its 
   const estimates = f.database.connection.prepare("SELECT payload_json FROM events WHERE kind='model.request' ORDER BY seq").all()
     .map(row => JSON.parse(String(row.payload_json)).contextEstimate)
   assert.equal(estimates[1].promptCacheEpoch, estimates[0].promptCacheEpoch + 1)
-  const legacy = new QqGroupBridge(identity, f.database, f.sessions, {} as MonBindingService, new AbortController().signal)
-  assert.throws(() => legacy.submit({ ...groupInput(3), schema_version: 'qq-group-turn.v3', context: undefined }), /shared history/)
 })
 
 test('queued group inputs prevent a role change from changing their frozen author', { timeout: 30_000 }, async t => {

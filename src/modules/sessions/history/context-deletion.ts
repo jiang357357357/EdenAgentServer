@@ -1,12 +1,15 @@
 import { isDeepStrictEqual } from 'node:util'
-import { runtimeCheckpointSchema } from '@eden/api'
 import type { JsonValue, RuntimeCheckpoint } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
+import { restoreEventContent } from '@eden/store'
 import { removeCheckpointMessages } from '@eden/runtime-pi'
 import { projectActorTurnHistory } from '../../../model-prompts/actors.ts'
 import { publicMessage } from './public-message.ts'
 import { privateToolHistoryEntries, modelHistoryReceipts } from '../../tool-results/index.ts'
 import { legacyQqIdentity } from './legacy-qq-identity.ts'
+import type { AttachmentCheckpoint } from '../../attachments/index.ts'
+import { CheckpointStorage } from '../checkpoint-storage.ts'
+import { recoverActorConfidence } from './actor-confidence-recovery.ts'
 
 interface DeletedMessage {
   key: string
@@ -45,7 +48,8 @@ function deletedHistory(value: JsonValue, targets: DeletedMessage[]): boolean {
 
 /** Projection and eager rewrites share the durable deletion ledger, scoped to one session. */
 export class SessionContextDeletion {
-  constructor(private readonly database: EdenDatabase) {}
+  constructor(private readonly database: EdenDatabase, private readonly attachments?: AttachmentCheckpoint,
+    private readonly storage = new CheckpointStorage(database)) {}
 
   project(snapshot: RuntimeCheckpoint, actorId?: string): RuntimeCheckpoint {
     const targets = this.targets(snapshot.sessionId)
@@ -72,14 +76,13 @@ export class SessionContextDeletion {
   }
 
   private update(sessionId: string, serialized: string, actorId?: string): void {
-    const checkpoint = runtimeCheckpointSchema.parse(JSON.parse(serialized))
+    const stored = this.storage.decode(sessionId, serialized, actorId)
+    const checkpoint = this.attachments?.restore(stored) ?? stored
     if (checkpoint.sessionId !== sessionId) throw new Error('Deleted context checkpoint session mismatch')
-    const projected = this.project(checkpoint, actorId)
+    const projected = this.project(recoverActorConfidence(this.database, checkpoint, actorId), actorId)
     if (projected === checkpoint) return
-    if (actorId === undefined) this.database.connection.prepare('UPDATE runtime_checkpoints SET checkpoint_json=?,updated_at=? WHERE session_id=?')
-      .run(JSON.stringify(projected), Date.now(), sessionId)
-    else this.database.connection.prepare('UPDATE actor_checkpoints SET checkpoint_json=?,updated_at=? WHERE session_id=? AND assistant_id=?')
-      .run(JSON.stringify(projected), Date.now(), sessionId, actorId)
+    const persisted = this.attachments?.store(projected) ?? projected
+    this.storage.write(persisted, actorId)
   }
 
   private targets(sessionId: string): DeletedMessage[] {
@@ -99,7 +102,7 @@ export class SessionContextDeletion {
     if (legacy.length) {
       const receipts = this.database.connection.prepare(`SELECT payload_json FROM events WHERE session_id=?
         AND kind IN ('agent.message_end','actor.runtime.message_end') AND json_extract(payload_json,'$.message.role')='toolResult'`).all(sessionId)
-        .map(row => ({ message: object(JSON.parse(String(row.payload_json))).message ?? null }))
+        .map(row => ({ message: object(restoreEventContent(this.database.connection, JSON.parse(String(row.payload_json)))).message ?? null }))
       const projected = privateToolHistoryEntries([...receipts, ...legacy.map(target => ({ message: target.message }))],
         modelHistoryReceipts(this.database, sessionId)).slice(receipts.length)
       legacy.forEach((target, index) => target.variants.push(object(projected[index]).message ?? target.message))

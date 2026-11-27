@@ -1,5 +1,5 @@
 import WebSocket from 'ws'
-import { protocolVersion, rpcMethods, sessionEventSchema, tokenProtocolPrefix, websocketProtocol } from '@eden/api'
+import { protocolVersion, rpcMethods, sessionEventSchema, tokenProtocolPrefix, websocketProtocol, streamCompactionCapability } from '@eden/api'
 import type { RuntimeOrigin, SchemaRpcMethodMap, SessionEvent } from '@eden/api'
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; parse(value: unknown): unknown; timer: ReturnType<typeof setTimeout> }
@@ -35,7 +35,7 @@ export class TuiRpcClient {
         socket.once('open', open); socket.once('error', fail); socket.once('close', fail)
       })
       await this.request('initialize', { protocolVersion, runtimeOrigin: origin, clientName: 'eden-agent-tui',
-        clientVersion: '1', capabilities: ['session-events'], ...(core ? { coreToken: core } : {}) })
+        clientVersion: '1', capabilities: ['session-events', streamCompactionCapability], ...(core ? { coreToken: core } : {}) })
     } catch (error) { this.close(); throw error }
   }
 

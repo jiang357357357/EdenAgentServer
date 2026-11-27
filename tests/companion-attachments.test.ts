@@ -8,7 +8,7 @@ import { recordedModel } from '@eden/runtime-pi/testing'
 import { loadConfig } from '../src/bootstrap/config.ts'
 import { createServices } from '../src/bootstrap/services.ts'
 
-const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII='
+const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'
 
 test('production companion actors receive shared images and scoped files without sharing private tool results', async context => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-companion-attachments-'))
@@ -44,13 +44,13 @@ test('production companion actors receive shared images and scoped files without
   assert.ok(!planning.includes(data))
   assert.equal(first.requests.length, 2)
   assert.equal(second.requests.length, 1)
-  for (const request of [...first.requests, ...second.requests]) assert.ok(JSON.stringify(request).includes(`data:image/png;base64,${data}`))
+  for (const request of [...first.requests, ...second.requests]) assert.match(JSON.stringify(request), /data:image\/(jpeg|webp);base64,/)
   assert.match(JSON.stringify(first.requests[1]), /PRIVATE_FILE_TOOL_OBSERVATION/)
   assert.ok(!JSON.stringify(second.requests[0]).includes('PRIVATE_FILE_TOOL_OBSERVATION'))
   assert.match(JSON.stringify(second.requests[0]), /First public image reply/)
   const checkpoints = db.connection.prepare('SELECT assistant_id, checkpoint_json FROM actor_checkpoints ORDER BY assistant_id').all()
   assert.equal(checkpoints.length, 2)
-  assert.ok(checkpoints.every(row => String(row.checkpoint_json).includes(data)))
+  assert.ok(checkpoints.every(row => String(row.checkpoint_json).includes('eden.blob-image.v1') && !String(row.checkpoint_json).includes(data)))
   assert.ok(!String(checkpoints[1]?.checkpoint_json).includes('PRIVATE_FILE_TOOL_OBSERVATION'))
   assert.equal(services.directors.list(session.id)[0]?.status, 'completed')
   const messages = services.repository.events.messages(session.id, undefined, 100).items

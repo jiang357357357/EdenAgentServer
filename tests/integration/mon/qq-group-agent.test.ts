@@ -3,10 +3,13 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { EdenDatabase } from '@eden/store'
 import { SessionRepository, SessionService } from '../../../src/modules/sessions/index.ts'
+import type { AcceptedInput } from '../../../src/modules/sessions/index.ts'
 import { PermissionService } from '../../../src/modules/permissions/index.ts'
 import { NapcatClient } from '../../../src/modules/mon/napcat-client.ts'
 import { napcatTools } from '../../../src/modules/mon/napcat-tools.ts'
-import { QqGroupBridge } from '../../../src/modules/qq-channel/group-bridge.ts'
+import { QqSharedBridge } from '../../../src/modules/qq-channel/shared-bridge.ts'
+import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repository.ts'
+import { claimGroupFixture, groupInput } from './qq-shared-support.ts'
 import { MemoryScopes } from '../../../src/modules/memories/scope.ts'
 import type { MonBindingService } from '../../../src/modules/mon/index.ts'
 import { accountKey } from '../../../src/modules/accounts/index.ts'
@@ -19,7 +22,7 @@ const metadata = (target: string, mutating: boolean) => ({ description: 'test', 
 const actions = { get_group_info: metadata('group', false), set_group_name: metadata('group', true),
   get_login_info: metadata('account', false), send_private_msg: metadata('user', true) }
 
-function groupFixture() {
+function groupFixture(claim = true) {
   const database = new EdenDatabase(':memory:', 'mon'), repository = new SessionRepository(database, 'mon')
   const sent: Record<string, unknown>[] = []
   const fetcher: typeof fetch = async (_url, init) => {
@@ -31,14 +34,14 @@ function groupFixture() {
   const session = repository.create('Group', [{ assistantId: 1, characterId: 2 }],
     { channelAudience: 'qq_group', groupQq: '333333' }, { purpose: 'user_chat', sourceChannel: 'qq' })
   repository.ownership.assign(session.id, accountKey(identity.coreBaseUrl, identity.userId))
-  database.connection.prepare('INSERT INTO qq_group_sessions VALUES(?,?,?,?,?,?)')
-    .run(session.id, '111111', '333333', '222222', 0, Date.now())
+  new QqSharedRepository(database).bind(session.id, '111111', '333333')
+  const turnId = claim ? claimGroupFixture(database, repository, session.id, '111111', '333333', '222222').turnId : randomUUID()
   const permissions = new PermissionService(database, repository.events)
   permissions.setQqMode('111111', '222222', 'full_access', '333333')
   const client = new NapcatClient(repository, identity, fetcher)
-  const tools = napcatTools(client, permissions, session.id, randomUUID())
+  const tools = napcatTools(client, permissions, session.id, turnId)
   const context = { callId: 'group-call', signal: new AbortController().signal }
-  return { database, repository, session, sent, client, permissions, context,
+  return { database, repository, session, turnId, sent, client, permissions, context,
     tool: (name: string) => tools.find(tool => tool.name === name)!, close: () => database.close() }
 }
 
@@ -73,7 +76,7 @@ test('group permission is isolated from app/private takeover and supports pendin
   f.permissions.setQqMode('111111', '222222', 'takeover')
   f.permissions.setQqMode('111111', '222222', 'restricted', '333333')
   const controller = new AbortController()
-  const pending = f.permissions.request({ ...f.context, signal: controller.signal, sessionId: f.session.id, turnId: randomUUID() },
+  const pending = f.permissions.request({ ...f.context, signal: controller.signal, sessionId: f.session.id, turnId: f.turnId },
     'workspace.read', 'owner-files', {})
   await setImmediate()
   assert.equal(f.permissions.list()[0]?.state, 'pending')
@@ -94,7 +97,7 @@ for (const mode of ['restricted', 'full_access', 'takeover'] as const) {
     f.permissions.setQqMode('111111', '222222', mode, '333333')
     for (const sessionId of [privateSession.id, f.session.id]) {
       let executed = false
-      const task = f.permissions.request({ ...f.context, sessionId, turnId: randomUUID() },
+      const task = f.permissions.request({ ...f.context, sessionId, turnId: sessionId === f.session.id ? f.turnId : randomUUID() },
         'command.execute', 'fixture-terminal', {}).then(() => { executed = true })
       await setImmediate()
       if (mode === 'takeover') assert.equal(executed, true)
@@ -109,7 +112,7 @@ for (const mode of ['restricted', 'full_access', 'takeover'] as const) {
 }
 
 test('group bridge keeps input ownership while returning the shared progress stream', async t => {
-  const f = groupFixture(); t.after(f.close)
+  const f = groupFixture(false); t.after(f.close)
   const privateSession = f.repository.create('Private', [{ assistantId: 1, characterId: 2 }], null,
     { purpose: 'user_chat', sourceChannel: 'qq' })
   f.database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)')
@@ -117,16 +120,19 @@ test('group bridge keeps input ownership while returning the shared progress str
   const sessions = new SessionService(f.repository, undefined)
   t.after(() => sessions.close())
   const inputs = new InputRepository(f.database, f.repository.events)
-  t.mock.method(sessions, 'start', (sessionId: string, text: string, key?: string) => {
+  t.mock.method(sessions, 'start', (sessionId: string, text: string, key?: string, _environment?: unknown,
+    _kind?: unknown, _context?: unknown, commit?: (input: AcceptedInput) => void) => {
     assert.equal(sessionId, f.session.id)
-    return inputs.enqueue(sessionId, text, key!)
+    return inputs.enqueue(sessionId, text, key!, {}, 'prompt', undefined, commit)
   })
   const mon = { catalog: async () => { throw new Error('unexpected fresh binding') } } as unknown as MonBindingService
-  const bridge = new QqGroupBridge(identity, f.database, sessions, mon, f.context.signal)
+  const bridge = new QqSharedBridge(identity, f.database, sessions, mon, f.context.signal)
   const base = { user_id: '7', bot_qq: '111111', group_qq: '333333', contact_qq: '222222' }
-  const accepted = await bridge.submit({ ...base, schema_version: 'qq-group-turn.v3', message_id: 'msg-1', text: '群问题', assistant_id: 1, character_id: 2 }) as { input_id: string; turn_id: string }
+  const request = groupInput(1, base.contact_qq)
+  const accepted = await bridge.submit({ ...request, ...base, message_id: 'msg-1', text: '群问题',
+    context: { ...request.context, bot_qq: base.bot_qq, group_qq: base.group_qq } }) as { input_id: string; turn_id: string }
   const start = sessions.start as unknown as { mock: { calls: { arguments: unknown[] }[] } }
-  assert.match(String(start.mock.calls[0]!.arguments[2]), /qq-group:111111:333333:222222:msg-1/)
+  assert.equal(start.mock.calls[0]!.arguments[2], 'qq-shared:111111:333333:msg-1')
   f.database.connection.prepare("UPDATE inputs SET state='completed' WHERE id=?").run(accepted.input_id)
   f.repository.events.append(f.session.id, accepted.turn_id, 'permission.requested', { resource: 'private-secret' })
   f.repository.events.append(f.session.id, accepted.turn_id, 'qq.file_requested', { filename: 'private-file' })
@@ -140,5 +146,5 @@ test('group bridge keeps input ownership while returning the shared progress str
   f.database.connection.prepare("UPDATE inputs SET state='interrupted' WHERE id=?").run(accepted.input_id)
   assert.equal((bridge.status({ ...base, input_id: accepted.input_id }) as { status: string }).status, 'interrupted')
   assert.throws(() => bridge.status({ ...base, contact_qq: '999999', input_id: accepted.input_id }), /not found/)
-  assert.throws(() => bridge.submit({ ...base, user_id: '8', schema_version: 'qq-group-turn.v1', message_id: 'msg-2', text: 'x', assistant_id: 1, character_id: 2 }), /owner mismatch/)
+  assert.throws(() => bridge.submit({ ...request, user_id: '8' }), /owner mismatch/)
 })

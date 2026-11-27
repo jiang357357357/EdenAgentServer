@@ -2,7 +2,9 @@ import { serverVersion } from '../../version.ts'
 import type { RequestListener } from 'node:http'
 import type { RuntimeOrigin } from '@eden/api'
 
-interface HealthChecks { model: boolean; sessionFaults: number; memoryExtraction: boolean; accounts?: boolean; jobs?: boolean; selfAwake?: boolean; memoDelivery?: boolean }
+interface HealthChecks { model: boolean; sessionFaults: number; memoryExtraction: boolean;
+  sharedWorkspaceOwner?: 'core' | 'agent';
+  memoryHistoryRecovery?: 'idle' | 'running' | 'completed' | 'failed'; accounts?: boolean; jobs?: boolean; selfAwake?: boolean; memoDelivery?: boolean }
 
 export function healthHandler(origin: RuntimeOrigin, checks: () => HealthChecks, workspaceId?: string): RequestListener {
   return (request, response) => {

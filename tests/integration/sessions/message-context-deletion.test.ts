@@ -34,7 +34,8 @@ function object(value: JsonValue | undefined): Record<string, JsonValue> {
 }
 function messageId(event: DurableEvent): string { return String(object(event.payload).messageId ?? event.id) }
 function stored(repository: SessionRepository, sessionId: string): string {
-  return String(repository.database.connection.prepare('SELECT checkpoint_json FROM runtime_checkpoints WHERE session_id=?').get(sessionId)?.checkpoint_json)
+  const row = repository.database.connection.prepare('SELECT checkpoint_json FROM runtime_checkpoints WHERE session_id=?').get(sessionId)
+  return row ? JSON.stringify(repository.checkpointStorage.decode(sessionId, String(row.checkpoint_json))) : 'undefined'
 }
 
 test('deleting a complete reply removes every tool-loop phase from the next real request, with audit intact', async t => {

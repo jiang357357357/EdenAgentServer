@@ -33,6 +33,7 @@ export class OsTools {
   private closed = false
   calls = 0
   failures = 0
+  active = 0
   constructor(config: OsConfig) {
     this.recall = new RecallService(config); this.core = new OsCoreClient(config.identity); this.memos = new SemanticMemos(config.databasePath)
   }
@@ -42,6 +43,7 @@ export class OsTools {
   }
   async call(name: string, raw: unknown): Promise<State> {
     this.calls++
+    this.active++
     try {
       if (this.closed) throw new Error('本地能力服务已停止')
       const schema = osToolSchemas[name]
@@ -50,6 +52,7 @@ export class OsTools {
       if (name.startsWith('recall_')) return { success: true, data: await this.recall.call(name, input) }
       return await this.execute(name, input)
     } catch (error) { this.failures++; return { success: false, error: error instanceof Error ? error.message : '本地能力调用失败' } }
+    finally { this.active-- }
   }
   private async execute(name: string, input: State): Promise<State> {
     switch (name) {

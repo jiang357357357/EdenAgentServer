@@ -7,14 +7,14 @@ import type { SessionRepository } from '../sessions/index.ts'
 export class QuestionRepository {
   constructor(readonly sessions: SessionRepository) {}
 
-  create(sessionId: string, turnId: string, questions: QuestionItem[]) {
+  create(sessionId: string, turnId: string, questions: QuestionItem[], toolCallId?: string) {
     this.sessions.read(sessionId)
-    const request: QuestionRequest = { id: randomUUID(), sessionId, turnId, state: 'pending', questions, createdAt: Date.now() }
+    const request: QuestionRequest = { id: randomUUID(), sessionId, turnId, state: 'pending', questions, createdAt: Date.now(), ...(toolCallId ? { toolCallId } : {}) }
     const event = this.sessions.database.transaction(() => {
       const count = this.sessions.database.connection.prepare("SELECT COUNT(*) AS count FROM question_requests WHERE session_id=? AND state='pending'").get(sessionId)
       if (Number(count?.count) >= 64) throw new Error('Too many pending questions in this session')
-      this.sessions.database.connection.prepare('INSERT INTO question_requests VALUES (?, ?, ?, ?, ?, NULL, ?, NULL)')
-        .run(request.id, sessionId, turnId, request.state, JSON.stringify(questions), request.createdAt)
+      this.sessions.database.connection.prepare('INSERT INTO question_requests (id,session_id,turn_id,state,questions_json,answers_json,created_at,resolved_at,tool_call_id) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?)')
+        .run(request.id, sessionId, turnId, request.state, JSON.stringify(questions), request.createdAt, toolCallId ?? null)
       return this.sessions.events.insert(sessionId, turnId, 'question.requested', toJson(request))
     })
     return { request, event }
@@ -25,7 +25,8 @@ export class QuestionRepository {
     if (!row) throw new Error('Question request not found')
     this.sessions.ownership.assert(String(row.session_id))
     return { id: String(row.id), sessionId: String(row.session_id), turnId: String(row.turn_id), state: String(row.state),
-      questions: questionAskSchema.parse({ questions: JSON.parse(String(row.questions_json)) }).questions, createdAt: Number(row.created_at) }
+      questions: questionAskSchema.parse({ questions: JSON.parse(String(row.questions_json)) }).questions, createdAt: Number(row.created_at),
+      ...(typeof row.tool_call_id === 'string' ? { toolCallId: row.tool_call_id } : {}) }
   }
 
   pending(sessionId?: string): QuestionRequest[] {

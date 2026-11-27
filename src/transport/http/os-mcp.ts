@@ -8,6 +8,7 @@ const call = z.object({ name: z.string(), arguments: z.unknown().optional() })
 
 /** Stateless Streamable HTTP, retaining the existing local Core/MCP contract. */
 export class OsMcpEndpoint {
+  busy(): number { return this.active.size }
   private readonly active = new Set<Promise<void>>()
   private closed = false
   constructor(private readonly tools: OsTools, private readonly componentVersion: string) {}

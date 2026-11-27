@@ -8,6 +8,7 @@ import { generatedSkillSnapshot } from './generated-snapshot.ts'
 import { SkillRepository } from './repository.ts'
 import { probeHostExecution, type ExternalCommandSandbox } from '@eden/execution'
 import { SystemSkillCatalog } from './system-catalog.ts'
+import { DeadlineExceeded } from '../../foundation/deadline.ts'
 import path from 'node:path'
 export class SkillService {
   private executionAvailable = false
@@ -46,6 +47,7 @@ export class SkillService {
     const task = (async () => {
       const results = await Promise.allSettled([this.executionOwner ? this.executionOwner.refreshSystem(false) : this.refreshSystem(true), this.projectCatalog?.load(this.abort.signal)])
       const failures = results.filter(result => result.status === 'rejected')
+      if (failures.length === 1 && failures[0]!.reason instanceof DeadlineExceeded) throw failures[0]!.reason
       if (failures.length) throw new Error(failures.map(result => String(result.reason instanceof Error ? result.reason.message : result.reason)).join('; '))
       this.refreshFailure = undefined
       await Promise.all([...this.workspaces.values()].map(service => service.refresh().catch(() => {})))
@@ -64,7 +66,8 @@ export class SkillService {
   }
   get codeToolsAvailable(): boolean { return (this.executionOwner?.codeToolsAvailable ?? this.executionAvailable) && !this.abort.signal.aborted }
   async start() {
-    await this.refresh()
+    try { await this.refresh() }
+    catch (error) { if (!(error instanceof DeadlineExceeded)) throw error }
     const result = await probeHostExecution()
     this.abort.signal.throwIfAborted()
     this.executionAvailable = result.available

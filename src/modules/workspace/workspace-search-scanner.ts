@@ -2,11 +2,11 @@ import { open, readdir } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import path from 'node:path'
-import { workspaceFile, workspaceRoot } from './workspace-path.ts'
+import { isWorkspaceBackupPath, workspaceFile, workspaceRoot } from './workspace-path.ts'
 import { SEARCH_CONTENT_LIMIT, SEARCH_ENTRY_LIMIT, SEARCH_FILE_LIMIT } from './workspace-search-contracts.ts'
 import type { SearchRequest, SearchSnapshot, SearchStopReason } from './workspace-search-contracts.ts'
 
-const skipped = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.eden-shared-backups'])
+const skipped = new Set(['.git', 'node_modules', 'dist', 'build', '.next'])
 interface SearchState extends SearchSnapshot { pending: string[]; needle: string; limit: number }
 
 function limitReason(state: SearchState): SearchStopReason | undefined {
@@ -47,6 +47,7 @@ async function searchFileContents(filename: string, relative: string, state: Sea
 
 async function searchEntry(root: string, directory: string, entry: Dirent, state: SearchState,
   report: (value: SearchSnapshot) => Promise<void>): Promise<void> {
+  if (isWorkspaceBackupPath(entry.name)) return
   const filename = path.join(directory, entry.name)
   if (entry.isDirectory()) {
     if (!skipped.has(entry.name)) state.pending.push(filename)
@@ -74,6 +75,7 @@ export async function scanWorkspace(request: SearchRequest, report: (value: Sear
   const root = workspaceRoot(request.root, [])
   if (root !== (request.expectedRoot ?? request.root)) throw new Error('Workspace path changed; select it again')
   const start = workspaceFile(root, request.requested)
+  if (isWorkspaceBackupPath(path.relative(root, start))) throw new Error('恢复目录不参与工作区搜索')
   const state: SearchState = { pending: [start], matches: [], scannedFiles: 0, visitedEntries: 0, skippedFiles: 0,
     needle: request.query.toLocaleLowerCase(), limit: request.limit }
   while (state.pending.length && !limitReason(state)) {

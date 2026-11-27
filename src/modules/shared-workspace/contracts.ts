@@ -41,10 +41,13 @@ export interface SharedLanRuntime {
   network(): SharedNetwork
   invite(): { code: string; expiresAt: number }
   pair(code: string, address?: string): Promise<{ paired: true }>
-  connectHost(code: string, address?: string): Promise<{ paired: true; deviceId: string }>
+  connectHost(code: string, address?: string, expectedHostDeviceId?: string): Promise<{ paired: true; deviceId: string }>
+  connectDeployedHost(host: HostAdministrator & { name: string }, key: string, address: string): Promise<{ paired: true; deviceId: string }>
   hosts(): Promise<{ hosts: SharedHost[] }>
+  removeHosts(hostDeviceIds: string[]): void
   hostRequest<T>(hostDeviceId: string, method: string, path: string, body?: unknown): Promise<T>
   deploymentIdentity(): HostAdministrator
+  deploymentHostIdentities(address: string): Promise<HostAdministrator[]>
   acceptsSpace(spaceId: string): boolean
   revoke(deviceId: string): void
 }

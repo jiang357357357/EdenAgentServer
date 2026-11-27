@@ -77,7 +77,7 @@ test('permission denial, invalid image, foreign attachment and ambiguous source 
   assert.equal(f.requests.length, 0)
   f.database.connection.prepare('UPDATE qq_group_sessions SET allow_actions=1').run()
   f.permissions.setQqMode('111111', '222222', 'full_access', '333333')
-  await assert.rejects(f.execute('remember_character_sticker', { ...metadata, blobId: randomUUID() }), /current input/)
+  await assert.rejects(f.execute('remember_character_sticker', { ...metadata, blobId: randomUUID() }), /不存在|无法确认附件作者/)
   await assert.rejects(f.execute('remember_character_sticker', { ...metadata, blobId: f.attachment.id, imageUrl: f.base + '/image.gif' }), /exactly one/)
   f.image(Buffer.from('not an image'))
   await assert.rejects(f.execute('remember_character_sticker', { ...metadata, imageUrl: f.base + '/image.gif' }), /signature/)

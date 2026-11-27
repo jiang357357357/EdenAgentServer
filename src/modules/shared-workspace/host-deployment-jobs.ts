@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { SharedHostDeploymentInput, SharedHostDeploymentJob } from '@eden/api'
 import { normalizeSharedHostAddress } from '@eden/shared-workspace'
-import type { SharedLanRuntime } from './contracts.ts'
+import type { HostAdministrator, SharedLanRuntime } from './contracts.ts'
 import { createHostDeployment, hostInstallerTemplate } from './host-deployment.ts'
 import { connectSsh, sshNodeScript } from './host-ssh.ts'
 import { sshSystemArchitecture, sshNodeNeedsPrivateLibraries } from './host-ssh-command.ts'
@@ -10,22 +10,30 @@ import { uploadHostRuntimes } from './host-runtime-upload.ts'
 const messages = {
   connecting: '正在连接 SSH', dependencies: '正在自动准备 Node.js 和 MonPM', preflight: '正在检查系统和安装目录',
   uploading: '正在上传并校验共享主机文件', starting: '正在通过 MonPM 启动共享主机',
-  pairing: '主机已启动，正在从本机连接并登记管理员', done: '共享主机已部署并连接',
+  pairing: '主机已登记本机为唯一管理员子机，正在验证连接', done: '共享主机已部署并连接，本机为唯一管理员子机',
 }
 const failures: Record<string, string> = {
   linux_required: 'SSH 自动部署当前支持 Linux 云主机', node_version: '云主机需要 Node.js 22.23.1 或更新版本',
   monpm_missing: '自动准备的 MonPM 无法运行，请检查系统兼容性与目录权限', monpm_version: '部署包中的 MonPM 不支持当前协议，请更新完整 DLC',
   runtime_corrupt: '主机已有运行环境校验失败，请检查安装目录；原服务保持现状',
   unsafe_path: '安装目录的归属、层级或符号链接不符合要求，请选择当前 SSH 用户的独立目录',
-  wrong_owner: '此目录由另一台子机部署，请使用原管理员子机或选择新目录',
   unmanaged_directory: '目标目录包含其他文件或其他 MonPM 应用，请选择空目录',
   deployment_busy: '该目录正在部署，请稍后重试', hash_mismatch: '上传文件校验失败',
+  host_identity_mismatch: '此访问地址已有配对身份。请使用保留原主机身份的安装目录，或为新主机使用不同的访问地址和端口。',
+  host_identity_missing: '安装目录中有资料库数据库，但主机身份文件缺失。请先恢复原主机身份。',
+  host_identity_invalid: '安装目录中的主机身份文件无法读取。请检查文件权限或恢复原主机身份。',
+  deployment_recovery_required: '上次部署尚有未完成的恢复材料，请先检查云端 .deployment-backup 与服务状态',
   host_not_ready: 'MonPM 已尝试启动，但共享主机尚未就绪，请检查远端日志和端口',
 }
-interface Job { value: SharedHostDeploymentJob; controller: AbortController }
+interface Job { value: SharedHostDeploymentJob; controller: AbortController; host?: HostAdministrator & { name: string }; registrationId?: string }
 function deploymentFailure(job: SharedHostDeploymentJob, error: unknown): string {
   const message = error instanceof Error ? error.message : '主机部署失败'
-  return job.phase === 'pairing' ? `共享主机已启动，但连接或管理员配对未完成：${message}。请检查访问地址、共享端口和云防火墙，再重新连接已启动的主机` : message
+  return job.phase === 'pairing' ? `共享主机已登记本机为管理员，但连接验证失败：${message}。请检查访问地址、共享端口和云防火墙，再到已连接的云主机刷新状态` : message
+}
+
+function assertDeploymentHost(host: HostAdministrator, expected: HostAdministrator[]) {
+  if (expected.length && !expected.some(identity => identity.deviceId === host.deviceId && identity.publicKey === host.publicKey))
+    throw new Error(failures.host_identity_mismatch)
 }
 
 /** Owned by one verified account's LAN identity; credentials exist only inside the running operation. */
@@ -94,7 +102,11 @@ export class HostDeploymentJobs {
   }
   private receiveReady(job: Job, event: Record<string, unknown>) {
     if (typeof event.directory === 'string' && event.directory.length <= 4096) this.update(job, { directory: event.directory })
-    if (typeof event.code === 'string' && event.code.length <= 4096) this.update(job, { pairingCode: event.code, hostStarted: true })
+    if (event.event === 'ready' && event.registrationId === job.registrationId && typeof event.deviceId === 'string'
+      && typeof event.publicKey === 'string' && typeof event.name === 'string') {
+      job.host = { deviceId: event.deviceId, publicKey: event.publicKey, name: event.name }
+      this.update(job, { deviceId: event.deviceId, hostStarted: true })
+    }
   }
   private async run(job: Job, input: SharedHostDeploymentInput): Promise<void> {
     const signal = job.controller.signal
@@ -103,6 +115,9 @@ export class HostDeploymentJobs {
     let remoteFailure = ''
     try {
       const runtime = await this.options.runtime(), administrator = runtime.deploymentIdentity()
+      const expectedHostIdentities = await runtime.deploymentHostIdentities(input.publicAddress)
+      const registration = { id: randomUUID(), key: randomBytes(32).toString('base64url'), name: runtime.network().name }
+      job.registrationId = registration.id
       const [host, installer] = await Promise.all([createHostDeployment(administrator), hostInstallerTemplate()])
       this.assertActive(); signal.throwIfAborted()
       client = await connectSsh(input, signal)
@@ -111,7 +126,8 @@ export class HostDeploymentJobs {
       uploaded = await uploadHostRuntimes(client, this.options.runtimeBundleRoot?.(), architecture, signal, this.uploadProgress(job))
       const usePrivateLibraries = await sshNodeNeedsPrivateLibraries(client, uploaded.node.path, signal)
       const payload = { directory: input.directory, name: input.name, servicePort: input.servicePort,
-        publicAddress: input.publicAddress, monpmPath: uploaded.monpm.path, installService: input.installService, administrator, contentBase64: host.contentBase64,
+        publicAddress: input.publicAddress, monpmPath: uploaded.monpm.path, installService: input.installService, administrator, registration,
+        expectedHostIdentities, contentBase64: host.contentBase64,
         runtime: { id: uploaded.id, node: uploaded.node, monpm: uploaded.monpm, libstdcpp: uploaded.libstdcpp,
           libgcc: uploaded.libgcc, notices: uploaded.notices, usePrivateLibraries },
         sha256: createHash('sha256').update(Buffer.from(host.contentBase64, 'base64')).digest('hex') }
@@ -121,11 +137,11 @@ export class HostDeploymentJobs {
       await uploaded.cleanup(); uploaded = undefined
       client.end(); client = undefined
       this.assertActive(); signal.throwIfAborted()
-      if (!job.value.pairingCode) throw new Error('云主机未返回有效配对邀请')
+      if (!job.host) throw new Error('云主机未确认本次管理员登记，请更新配套共享资料库 DLC')
+      assertDeploymentHost(job.host, expectedHostIdentities)
       this.update(job, { phase: 'pairing', message: messages.pairing })
-      const paired = await runtime.connectHost(job.value.pairingCode, input.publicAddress)
+      const paired = await runtime.connectDeployedHost(job.host, registration.key, input.publicAddress)
       signal.throwIfAborted(); this.assertActive()
-      delete job.value.pairingCode
       this.update(job, { state: 'succeeded', phase: 'done', message: messages.done, deviceId: paired.deviceId })
     } catch (error) {
       if (!signal.aborted) this.update(job, { state: 'failed', message: remoteFailure || deploymentFailure(job.value, error) })

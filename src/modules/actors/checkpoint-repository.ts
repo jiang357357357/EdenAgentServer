@@ -12,7 +12,7 @@ export class ActorCheckpointRepository {
     try {
       const row = this.sessions.database.connection.prepare('SELECT checkpoint_json FROM actor_checkpoints WHERE session_id=? AND assistant_id=?')
         .get(sessionId, id)
-      return row ? this.sessions.restoreModelCheckpoint(runtimeCheckpointSchema.parse(JSON.parse(String(row.checkpoint_json))), id) : undefined
+      return row ? this.sessions.restoreModelCheckpoint(this.sessions.checkpointStorage.decode(sessionId, String(row.checkpoint_json), id), id) : undefined
     } catch (error) { throw new RuntimePersistenceError('角色检查点读取失败', error) }
   }
 
@@ -20,8 +20,11 @@ export class ActorCheckpointRepository {
     this.sessions.assertContextReady(sessionId)
     try {
       const rows = this.sessions.database.connection.prepare('SELECT assistant_id,checkpoint_json FROM actor_checkpoints WHERE session_id=?').all(sessionId)
-      for (const row of rows) assertRuntimeCheckpoint(this.sessions.restoreModelCheckpoint(
-        runtimeCheckpointSchema.parse(JSON.parse(String(row.checkpoint_json))), String(row.assistant_id)), sessionId)
+      for (const row of rows) {
+        const id = String(row.assistant_id)
+        const checkpoint = this.sessions.checkpointStorage.decode(sessionId, String(row.checkpoint_json), id)
+        assertRuntimeCheckpoint(this.sessions.restoreModelCheckpoint(checkpoint, id), sessionId)
+      }
     } catch (error) { throw new RuntimePersistenceError('角色检查点恢复检查失败', error) }
   }
 
@@ -30,11 +33,9 @@ export class ActorCheckpointRepository {
     const id = String(actorIdSchema.parse(assistantId))
     const parsed = runtimeCheckpointSchema.parse(snapshot)
     if (parsed.sessionId !== sessionId) throw new Error('Actor checkpoint session mismatch')
-    const checkpoint = this.sessions.modelCheckpoint(parsed, id)
+    const checkpoint = this.sessions.storedCheckpoint(this.sessions.modelCheckpoint(parsed, id))
     const event = this.sessions.database.transaction(() => {
-      this.sessions.database.connection.prepare(`INSERT INTO actor_checkpoints VALUES (?, ?, ?, ?)
-        ON CONFLICT(session_id, assistant_id) DO UPDATE SET checkpoint_json=excluded.checkpoint_json, updated_at=excluded.updated_at`)
-        .run(sessionId, id, JSON.stringify(checkpoint), Date.now())
+      this.sessions.checkpointStorage.write(checkpoint, id)
       return this.sessions.events.insert(sessionId, turnId, 'actor.checkpoint', { assistantID: assistantId, entries: checkpoint.entries.length })
     })
     this.sessions.events.publish(event)

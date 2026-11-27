@@ -6,8 +6,8 @@ export function imageMime(mime: string): RuntimeImage['mimeType'] | undefined {
   return undefined
 }
 
-/** Signature check only; image decoding remains the model provider's responsibility. */
-export function assertImageSignature(bytes: Buffer, mime: RuntimeImage['mimeType']): void {
+/** Cheap signature check; attachment admission additionally performs a bounded full raster decode. */
+export function detectImageMime(bytes: Buffer): RuntimeImage['mimeType'] | undefined {
   const hex = bytes.subarray(0, 12).toString('hex')
   const valid = {
     'image/png': hex.startsWith('89504e470d0a1a0a'),
@@ -15,5 +15,8 @@ export function assertImageSignature(bytes: Buffer, mime: RuntimeImage['mimeType
     'image/gif': bytes.subarray(0, 6).toString('ascii') === 'GIF87a' || bytes.subarray(0, 6).toString('ascii') === 'GIF89a',
     'image/webp': bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP',
   }
-  if (!valid[mime]) throw new Error('Attachment image signature does not match its MIME')
+  return (Object.keys(valid) as RuntimeImage['mimeType'][]).find(mime => valid[mime])
+}
+export function assertImageSignature(bytes: Buffer, mime: RuntimeImage['mimeType']): void {
+  if (detectImageMime(bytes) !== mime) throw new Error('Attachment image signature does not match its MIME')
 }

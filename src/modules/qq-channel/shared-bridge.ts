@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { attachmentRefsSchema, QQ_FILE_MAX_ATTACHMENTS, qqSharedContextSchema, qqSharedMessageSchema, toJson } from '@eden/api'
+import { attachmentRefsSchema, QQ_FILE_MAX_ATTACHMENTS, qqSharedContextSchema, qqSharedMessageSchema } from '@eden/api'
 import type { MonServiceIdentity } from '@eden/integrations'
 import { MonClient, acquireMonServiceToken } from '@eden/integrations'
 import type { EdenDatabase } from '@eden/store'
@@ -69,9 +69,10 @@ export class QqSharedBridge {
       if (!this.repository.previousAccepted(sessionId, input.context.previous_source_key)) throw new Error('Previous group input has not been accepted')
       this.repository.ingest(sessionId, input.context.messages)
       const commit = (accepted: import('../sessions/contracts.ts').AcceptedInput) => this.repository.admit(sessionId, accepted, input.context)
+      const context = { kind: 'qq_shared' as const, payload: input.context }
       const accepted = await withAccount(account, () => input.attachments.length
-        ? this.sessions.startWithAttachments(sessionId, input.text, input.attachments, key, undefined, commit, toJson(input.context))
-        : this.sessions.start(sessionId, input.text, key, undefined, 'prompt', toJson(input.context), commit))
+        ? this.sessions.startWithAttachments(sessionId, input.text, input.attachments, key, undefined, commit, context)
+        : this.sessions.start(sessionId, input.text, key, undefined, 'prompt', context, commit))
       return { accepted: true, session_id: sessionId, input_id: accepted.inputId, turn_id: accepted.turnId, status: accepted.state }
     })
   }
@@ -121,9 +122,6 @@ export class QqSharedBridge {
       this.sessions.repository.events.append(previous, null, 'qq.role.changed', { text: sharedGroupRoleChanged })
       return previous
     }
-    const busy = this.database.connection.prepare(`SELECT 1 FROM qq_group_sessions g JOIN inputs i ON i.session_id=g.session_id
-      WHERE g.bot_qq=? AND g.group_qq=? AND i.state IN ('queued','running') LIMIT 1`).get(input.bot_qq, input.group_qq)
-    if (busy) throw new Error('Wait for existing group member tasks before switching to shared history')
     const { token, participant } = await this.author(input)
     const session = withAccount(account, () => this.sessions.repository.create('QQ 群聊', [participant],
       { sessionPurpose: 'user_chat', sourceChannel: 'qq', botQq: input.bot_qq, groupQq: input.group_qq,

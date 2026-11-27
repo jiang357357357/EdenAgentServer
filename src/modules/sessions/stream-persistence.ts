@@ -12,6 +12,13 @@ interface Previous { seq: string; message: JsonValue; partial?: JsonValue; depth
 export class StreamPersistence {
   private readonly previous = new Map<string, Previous>()
 
+  checkpointDue(event: DurableEvent): boolean {
+    const payload = event.payload
+    return event.kind === 'agent.message_update' && isObject(payload) && typeof payload.messageId === 'string'
+      && isObject(payload.message) && isObject(payload.assistantMessageEvent)
+      && (this.previous.get(this.key(event))?.depth ?? 0) >= snapshotInterval
+  }
+
   encode(event: DurableEvent): JsonValue {
     const payload = event.payload
     if (!event.kind.endsWith('.message_update') || !isObject(payload) || !isObject(payload.message)) return payload
@@ -32,7 +39,7 @@ export class StreamPersistence {
     if (!isObject(payload)) return
     const key = this.key(event)
     if (event.kind.endsWith('.message_end')) { this.previous.delete(key); return }
-    if (['turn.completed', 'turn.failed', 'input.interrupted'].includes(event.kind)) {
+    if (['turn.completed', 'turn.failed', 'input.interrupted', 'input.cancelled'].includes(event.kind)) {
       const prefix = `${event.sessionId}:${event.turnId}:`
       for (const candidate of this.previous.keys()) if (candidate.startsWith(prefix)) this.previous.delete(candidate)
       return

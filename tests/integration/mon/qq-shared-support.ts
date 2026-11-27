@@ -1,15 +1,32 @@
 import { recordedModel } from '@eden/runtime-pi/testing'
 import type { RuntimeTool } from '@eden/runtime-pi'
+import type { JsonValue, QqSharedContext } from '@eden/api'
+import { toJson } from '@eden/api'
 import { EdenDatabase } from '@eden/store'
+import { randomUUID } from 'node:crypto'
 import { SessionRepository, SessionService } from '../../../src/modules/sessions/index.ts'
 import { accountKey, withAccount } from '../../../src/modules/accounts/index.ts'
 import { QqSharedBridge } from '../../../src/modules/qq-channel/shared-bridge.ts'
 import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repository.ts'
+import { InputRepository } from '../../../src/modules/sessions/input/input-repository.ts'
 import type { MonBindingService } from '../../../src/modules/mon/index.ts'
 
 export const identity = { coreBaseUrl: 'https://fixture.invalid', userId: '7', secret: 'shared-group-test' }
 export const account = { key: accountKey(identity.coreBaseUrl, '7'), userId: '7', coreBaseUrl: identity.coreBaseUrl }
 export const environment = { sourceChannel: 'qq', channelAudience: 'qq_group', botQq: '100001', groupQq: '300001', locale: 'zh-CN', timezone: 'Asia/Shanghai' }
+
+export function claimGroupFixture(database: EdenDatabase, repository: SessionRepository, sessionId: string,
+  bot: string, group: string, operator: string, metadata: Record<string, JsonValue> = {}, text = '群内问题') {
+  const key = randomUUID(), inputs = new InputRepository(database, repository.events)
+  const shared = new QqSharedRepository(database)
+  const context: QqSharedContext = { schema_version: 'qq-group-shared.v1', bot_qq: bot, group_qq: group,
+    operator_qq: operator, speaker_name: operator, speaker_permission: 'allowed', source_key: key,
+    sequence: 1, previous_source_key: null, messages: [] }
+  inputs.enqueue(sessionId, text, key, { ...metadata, sourceChannel: 'qq',
+    environment: { channelAudience: 'qq_group', botQq: bot, groupQq: group }, channelContext: toJson(context) },
+  'prompt', undefined, accepted => shared.admit(sessionId, accepted, context))
+  return inputs.claim(sessionId)!
+}
 
 export async function sharedFixture(scripts: Parameters<typeof recordedModel>[0], tools: (sessionId: string, turnId: string) => RuntimeTool[] = () => [],
   configure?: () => Promise<unknown>) {

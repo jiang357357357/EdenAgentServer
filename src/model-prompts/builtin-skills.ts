@@ -4,6 +4,7 @@ import { STICKER_GUIDE } from './stickers.ts'
 import { VIDEO_GUIDE } from './video.ts'
 import { CUA_SKILL_GUIDE, CUA_SKILL_TOOLS } from './cua-skill.ts'
 import { UI_PLUGIN_SKILL_GUIDE } from './ui-plugin-skill.ts'
+import { DOUYIN_SKILL_GUIDE, DOUYIN_SKILL_NAME, DOUYIN_TOOL_DESCRIPTIONS } from './douyin-tools.ts'
 
 /** Instruction content only: execution schemas and permissions belong to their tools. */
 export const BUILTIN_SKILL_GUIDES = [
@@ -18,9 +19,13 @@ export const BUILTIN_SKILL_GUIDES = [
     profiles: ['user_chat', 'self_awake', 'subagent'], content: VIDEO_GUIDE,
   },
   {
-    name: 'character-stickers', description: '查询、发送和收藏当前角色的表情包，可寻找图片链接补充素材，支持 App 与 QQ。',
+    name: 'character-stickers', description: '查询、发送和收藏当前角色的表情包，可寻找图片链接补充素材，支持 App、QQ 与抖音。',
     tools: ['list_character_stickers', 'remember_character_sticker', 'send_character_sticker', 'delete_character_sticker'],
     profiles: ['user_chat'], content: STICKER_GUIDE,
+  },
+  {
+    name: DOUYIN_SKILL_NAME, displayName: '抖音', description: '在抖音会话中读取消息和作品评论、点赞收藏、分享作品及发送附件。',
+    tools: Object.keys(DOUYIN_TOOL_DESCRIPTIONS), profiles: ['user_chat'], content: DOUYIN_SKILL_GUIDE,
   },
   {
     name: 'eden-browser', description: '检查本地或公开网页的实际渲染、DOM、页面错误与截图。',

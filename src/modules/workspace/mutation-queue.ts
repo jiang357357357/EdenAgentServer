@@ -1,24 +1,26 @@
 import path from 'node:path'
+import { createDeadline, DeadlineExceeded } from '../../foundation/deadline.ts'
 
 export interface WorkspaceMutationTarget { path: string; kind: 'file' | 'directory' }
+type Mutation = { target: WorkspaceMutationTarget | undefined; completed: Set<() => void> }
 
 /** Only overlapping host mutations wait; external editors and arbitrary shell side effects remain outside this contract. */
 export class WorkspaceMutationQueue {
-  private readonly pending = new Set<{ target: WorkspaceMutationTarget | undefined; done: Promise<void> }>()
+  private readonly pending = new Set<Mutation>()
 
   async run<T>(signal: AbortSignal, work: () => Promise<T>, target?: WorkspaceMutationTarget): Promise<T> {
     signal.throwIfAborted()
-    const previous = Promise.all([...this.pending].filter(item => overlaps(item.target, target)).map(item => item.done)).then(() => undefined)
-    let release!: () => void
-    const gate = new Promise<void>(resolve => { release = resolve })
-    const entry = { target, done: previous.then(() => gate) }
+    const previous = [...this.pending].filter(item => overlaps(item.target, target))
+    const entry: Mutation = { target, completed: new Set() }
     this.pending.add(entry)
-    void entry.done.then(() => this.pending.delete(entry))
     try {
       await waitForPrevious(previous, signal)
       signal.throwIfAborted()
       return await work()
-    } finally { release() }
+    } finally {
+      this.pending.delete(entry)
+      for (const completed of entry.completed) completed()
+    }
   }
 }
 
@@ -34,13 +36,28 @@ function overlaps(left?: WorkspaceMutationTarget, right?: WorkspaceMutationTarge
   return (left.kind === 'directory' && contains(first, second)) || (right.kind === 'directory' && contains(second, first))
 }
 
-async function waitForPrevious(previous: Promise<void>, signal: AbortSignal): Promise<void> {
-  let abort!: () => void
-  const cancelled = new Promise<never>((_, reject) => {
-    abort = () => reject(new Error('Workspace operation cancelled while queued'))
-    signal.addEventListener('abort', abort, { once: true })
-    if (signal.aborted) abort()
+async function waitForPrevious(previous: Mutation[], signal: AbortSignal): Promise<void> {
+  if (previous.length === 0) return
+  const deadline = createDeadline(30_000, '等待之前的工作区写入超时，本次写入未开始', signal)
+  await new Promise<void>((resolve, reject) => {
+    let remaining = previous.length
+    const cleanup = () => {
+      deadline.clear()
+      deadline.signal.removeEventListener('abort', abort)
+      for (const item of previous) item.completed.delete(completed)
+    }
+    const completed = () => {
+      if (--remaining !== 0) return
+      cleanup()
+      resolve()
+    }
+    const abort = () => {
+      cleanup()
+      const reason: unknown = deadline.signal.reason
+      reject(reason instanceof DeadlineExceeded ? reason : new Error('Workspace operation cancelled while queued'))
+    }
+    for (const item of previous) item.completed.add(completed)
+    deadline.signal.addEventListener('abort', abort, { once: true })
+    if (deadline.signal.aborted) abort()
   })
-  try { await Promise.race([previous, cancelled]) }
-  finally { signal.removeEventListener('abort', abort) }
 }

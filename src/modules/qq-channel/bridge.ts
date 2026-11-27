@@ -7,7 +7,7 @@ import type { PermissionService } from '../permissions/index.ts'
 import { QqPermissionModeConflict } from '../permissions/index.ts'
 import type { BlobService } from '../blobs/index.ts'
 import type { AttachmentService } from '../attachments/index.ts'
-import { attachmentRefsSchema, QQ_FILE_MAX_BYTES, QQ_FILE_MAX_BASE64_LENGTH, QQ_GROUP_CONTEXT_PROTOCOL, QQ_GROUP_CONTEXT_LEGACY_PROTOCOL,
+import { attachmentRefsSchema, QQ_FILE_MAX_BYTES, QQ_FILE_MAX_BASE64_LENGTH, QQ_SHARED_HISTORY_PROTOCOL,
   QQ_FILE_MAX_ATTACHMENTS, QQ_FILE_MAX_INPUT_BYTES, replyLengthSchema } from '@eden/api'
 import { loadMonCatalog } from '../mon/index.ts'
 import type { MonBindingService } from '../mon/index.ts'
@@ -15,7 +15,6 @@ import { z } from 'zod'
 import { qqTurnStatus } from './reply-status.ts'
 import { QqPrivateSessionBindings } from './private-session.ts'
 import { resolveQqPermission } from './permission-bridge.ts'
-import { isGroupChannelInput, QqGroupBridge } from './group-bridge.ts'
 import { QqSharedBridge } from './shared-bridge.ts'
 import { qqSharedInput } from './turn-origin.ts'
 
@@ -46,14 +45,12 @@ const permissionModeInput = z.object({ user_id: z.string(), bot_qq: qq, contact_
 export class QqChannelBridge {
   private tail: Promise<unknown> = Promise.resolve()
   private readonly abort = new AbortController()
-  private readonly group: QqGroupBridge
   private readonly shared: QqSharedBridge
   private readonly privateSessions: QqPrivateSessionBindings
   constructor(readonly identity: MonServiceIdentity, readonly database: EdenDatabase,
     private readonly sessions: SessionService, private readonly mon: MonBindingService,
     private readonly permissions: PermissionService, private readonly blobs: BlobService,
     private readonly attachments: AttachmentService) {
-    this.group = new QqGroupBridge(identity, database, sessions, mon, this.abort.signal)
     this.shared = new QqSharedBridge(identity, database, sessions, mon, this.abort.signal)
     this.privateSessions = new QqPrivateSessionBindings(identity, database, sessions, mon, this.abort.signal)
   }
@@ -110,10 +107,6 @@ export class QqChannelBridge {
     const input = fileInput.parse(raw)
     if (input.user_id !== this.identity.userId) throw new Error('QQ channel owner mismatch')
     const row = input.group_qq ? qqSharedInput(this.database, input.input_id, input.bot_qq, input.group_qq, input.contact_qq)
-      ?? this.database.connection.prepare(`SELECT i.session_id,i.turn_id FROM inputs i
-      JOIN qq_group_sessions q ON q.session_id=i.session_id
-      WHERE i.id=? AND q.bot_qq=? AND q.group_qq=? AND q.operator_qq=?`)
-      .get(input.input_id, input.bot_qq, input.group_qq, input.contact_qq)
       : this.database.connection.prepare(`SELECT i.session_id,i.turn_id FROM inputs i
       JOIN qq_channel_conversations q ON q.session_id=i.session_id
       WHERE i.id=? AND q.bot_qq=? AND q.contact_qq=?`).get(input.input_id, input.bot_qq, input.contact_qq)
@@ -133,7 +126,7 @@ export class QqChannelBridge {
     })
   }
 
-  async close(): Promise<void> { this.abort.abort(); await Promise.all([this.tail.catch(() => {}), this.group.close(), this.shared.close()]) }
+  async close(): Promise<void> { this.abort.abort(); await Promise.all([this.tail.catch(() => {}), this.shared.close()]) }
 
   ingestGroupHistory(raw: unknown): Promise<unknown> { return this.shared.ingest(raw) }
   cancelGroupInput(raw: unknown): Promise<unknown> { return this.shared.cancel(raw) }
@@ -154,16 +147,16 @@ export class QqChannelBridge {
     const result = await loadMonCatalog(new MonClient(this.identity.coreBaseUrl, token), input.assistant_id, this.abort.signal)
     if (String(result.catalog.character.id) !== String(input.character_id)) throw new Error('QQ bound character does not match assistant')
     return { available: Boolean(result.binding), reason: result.binding ? null : 'NO_MODEL', qq_permission_protocol: 'conversation.v1',
-      // Keep the legacy single value for older Core clients; new clients negotiate the full list.
-      qq_group_context_protocol: QQ_GROUP_CONTEXT_LEGACY_PROTOCOL,
-      qq_group_context_protocols: [QQ_GROUP_CONTEXT_LEGACY_PROTOCOL, QQ_GROUP_CONTEXT_PROTOCOL],
-      qq_shared_history_protocol: 'qq-group-shared.v1',
+      qq_shared_history_protocol: QQ_SHARED_HISTORY_PROTOCOL,
       assistant_id: String(result.catalog.assistant.id) }
   }
 
   submit(raw: unknown): Promise<unknown> {
-    if (raw && typeof raw === 'object' && 'schema_version' in raw && raw.schema_version === 'qq-group-turn.v5') return this.shared.submit(raw)
-    if (isGroupChannelInput(raw)) return this.group.submit(raw)
+    if (raw && typeof raw === 'object' && 'group_qq' in raw) {
+      if (!('schema_version' in raw) || raw.schema_version !== 'qq-group-turn.v5')
+        throw new Error('QQ群聊仅支持共享历史协议 qq-group-turn.v5，请同步更新 Core')
+      return this.shared.submit(raw)
+    }
     const input = submitInput.parse(raw)
     if (input.user_id !== this.identity.userId) throw new Error('QQ channel owner mismatch')
     const task = this.tail.then(async () => {
@@ -198,13 +191,13 @@ export class QqChannelBridge {
       const refs = pending.flatMap(item => attachmentRefsSchema.parse(JSON.parse(String(item.attachments_json))))
         .concat(input.attachments)
       if (refs.length > QQ_FILE_MAX_ATTACHMENTS) throw new Error('本轮文件超过 4 个，请先只发文字处理已暂存文件')
+      const context = { kind: 'qq_private' as const, payload: { reply_length: input.reply_length, prompt_mode_enabled: input.prompt_mode_enabled } }
       const accepted = await withAccount(account, () => refs.length
         ? this.sessions.startWithAttachments(sessionId, input.text, refs, key, undefined, () => {
           this.database.connection.prepare(`DELETE FROM qq_channel_pending_files
             WHERE owner_id=? AND bot_qq=? AND contact_qq=?`).run(input.user_id, input.bot_qq, input.contact_qq)
-        }, { reply_length: input.reply_length, prompt_mode_enabled: input.prompt_mode_enabled })
-        : this.sessions.start(sessionId, input.text, key, undefined, 'prompt',
-          { reply_length: input.reply_length, prompt_mode_enabled: input.prompt_mode_enabled }))
+        }, context)
+        : this.sessions.start(sessionId, input.text, key, undefined, 'prompt', context))
       return { accepted: true, session_id: sessionId, input_id: accepted.inputId, turn_id: accepted.turnId,
         status: accepted.state, expired_files: expiredCount }
     })
@@ -213,9 +206,7 @@ export class QqChannelBridge {
   }
 
   status(raw: unknown): unknown {
-    if (raw && typeof raw === 'object' && 'input_id' in raw && typeof raw.input_id === 'string'
-      && this.database.connection.prepare('SELECT 1 FROM qq_group_inputs WHERE input_id=?').get(raw.input_id)) return this.shared.status(raw)
-    if (isGroupChannelInput(raw)) return this.group.status(raw)
+    if (raw && typeof raw === 'object' && 'group_qq' in raw) return this.shared.status(raw)
     const input = statusInput.parse(raw)
     if (input.user_id !== this.identity.userId) throw new Error('QQ channel owner mismatch')
     const row = this.database.connection.prepare(`SELECT i.session_id,i.turn_id,i.state,t.error FROM inputs i

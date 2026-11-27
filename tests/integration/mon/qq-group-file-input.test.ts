@@ -21,6 +21,7 @@ import type { SkillRepository } from '../../../src/modules/skills/index.ts'
 import type { MonBindingService } from '../../../src/modules/mon/index.ts'
 import { QqChannelBridge } from '../../../src/modules/qq-channel/bridge.ts'
 import { QqChannelHttp } from '../../../src/transport/http/qq-channel.ts'
+import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repository.ts'
 
 test('a 100 MB quoted group file reaches signed HTTP, its speaker input and the scoped model attachment tool', async t => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'eden-qq-group-file-')))
@@ -49,8 +50,7 @@ test('a 100 MB quoted group file reaches signed HTTP, its speaker input and the 
   const session = withAccount(account, () => repository.create('QQ group file', [{ assistantId: 1, characterId: 2 }],
     { channelAudience: 'qq_group', botQq: source.bot_qq, groupQq: source.group_qq, contactQq: source.contact_qq },
     { purpose: 'user_chat', sourceChannel: 'qq' }))
-  database.connection.prepare('INSERT INTO qq_group_sessions VALUES(?,?,?,?,?,?)')
-    .run(session.id, source.bot_qq, source.group_qq, source.contact_qq, 0, Date.now())
+  new QqSharedRepository(database).bind(session.id, source.bot_qq, source.group_qq)
   const mon = { catalog: async () => { throw new Error('must reuse the existing group binding') } } as unknown as MonBindingService
   const bridge = new QqChannelBridge(identity, database, sessions, mon, permissions, blobs, attachments)
   const handler = new QqChannelHttp('mon', bridge)
@@ -82,9 +82,10 @@ test('a 100 MB quoted group file reaches signed HTTP, its speaker input and the 
   const info = await uploaded.json() as { blobId: string; mime: string; byteLength: number; sha256: string }
   assert.equal(info.byteLength, QQ_FILE_MAX_BYTES); assert.equal(info.sha256, sha256)
   readInput.blobId = info.blobId
-  const input = { ...source, schema_version: 'qq-group-turn.v4', message_id: 'reply-1', quoted_message_id: 'file-1',
-    context: { schema_version: 'qq-group-context.v1', bot_qq: source.bot_qq, group_qq: source.group_qq,
-      operator_qq: source.contact_qq, speaker_name: 'Group member', messages: [], summaries: [] },
+  const input = { ...source, schema_version: 'qq-group-turn.v5', message_id: 'reply-1', quoted_message_id: 'file-1',
+    context: { schema_version: 'qq-group-shared.v1', bot_qq: source.bot_qq, group_qq: source.group_qq,
+      operator_qq: source.contact_qq, speaker_name: 'Group member', speaker_permission: 'allowed', messages: [],
+      source_key: 'core-1', sequence: 1, previous_source_key: null },
     text: 'Read my quoted file', assistant_id: 1, character_id: 2,
     attachments: [{ blobId: info.blobId, mime: info.mime, filename: 'large.bin' }] }
   const response = await post('/internal/channels/qq/turns', input)
@@ -105,8 +106,12 @@ test('a 100 MB quoted group file reaches signed HTTP, its speaker input and the 
   assert.throws(() => bridge.status({ ...source, contact_qq: '200003', input_id: accepted.input_id }), /not found/)
   const replay = await bridge.submit(input) as { input_id: string }
   assert.equal(replay.input_id, accepted.input_id)
-  await assert.rejects(bridge.submit({ ...input, attachments: [{ blobId: privateBlob.id, mime: privateBlob.mime }] }), /different content or attachments/)
-  assert.throws(() => bridge.submit({ ...input, schema_version: 'qq-group-turn.v1' }), /v2 protocol/)
+  await assert.rejects(bridge.submit({ ...input, attachments: [{ blobId: privateBlob.id, mime: privateBlob.mime }] }), /changed its identity or content/)
+  for (const version of [1, 2, 3, 4]) {
+    const retired = await post('/internal/channels/qq/turns', { ...input, group_qq: '300002', schema_version: `qq-group-turn.v${version}` })
+    assert.equal(retired.status, 400)
+    assert.match((await retired.json() as { error: string }).error, /仅支持共享历史协议/)
+  }
   assert.throws(() => bridge.submit({ ...input, quoted_message_id: undefined }), /quoted file message/)
   assert.throws(() => bridge.submit({ ...input, attachments: Array(5).fill(input.attachments[0]) }), /Too big/)
   const other = withAccount(account, () => repository.create('Other speaker', [{ assistantId: 1, characterId: 2 }],

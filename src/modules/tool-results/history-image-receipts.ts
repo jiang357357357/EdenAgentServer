@@ -1,4 +1,5 @@
 import type { EdenDatabase } from '@eden/store'
+import { restoreEventContent } from '@eden/store'
 import type { JsonValue, RuntimeCheckpoint } from '@eden/api'
 import { validCheckpointImage } from '@eden/runtime-pi'
 
@@ -35,7 +36,7 @@ export function checkpointImageReceipts(database: EdenDatabase, snapshot: Runtim
     AND json_extract(payload_json,'$.toolCallId')=? ORDER BY seq`)
   for (const { name, call } of needed.values()) {
     for (const row of statement.all(snapshot.sessionId, call)) {
-      const event = object(JSON.parse(String(row.payload_json)) as JsonValue)
+      const event = object(restoreEventContent(database.connection, JSON.parse(String(row.payload_json))))
       if (event?.toolName === name && event.result !== undefined) selected.push({ message: {
         role: 'toolResult', toolName: name, toolCallId: call, details: event.result } })
     }

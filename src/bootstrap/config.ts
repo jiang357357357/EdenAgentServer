@@ -22,7 +22,7 @@ export interface ServerConfig {
   os?: OsConfig | undefined
   monWorkspaceRoot?: string
   workspaceId?: string
-  account?: import('../modules/accounts/index.ts').Account
+  account?: import('../modules/accounts/index.ts').Account | undefined
   coreBaseUrl?: string | undefined
   defaultWorkspaceRoot?: string
   privateDataRoots?: string[]
@@ -41,6 +41,8 @@ export interface ServerConfig {
   terminalSettingsPath?: string
   systemSkillRoots?: string[]
   web: WebConfig
+  activity?: { requests: number }
+  maintenance?: boolean
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): ServerConfig {
@@ -56,6 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
   const token = capabilityToken(env)
   const allowedOrigins = (env.EDEN_AGENT_ALLOWED_ORIGINS ?? 'http://127.0.0.1:40091,http://localhost:40091,edenagent://app').split(',').map(value => value.trim()).filter(Boolean)
   return {
+    activity: { requests: 0 },
     memoryModelPath: memoryModelPath(env, dataRoot),
     videoRuntimeRoot: optionalAbsolutePath(env.EDEN_AGENT_VIDEO_RUNTIME_ROOT),
     os,

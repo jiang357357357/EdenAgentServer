@@ -14,16 +14,18 @@ import { WorkspaceService } from '../../../src/modules/workspace/index.ts'
 import { VideoService, VideoSources, VideoContextBackend, defaultVideoRuntimeRoot, videoTools } from '../../../src/modules/video/index.ts'
 import type { VideoBackend } from '../../../src/modules/video/backend.ts'
 import { modelTool } from '../../../src/modules/tool-results/index.ts'
+import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repository.ts'
+import { claimGroupFixture } from '../mon/qq-shared-support.ts'
 
 export const runtimeRoot = process.env.EDEN_AGENT_VIDEO_RUNTIME_ROOT ?? defaultVideoRuntimeRoot()
-export async function videoFixture(backend: VideoBackend = new VideoContextBackend(runtimeRoot), channel: 'app' | 'qq' | 'group' = 'app') {
+export async function videoFixture(backend: VideoBackend = new VideoContextBackend(runtimeRoot), channel: 'app' | 'qq' | 'group' | 'douyin' = 'app') {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-video-'))
   const workspaceRoot = path.join(root, 'workspace'); await mkdir(workspaceRoot)
   const origin = channel === 'app' ? 'local' : 'mon'
   const db = new EdenDatabase(':memory:', origin)
   const sessions = new SessionRepository(db, origin), inputs = new InputRepository(db, sessions.events)
-  const session = sessions.create('视频测试', channel === 'app' ? [] : [{ assistantId: 1 }], null, { purpose: 'user_chat', sourceChannel: channel === 'app' ? 'app' : 'qq' })
-  if (channel === 'group') db.connection.prepare('INSERT INTO qq_group_sessions VALUES(?,?,?,?,?,?)').run(session.id, '111111', '333333', '222222', 0, Date.now())
+  const session = sessions.create('视频测试', channel === 'app' ? [] : [{ assistantId: 1 }], null, { purpose: 'user_chat', sourceChannel: channel === 'app' ? 'app' : channel === 'douyin' ? 'douyin' : 'qq' })
+  if (channel === 'group') new QqSharedRepository(db).bind(session.id, '111111', '333333')
   if (channel === 'qq') db.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)').run('111111', '222222', session.id, Date.now())
   const permissions = new PermissionService(db, sessions.events)
   permissions.setMode('takeover'); permissions.setQqMode('111111', '222222', 'takeover')
@@ -33,16 +35,22 @@ export async function videoFixture(backend: VideoBackend = new VideoContextBacke
   const attachments = new AttachmentService(blobs), repository = new AttachmentRepository(db)
   const service = new VideoService(path.join(root, 'video'), backend, new VideoSources(repository, attachments))
   let active: ReturnType<InputRepository['claim']>
-  const scope = (actorId?: string | number) => ({ sessionId: session.id, turnId: active!.turnId, qq: channel !== 'app', ...(actorId === undefined ? {} : { actorId }) })
+  const acceptInput = (text: string, snapshots: unknown = []) => {
+    const metadata = { attachments: toJson(snapshots) }
+    if (channel === 'group') return claimGroupFixture(db, sessions, session.id, '111111', '333333', '222222', metadata, text)
+    inputs.enqueue(session.id, text, randomUUID(), metadata)
+    return inputs.claim(session.id)
+  }
+  const scope = (actorId?: string | number) => ({ sessionId: session.id, turnId: active!.turnId, qq: channel === 'qq' || channel === 'group', ...(actorId === undefined ? {} : { actorId }) })
   const tools = (actorId?: string | number) => videoTools(service, permissions, workspace, scope(actorId)).map(modelTool)
-  return { root, db, sessions, session, inputs, workspace, workspaceRoot, blobs, attachments, permissions, service, tools,
+  return { root, db, sessions, session, inputs, workspace, workspaceRoot, blobs, attachments, permissions, service, tools, scope,
     async accept(bytes: Buffer, filename = 'video.mp4', mime = 'video/mp4') {
       if (active) inputs.finish(active)
       const blob = await blobs.put(bytes, mime), snapshots = await attachments.snapshot([{ blobId: blob.id, filename, mime }])
-      inputs.enqueue(session.id, '查看视频', randomUUID(), toJson({ attachments: snapshots })); active = inputs.claim(session.id)
+      active = acceptInput('查看视频', snapshots)
       return blob
     },
-    next() { if (active) inputs.finish(active); inputs.enqueue(session.id, '继续查看', randomUUID()); active = inputs.claim(session.id) },
+    next() { if (active) inputs.finish(active); active = acceptInput('继续查看') },
     async execute(name: string, input: Record<string, unknown>, actorId?: string | number, signal = AbortSignal.timeout(180000)) {
       const tool = tools(actorId).find(value => value.name === name)!
       return tool.execute(input, { callId: randomUUID(), signal })

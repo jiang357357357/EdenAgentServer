@@ -1,19 +1,43 @@
 import type { SharedClientFactory, SharedLanRuntime, SharedRemote } from './contracts.ts'
 import { HostDeploymentJobs } from './host-deployment-jobs.ts'
+import { createHostDeployment } from './host-deployment.ts'
 import path from 'node:path'
 import { SharedPostureSelection, type SharedPosture } from './posture-selection.ts'
+import { SharedSuspension } from './suspension.ts'
 
 /** One listener, pairing identity and catalog per local account; folders share this owner. */
 export class SharedLanOwner {
   private runtime: SharedLanRuntime | undefined
   private opening: Promise<SharedLanRuntime> | undefined
   private factory: SharedClientFactory | undefined
-  private stopping: Promise<void> = Promise.resolve()
+  private readonly suspension = new SharedSuspension()
   private closed = false
   private transition: Promise<unknown> | undefined
   readonly posture: SharedPostureSelection
   readonly remote: SharedRemote
   readonly deployments: HostDeploymentJobs
+
+  async invite(hostDeviceId: string | undefined, requirePublishing: () => void) {
+    const runtime = await this.ensure()
+    if (!hostDeviceId || hostDeviceId === runtime.network().deviceId) return runtime.invite()
+    requirePublishing()
+    return runtime.hostRequest(hostDeviceId, 'POST', 'pairing/invite')
+  }
+
+  async removeHosts(ids: string[], assertCurrentWorkspace: () => void) {
+    const runtime = await this.ensure()
+    assertCurrentWorkspace()
+    runtime.removeHosts(ids)
+    return { removed: true as const }
+  }
+
+  async exportHost(requirePublishing: () => void) {
+    const runtime = await this.ensure()
+    const result = await createHostDeployment(runtime.deploymentIdentity())
+    requirePublishing()
+    return result
+  }
+
   constructor(private readonly options: { dataRoot: string; active(): boolean; canPublish(): boolean;
     load(): Promise<SharedClientFactory>; runtime?: SharedLanRuntime; runtimeBundleRoot?(): string | undefined; accountKey?: string }) {
     this.posture = new SharedPostureSelection(path.join(options.dataRoot, 'posture.json'), options.accountKey ?? '')
@@ -48,7 +72,7 @@ export class SharedLanOwner {
   }
   async ensure(): Promise<SharedLanRuntime> {
     if (this.closed || !this.options.active()) throw new Error('局域网共享未启用或本机账号未连接')
-    await this.stopping
+    await this.suspension.wait()
     if (this.transition) throw new Error('共享姿态正在切换，请稍后重试')
     if (this.closed || !this.options.active()) throw new Error('局域网共享连接已关闭')
     if (this.runtime) { await this.runtime.start(); return this.runtime }
@@ -68,8 +92,7 @@ export class SharedLanOwner {
   }
   suspend(): Promise<void> {
     this.deployments.suspend()
-    const work = this.stopping.catch(() => undefined).then(async () => { await this.opening?.catch(() => undefined); await this.runtime?.suspend() })
-    this.stopping = work; return work
+    return this.suspension.start(async () => { await this.opening?.catch(() => undefined); await this.runtime?.suspend() })
   }
   async close() { this.closed = true; await this.suspend(); await this.runtime?.close() }
 }

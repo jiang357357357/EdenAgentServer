@@ -6,7 +6,7 @@ import { PromptModeRepository } from '../prompt-mode/index.ts'
 import { createPromptModeSnapshot } from '../../model-prompts/prompt-mode.ts'
 import { withAccount } from '../accounts/index.ts'
 import { randomUUID } from 'node:crypto'
-import { toJson, QQ_FILE_MAX_INPUT_BYTES } from '@eden/api'
+import { toJson, QQ_FILE_MAX_INPUT_BYTES, DOUYIN_VIDEO_MAX_BYTES } from '@eden/api'
 import type { JsonValue, AttachmentRef, AttachmentSnapshot } from '@eden/api'
 import { createIsolatedRuntime as createRuntime, RuntimeCancellationError } from '@eden/runtime-pi'
 import type { EdenRuntime, RuntimeModel, RuntimeTool } from '@eden/runtime-pi'
@@ -15,9 +15,10 @@ import { SessionRepository } from './session-repository.ts'
 import { InputRepository } from './input/input-repository.ts'
 import { runtimeCallbacks } from './turn/runtime-callbacks.ts'
 import { sessionPromptContent } from './turn/session-prompt.ts'
+import { channelTaskState } from './turn/channel-task-state.ts'
 import { SignalRepository } from './input/signal-repository.ts'
 import { modelDescriptor, assertModelSnapshot } from './turn/model-snapshot.ts'
-import { inputAttachments, type AttachmentService } from '../attachments/index.ts'
+import { inputAttachments, AttachmentRepository, attachmentSessionContext, type AttachmentService } from '../attachments/index.ts'
 import { InputAdmissions } from './input/admissions.ts'
 import { InputResubmissionRepository } from './input/resubmission-repository.ts'
 import type { MemoryRecall } from '../memories/index.ts'
@@ -25,7 +26,9 @@ import { SessionTitleService } from './session-title-service.ts'
 import { isCompanionInput, isStandaloneSelfAwakeTurn, runtimeStopReason, transientTurnInput, turnRecallQuery } from './turn/single-turn-context.ts'
 import { SessionFaults, sessionFailureReason, userCancelledExecution, explicitlyCancelledExecution } from './session-faults.ts'
 import { recoverSessionStorage } from './session-storage-recovery.ts'
-import { sharedGroupRuntime, copySharedInput } from '../qq-channel/index.ts'
+import { sharedGroupRuntime, copySharedInput, assertQqGroupRoom } from '../qq-channel/index.ts'
+import { waitForSignal } from '../../foundation/deadline.ts'
+import { turnInputMetadata, type TurnInputContext } from '../../foundation/turn-input-context.ts'
 
 export class SessionService {
   private readonly inputs: InputRepository
@@ -35,6 +38,7 @@ export class SessionService {
   private readonly runtimes = new Map<string, EdenRuntime>()
   private readonly controllers = new Map<string, AbortController>()
   private readonly stopping = new Set<string>()
+  private readonly cancellations = new Map<string, Promise<boolean>>()
   private readonly editing = new Set<string>()
   private readonly idleActions = new SessionIdleActions()
   private readonly queuedActions = new SessionQueuedActions()
@@ -42,6 +46,8 @@ export class SessionService {
   private descendantStop: ((sessionId: string) => Promise<void>) | undefined
   private endCleanup: ((sessionId: string) => Promise<void>) | undefined
   private closed = false
+  private admission: () => boolean = () => true
+  setAdmissionGuard(admission: () => boolean): void { this.admission = admission }
   private readonly faults: SessionFaults
   private readonly admissions = new InputAdmissions()
   private readonly titles: SessionTitleService
@@ -64,7 +70,7 @@ export class SessionService {
   }
 
   resumePending(): void {
-    if (this.closed) return
+    if (this.closed || !this.admission()) return
     for (const sessionId of new Set([...this.inputs.pendingSessions(), ...this.boundary?.pendingSessions() ?? []])) {
       if (this.stopping.has(sessionId) || this.faults.has(sessionId) || !this.repository.ownership.visible(sessionId)) continue
       const participants = this.repository.read(sessionId).participants
@@ -75,11 +81,16 @@ export class SessionService {
 
   private resolveModel(sessionId: string): RuntimeModel | undefined { return typeof this.model === 'function' ? this.model(sessionId) : this.model }
 
-  start(sessionId: string, text: string, idempotencyKey: string = randomUUID(), environment?: JsonValue, kind: 'prompt' | 'compact' = 'prompt', channelContext?: JsonValue, onCommit?: (input: AcceptedInput) => void): AcceptedInput {
-    return this.accept(sessionId, text, idempotencyKey, environment, kind, [], onCommit, channelContext)
+  readInputState(sessionId: string, inputId: string) {
+    this.repository.ownership.assert(sessionId)
+    return this.inputs.stateForInput(sessionId, inputId)
+  }
+
+  start(sessionId: string, text: string, idempotencyKey: string = randomUUID(), environment?: JsonValue, kind: 'prompt' | 'compact' = 'prompt', inputContext?: TurnInputContext, onCommit?: (input: AcceptedInput) => void): AcceptedInput {
+    return this.accept(sessionId, text, idempotencyKey, environment, kind, [], onCommit, inputContext)
   }
   resubmissionPreview(sessionId: string, sourceId: string) {
-    const { snapshots: _snapshots, channelContext: _channelContext, ...source } = new InputResubmissionRepository(this.repository).source(sessionId, sourceId)
+    const { snapshots: _snapshots, inputContext: _context, ...source } = new InputResubmissionRepository(this.repository).source(sessionId, sourceId)
     return source
   }
   resubmit(sessionId: string, sourceId: string, fingerprint: string, note: string): Promise<AcceptedInput> {
@@ -100,7 +111,7 @@ export class SessionService {
       if (JSON.stringify(this.inputMetadata(sessionId, source.environment)) !== captured) throw new Error('Current session configuration changed; preview again')
       return this.accept(sessionId, source.text, `resubmit:${sourceId}`, source.environment, source.kind, snapshots,
         accepted => { recovery.record(sessionId, sourceId, fingerprint, note, accepted)
-          copySharedInput(this.repository.database, sourceId, accepted.inputId, accepted.turnId) }, source.channelContext)
+          copySharedInput(this.repository.database, sourceId, accepted.inputId, accepted.turnId) }, source.inputContext)
     })
   }
 
@@ -114,30 +125,34 @@ export class SessionService {
     return accepted
   }
 
-  startWithAttachments(sessionId: string, text: string, references: readonly AttachmentRef[], idempotencyKey: string = randomUUID(), environment?: JsonValue, onCommit?: (input: AcceptedInput) => void, channelContext?: JsonValue): Promise<AcceptedInput> {
+  startWithAttachments(sessionId: string, text: string, references: readonly AttachmentRef[], idempotencyKey: string = randomUUID(), environment?: JsonValue,
+    onCommit?: (input: AcceptedInput) => void, inputContext?: TurnInputContext, signal?: AbortSignal): Promise<AcceptedInput> {
     const captured = structuredClone(this.inputMetadata(sessionId, environment))
     if (!this.attachments) return Promise.reject(new Error('Attachment service unavailable'))
     const refs = structuredClone(references)
     const savedEnvironment = environment === undefined ? undefined : structuredClone(environment)
-    const savedContext = channelContext === undefined ? undefined : structuredClone(channelContext)
+    const savedContext = inputContext === undefined ? undefined : structuredClone(inputContext)
     return this.admissions.submit(sessionId, async signal => {
       const snapshots = await this.attachments!.snapshot(refs, this.attachmentBudget(sessionId))
       signal.throwIfAborted()
       if (JSON.stringify(this.inputMetadata(sessionId, savedEnvironment)) !== JSON.stringify(captured)) throw new Error('Session configuration changed during attachment validation; resubmit')
       return this.accept(sessionId, text, idempotencyKey, savedEnvironment, 'prompt', snapshots, onCommit, savedContext)
-    })
+    }, signal)
   }
 
   private inputMetadata(sessionId: string, environment?: JsonValue, allowRecovery = true, allowClosed = false) {
+    if (!this.admission()) throw new Error('当前安装正在维护，暂不接收新任务')
     if (this.closed) throw new Error('Server is shutting down')
     if (this.editing.has(sessionId)) throw new Error('Session is being closed or deleted')
-    if (this.stopping.has(sessionId) && this.tasks.has(sessionId)) throw new Error('Session is stopping; wait for the current turn to finish')
+    if (this.cancellations.has(sessionId) || this.stopping.has(sessionId) && this.tasks.has(sessionId))
+      throw new Error('Session is stopping; wait for the current turn to finish')
     this.repository.ownership.assert(sessionId)
     this.faults.assertCanSubmit(sessionId, allowRecovery)
     const session = this.repository.read(sessionId)
+    if (session.sourceChannel === 'qq') assertQqGroupRoom(this.repository.database, sessionId)
     if (session.status !== 'active' && !allowClosed) throw new Error('Session is closed')
     const preferences = new UiPreferenceRepository(this.repository.database)
-    const replyLengths = session.sourceChannel === 'qq' ? {} : Object.fromEntries(session.participants.map(participant => {
+    const replyLengths = ['qq', 'douyin'].includes(session.sourceChannel) ? {} : Object.fromEntries(session.participants.map(participant => {
       const value = participant && typeof participant === 'object' && !Array.isArray(participant) ? participant : {}
       const id = String(value.characterId ?? value.characterID ?? '')
       return [id, preferences.replyLength(id).length]
@@ -145,15 +160,17 @@ export class SessionService {
     return { replyLengths, promptMode: session.sourceChannel === 'qq' ? createPromptModeSnapshot({ enabled: false })
       : new PromptModeRepository(this.repository.database).snapshot(),
       participants: session.participants, environment: environment === undefined ? session.environment : environment,
-      ...(session.sourceChannel === 'qq' ? { sourceChannel: 'qq' } : {}), ...this.executionSnapshot(sessionId, session.participants) }
+      ...(['qq', 'douyin'].includes(session.sourceChannel) ? { sourceChannel: session.sourceChannel } : {}), ...this.executionSnapshot(sessionId, session.participants) }
   }
 
-  private accept(sessionId: string, text: string, idempotencyKey: string, environment: JsonValue | undefined, kind: 'prompt' | 'compact', attachments: AttachmentSnapshot[] = [], onCommit?: (input: AcceptedInput) => void, channelContext?: JsonValue): AcceptedInput {
-    const metadata = { ...this.inputMetadata(sessionId, environment), ...(attachments.length ? { attachments: toJson(attachments) } : {}),
-      ...(channelContext === undefined ? {} : { channelContext }) }
+  private accept(sessionId: string, text: string, idempotencyKey: string, environment: JsonValue | undefined, kind: 'prompt' | 'compact', attachments: AttachmentSnapshot[] = [], onCommit?: (input: AcceptedInput) => void, inputContext?: TurnInputContext): AcceptedInput {
+    const snapshot = this.inputMetadata(sessionId, environment)
+    const contextMetadata = inputContext ? turnInputMetadata(this.repository.read(sessionId).sourceChannel, snapshot.environment, inputContext) : {}
+    const metadata = { ...snapshot, ...(attachments.length ? { attachments: toJson(attachments) } : {}), ...contextMetadata }
     if (metadata.sourceChannel === 'qq') {
-      const context = channelContext && typeof channelContext === 'object' && !Array.isArray(channelContext) ? channelContext : {}
-      metadata.promptMode = createPromptModeSnapshot({ enabled: context.prompt_mode_enabled === true })
+      const enabled = inputContext && 'payload' in inputContext && 'prompt_mode_enabled' in inputContext.payload
+        && inputContext.payload.prompt_mode_enabled === true
+      metadata.promptMode = createPromptModeSnapshot({ enabled: enabled === true })
     }
     const result = this.inputs.enqueue(sessionId, text, idempotencyKey, metadata, kind,
       environment === undefined ? undefined : { participants: metadata.participants, environment }, onCommit)
@@ -226,6 +243,7 @@ export class SessionService {
     const controller = new AbortController()
     this.controllers.set(input.sessionId, controller)
     try {
+      assertQqGroupRoom(this.repository.database, input.sessionId, input)
       if (isCompanionInput(input)) {
         if (!this.extension) throw new Error('Multi-actor execution is unavailable')
         this.turns.set(input.sessionId, input.turnId)
@@ -260,8 +278,8 @@ export class SessionService {
     const checkpoint = isStandaloneSelfAwakeTurn(input) ? undefined : this.repository.checkpoint(input.sessionId)
     const images = await this.imagesFor(input)
     this.controllers.get(input.sessionId)?.signal.throwIfAborted()
-    const referenceBudget = Math.max(512, Math.min(24_000, Math.floor((model.contextWindow - model.maxTokens) / 4)))
-    const context = sessionPromptContent(input.metadata ?? {}, referenceBudget)
+    const context = sessionPromptContent(attachmentSessionContext(new AttachmentRepository(this.repository.database),
+      input.sessionId, input.turnId, channelTaskState(this.repository.database, input)))
     const shared = sharedGroupRuntime(this.repository.database, input, context.inputContext)
     const recallQuery = turnRecallQuery(input)
     const memory = input.kind === 'compact' ? '' : await this.memoryRecall?.prompt(input.sessionId, input.turnId, recallQuery, undefined, this.controllers.get(input.sessionId)?.signal) ?? ''
@@ -291,7 +309,8 @@ export class SessionService {
   }
 
   private attachmentBudget(sessionId: string): number | undefined {
-    return this.repository.read(sessionId).sourceChannel === 'qq' ? QQ_FILE_MAX_INPUT_BYTES : undefined
+    const channel = this.repository.read(sessionId).sourceChannel
+    return channel === 'qq' ? QQ_FILE_MAX_INPUT_BYTES : channel === 'douyin' ? DOUYIN_VIDEO_MAX_BYTES : undefined
   }
 
   setDescendantStop(handler: (sessionId: string) => Promise<void>): void { this.descendantStop = handler }
@@ -305,6 +324,14 @@ export class SessionService {
 
   async cancel(sessionId: string): Promise<boolean> {
     this.repository.read(sessionId)
+    const pending = this.cancellations.get(sessionId)
+    if (pending) return pending
+    const cancellation = this.cancelActive(sessionId).finally(() => this.cancellations.delete(sessionId))
+    this.cancellations.set(sessionId, cancellation)
+    return cancellation
+  }
+
+  private async cancelActive(sessionId: string): Promise<boolean> {
     this.stopping.add(sessionId)
     this.titles.cancel(sessionId)
     const admissionCancelled = this.admissions.cancel(sessionId)
@@ -336,7 +363,8 @@ export class SessionService {
     return true
   }
 
-  async endSession(sessionId: string, state: 'closed' | 'deleted'): Promise<void> {
+  async endSession(sessionId: string, state: 'closed' | 'deleted', signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted()
     if (this.editing.has(sessionId)) throw new Error('Session mutation already running')
     this.editing.add(sessionId)
     try {
@@ -356,8 +384,11 @@ export class SessionService {
         if (this.descendantStop) void this.descendantStop(sessionId).catch(error => logDiagnostic({ event: 'session.children.stop_failed', message: '会话的子任务停止失败。', origin: this.repository.origin, sessionId, error }, 'error'))
         return
       }
-      await this.cancel(sessionId)
-      await this.waitForIdle(sessionId)
+      const cancellation = this.cancel(sessionId)
+      await (signal ? waitForSignal(cancellation, signal) : cancellation)
+      signal?.throwIfAborted()
+      await this.waitForIdle(sessionId, signal)
+      signal?.throwIfAborted()
       this.repository.setStatus(sessionId, state)
       this.releaseEndedScope(sessionId)
     } finally { this.editing.delete(sessionId) }
@@ -381,7 +412,8 @@ export class SessionService {
   }
 
   async inject(sessionId: string, text: string, kind: 'steer' | 'follow_up'): Promise<AcceptedInput> {
-    if (this.closed || this.editing.has(sessionId) || (this.stopping.has(sessionId) && this.tasks.has(sessionId))) throw new Error('Session is closing')
+    if (this.closed || this.editing.has(sessionId) || this.cancellations.has(sessionId) || (this.stopping.has(sessionId) && this.tasks.has(sessionId)))
+      throw new Error('Session is closing')
     const runtime = this.runtimes.get(sessionId)
     const turnId = this.turns.get(sessionId)
     if (!turnId) return this.start(sessionId, text)
@@ -399,30 +431,34 @@ export class SessionService {
     } catch (error) { this.signals.setState(inputId, 'rejected'); throw error }
   }
 
-  async waitForIdle(sessionId: string): Promise<void> {
-    await this.admissions.wait(sessionId)
+  async waitForIdle(sessionId: string, signal?: AbortSignal): Promise<void> {
+    const wait = (work: Promise<void>) => signal ? waitForSignal(work, signal) : work
+    await wait(this.admissions.wait(sessionId))
     while (this.tasks.has(sessionId) || this.idleActions.has(sessionId) || this.queuedActions.has(sessionId)) {
-      await this.queuedActions.wait(sessionId)
-      await this.idleActions.wait(sessionId)
-      await this.tasks.get(sessionId)
+      await wait(this.queuedActions.wait(sessionId))
+      await wait(this.idleActions.wait(sessionId))
+      const task = this.tasks.get(sessionId)
+      if (task) await wait(task)
     }
   }
-  runIdleAction<T>(sessionId: string, signal: AbortSignal, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  runIdleAction<T>(sessionId: string, signal: AbortSignal, action: (signal: AbortSignal) => Promise<T>,
+    { reportBusy = true } = {}): Promise<T> {
     this.repository.read(sessionId)
     if (this.closed || this.tasks.has(sessionId) || this.editing.has(sessionId)) throw new Error('Wait for the conversation to become idle')
     return this.idleActions.run(sessionId, signal, action, () => {
       if (this.queuedActions.has(sessionId) || !this.closed && !this.stopping.has(sessionId) && !this.faults.has(sessionId) && this.inputs.hasPending(sessionId)) this.wake(sessionId)
-    })
+    }, reportBusy)
   }
   queueIdleAction<T>(sessionId: string, signal: AbortSignal, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
     this.repository.read(sessionId)
     return this.queuedActions.enqueue(sessionId, signal, action, () => this.wake(sessionId))
   }
   isRunning(sessionId: string): boolean { return this.tasks.has(sessionId) || this.idleActions.has(sessionId) }
-  runningCount(): number { return this.tasks.size + this.idleActions.size }
+  isExecutionBusy(sessionId: string): boolean { return this.tasks.has(sessionId) || this.idleActions.reportsBusy(sessionId) }
+  runningCount(): number { return this.tasks.size + this.idleActions.size + this.cancellations.size }
   faultCount(): number { return this.faults.size }
-  toolCatalog() {
-    return this.tools('00000000-0000-4000-8000-000000000000', '00000000-0000-4000-8000-000000000000').map(tool => {
+  toolCatalog(sessionId = '00000000-0000-4000-8000-000000000000') {
+    return this.tools(sessionId, '00000000-0000-4000-8000-000000000000').map(tool => {
       if (tool.parameters.type !== 'object') throw new Error(`Tool "${tool.name}" parameters must have an object root`)
       return {
         name: tool.name, label: tool.name, description: tool.description, parameters: tool.parameters,

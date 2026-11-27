@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { SharedHostDeploymentInput, SharedSshTarget } from '@eden/api'
+import { rpcMethods, toJson, type JsonValue, type SharedHostDeploymentInput, type SharedSshTarget } from '@eden/api'
 import { accountKey, type Account } from '../accounts/index.ts'
 import type { WorkspaceService } from '../workspace/index.ts'
 import { discoverSharedWorkspace, type SharedInstallation } from './discovery.ts'
@@ -10,10 +10,14 @@ import { logDiagnostic } from '../logging/index.ts'
 import type { SharedDirectoryAccess, SharedDirectorySnapshot } from './directory-selection.ts'
 import { SharedPostureDirectories } from './posture-directories.ts'
 import { SharedRestoreRetry } from './restore-retry.ts'
-import { createHostDeployment } from './host-deployment.ts'
+import { SharedSuspension } from './suspension.ts'
 import { probeSshHost } from './host-ssh.ts'
 import type { SharedPosture } from './posture-selection.ts'
-import type { CredentialLease, SharedClient, SharedClientFactory, SharedStatus, SharedRemote, SharedLanRuntime } from './contracts.ts'
+import type { CoreSharedWorkspaceClient } from './core-client.ts'
+import { sharedMutation } from './mutation-lock.ts'
+import { readSharedStatus, sharedErrorMessage as message } from './status.ts'
+import { requestCloudSource } from './cloud-source-request.ts'
+import type { CredentialLease, SharedClient, SharedClientFactory, SharedRemote, SharedLanRuntime } from './contracts.ts'
 
 interface Options {
   dataRoot: string
@@ -31,6 +35,7 @@ interface Options {
   identityCheck?: () => Promise<void>
   selection?: SharedDirectoryAccess
   assertSession?: (sessionId: string) => void
+  delegate?: CoreSharedWorkspaceClient
 }
 
 export class SharedWorkspaceService {
@@ -40,7 +45,7 @@ export class SharedWorkspaceService {
   private controller = new AbortController()
   private client: SharedClient | undefined
   private opening: Promise<SharedClient> | undefined
-  private stopping: Promise<void> = Promise.resolve()
+  private readonly suspension = new SharedSuspension()
   private closed = false
   private fault: string | null = null
   private readonly folders = new Map<string, SharedWorkspaceService>()
@@ -56,7 +61,7 @@ export class SharedWorkspaceService {
   private readonly reads = new Map<string, Map<string, string>>()
 
   constructor(private readonly options: Options) {
-    this.registry = options.registry ?? (options.account && options.workspace.forSession
+    this.registry = options.registry ?? (options.account && options.workspace.restorePinned
       ? new SharedFolderRegistry(path.join(options.dataRoot, 'shared-workspace-lan', 'folders.json'), options.account.key) : undefined)
     this.lanOwner = options.lanOwner ?? new SharedLanOwner({ dataRoot: path.join(options.dataRoot, 'shared-workspace-lan'),
       accountKey: options.account?.key ?? '',
@@ -79,13 +84,26 @@ export class SharedWorkspaceService {
       { root: info.path, kind: 'external', workspaceKey: `external:${info.path}` })
   }
 
-  directory(sessionId: string) { this.options.assertSession?.(sessionId); this.requireAccount(); return this.selection.read() }
-  posture(sessionId: string) {
-    this.options.assertSession?.(sessionId); this.requireAccount()
+  directory(sessionId?: string) { if (sessionId) this.options.assertSession?.(sessionId); this.requireAccount(); return this.selection.read() }
+  delegated() { return !!this.options.delegate }
+  forward(method: string, raw: JsonValue, signal?: AbortSignal) {
+    if (!Object.hasOwn(rpcMethods, method) || !method.startsWith('sharedWorkspace.'))
+      throw new Error('共享资料库方法不存在')
+    const contract = rpcMethods[method as keyof typeof rpcMethods]
+    const args = toJson(contract.params.parse(raw))
+    const sessionId = args && typeof args === 'object' && !Array.isArray(args) ? args.sessionId : undefined
+    if (typeof sessionId === 'string') this.options.assertSession?.(sessionId)
+    if (!this.options.delegate) throw new Error('共享资料库未连接独立服务')
+    return this.options.delegate.request(method, args, signal)
+  }
+  posture(sessionId?: string) {
+    if (sessionId) this.options.assertSession?.(sessionId)
+    this.requireAccount()
     return this.lanOwner.posture.read()
   }
-  async selectPosture(sessionId: string, mode: SharedPosture, expectedRevision: string) {
-    this.options.assertSession?.(sessionId); this.requireAccount(); await this.localIdentity()
+  async selectPosture(sessionId: string | undefined, mode: SharedPosture, expectedRevision: string) {
+    if (sessionId) this.options.assertSession?.(sessionId)
+    this.requireAccount(); await this.localIdentity()
     const selected = await this.lanOwner.selectPosture(mode, expectedRevision, () => this.quiescePosture())
     await this.resumePostureClients()
     return selected
@@ -110,8 +128,9 @@ export class SharedWorkspaceService {
     if (this.client) await this.resumeClient(this.client)
     await Promise.all([...this.folders.values()].map(service => service.resumePostureClients()))
   }
-  selectDirectory(sessionId: string, root: string, revision: string) {
-    this.options.assertSession?.(sessionId); this.requireAccount()
+  selectDirectory(sessionId: string | undefined, root: string, revision: string) {
+    if (sessionId) this.options.assertSession?.(sessionId)
+    this.requireAccount()
     return this.selection.select(root, revision)
   }
   directorySnapshot(): SharedDirectorySnapshot { return this.selection.read() }
@@ -126,7 +145,8 @@ export class SharedWorkspaceService {
     return hashes
   }
   mutateFiles<T>(root: string, signal: AbortSignal, work: () => Promise<T>) {
-    return this.options.workspace.mutate(root, signal, work)
+    return this.options.workspace.mutate(root, signal, () =>
+      this.options.delegate ? sharedMutation(this.options.dataRoot, signal, work) : work())
   }
 
   private folderService(workspace: Options['workspace'], folder: SharedFolder): SharedWorkspaceService {
@@ -175,6 +195,7 @@ export class SharedWorkspaceService {
   /** Only the verified WebSocket initialization path may register an in-memory credential lease. */
   attach(lease: CredentialLease): () => void {
     if (this.closed) throw new Error('共享资料库运行时已关闭')
+    if (this.options.delegate) return this.options.delegate.attach(lease)
     const id = Symbol('shared-workspace-connection')
     if (!this.leases.size) this.controller = new AbortController()
     this.leases.set(id, lease)
@@ -240,35 +261,26 @@ export class SharedWorkspaceService {
     this.selection.seedExisting(registry.folders.filter(folder => !this.restoreFaults.has(folder.workspaceKey)).map(folder => folder.root))
   }
 
-  status(): Promise<ReturnType<SharedWorkspaceService['statusValue']>> {
+  status(): Promise<Awaited<ReturnType<typeof readSharedStatus>>> {
+    if (this.options.delegate) return this.forward('sharedWorkspace.status', {}).then(rpcMethods['sharedWorkspace.status'].result.parse)
     if (!this.options.folder && this.selection.read().status === 'ready') return this.forSession().status()
     return this.withActivity(() => this.readStatus())
   }
-  private statusValue(empty: SharedStatus, publication: { canPublish: boolean; publishReason: string | null }, available: boolean, reason: string | null) {
-    return { ...empty, ...publication, available, reason }
-  }
-  private async readStatus() {
-    const publication = this.installation()
-    const publishing = { canPublish: !!publication.entry, publishReason: publication.reason }
-    const empty: SharedStatus = { bound: false, spaceId: null, paused: false, state: 'unbound', pending: 0,
-      conflicts: 0, lastSync: null, error: this.registryError?.message ?? this.fault, root: this.options.folder?.root ?? this.selection.read().path }
-    if (!this.options.folder) {
-      try {
+  private readStatus() {
+    return readSharedStatus(this.installation(), {
+      root: this.options.folder?.root ?? this.selection.read().path,
+      error: this.registryError?.message ?? this.fault,
+      current: this.options.folder ? undefined : async () => {
         this.requireAccount(); await this.localIdentity()
-        const selected = this.selection.read()
-        return this.statusValue(empty, publishing, selected.status === 'unselected', selected.error)
-      } catch (error) { return this.statusValue(empty, publishing, false, message(error)) }
-    }
-    try {
-      const status = (await this.ensure()).status()
-      if (status.spaceId && !(await this.lanOwner.ensure()).acceptsSpace(status.spaceId))
-        return { ...empty, ...publishing, available: true, reason: null, error: '当前目录属于另一共享姿态，请选择独立的同步目录' }
-      return { ...status, ...publishing, available: true, reason: null }
-    }
-    catch (error) { return { ...empty, ...publishing, error: message(error), available: false, reason: message(error) } }
+        return this.selection.read()
+      },
+      folder: async () => (await this.ensure()).status(),
+      acceptsSpace: async id => (await this.lanOwner.ensure()).acceptsSpace(id),
+    })
   }
 
   async perform<T>(expectedPath: string, work: (client: SharedClient) => T | Promise<T>): Promise<T> {
+    if (this.options.delegate) throw new Error('共享资料库同步操作需要独立服务')
     this.requireAccount()
     if (!this.options.folder) {
       const folder = this.forSession()
@@ -289,7 +301,26 @@ export class SharedWorkspaceService {
   }
 
   async spaces(expectedPath: string) {
+    if (this.options.delegate) return this.forward('sharedWorkspace.spaces', { expectedWorkspacePath: expectedPath })
     return this.accountOperation(expectedPath, () => this.remote.request('GET', 'spaces'))
+  }
+
+  async assertBound(expectedPath: string, spaceId: string) {
+    const status = this.options.delegate ? await this.status() : await this.perform(expectedPath, client => client.status())
+    if (status.root !== expectedPath || status.spaceId !== spaceId || !status.bound)
+      throw new Error('共享资料库绑定在操作期间发生变化')
+  }
+
+  async inspectFiles(expectedPath: string) {
+    if (this.options.delegate) {
+      const files = rpcMethods['sharedWorkspace.files'].result.parse(await this.forward('sharedWorkspace.files', { expectedWorkspacePath: expectedPath }))
+      return { shared: await this.status(), files: files.files }
+    }
+    const status = await this.status()
+    return this.perform(expectedPath, client => {
+      const current = client.status()
+      return { shared: { ...status, ...current }, files: current.bound ? client.files() : [] }
+    })
   }
   bindDirectory(expectedPath: string, spaceId: string): Promise<unknown> {
     if (!this.options.folder) {
@@ -311,17 +342,7 @@ export class SharedWorkspaceService {
   }
   cloudSourceRequest(expectedPath: string, hostDeviceId: string, method: string, route: string, body?: unknown) {
     if (method === 'POST' && (route.endsWith('/source') || route === 'directories/create')) this.requirePublishing()
-    return this.accountOperation(expectedPath, async () => {
-      if (this.lanOwner.posture.read().mode !== 'cloud') throw new Error('请切换到云主机共享后操作云端源目录')
-      const runtime = await this.lanOwner.ensure()
-      const host = (await runtime.hosts()).hosts.find(item => item.deviceId === hostDeviceId)
-      if (!host?.dedicated || host.local || !host.canManage || !host.reachable) throw new Error('只能管理当前已连接且已授权的云主机目录')
-      if (!route.endsWith('/members') && host.directorySources !== true)
-        throw new Error('云主机共享服务需要更新，当前版本不支持云端源目录；现有资料和同步不会被改写')
-      if (route === 'directories/create' && host.directoryCreate !== true)
-        throw new Error('云主机共享服务需要更新，当前版本尚不支持新建文件夹；请选择已有文件夹或更新共享服务')
-      return runtime.hostRequest(hostDeviceId, method, route, body)
-    })
+    return this.accountOperation(expectedPath, () => requestCloudSource(this.lanOwner, hostDeviceId, method, route, body))
   }
   async devices(expectedPath: string, hostDeviceId?: string) {
     return this.accountOperation(expectedPath, async () => hostDeviceId
@@ -334,26 +355,19 @@ export class SharedWorkspaceService {
   }
   async network(expectedPath: string) { return this.accountOperation(expectedPath, async () => (await this.lanOwner.ensure()).network()) }
   async invitePairing(expectedPath: string, hostDeviceId?: string) {
-    return this.accountOperation(expectedPath, async () => {
-      const runtime = await this.lanOwner.ensure()
-      if (!hostDeviceId || hostDeviceId === runtime.network().deviceId) return runtime.invite()
-      this.requirePublishing()
-      return runtime.hostRequest(hostDeviceId, 'POST', 'pairing/invite')
-    })
+    return this.accountOperation(expectedPath, () => this.lanOwner.invite(hostDeviceId, () => this.requirePublishing()))
   }
   async pairDevice(expectedPath: string, code: string, address?: string) { return this.accountOperation(expectedPath, async () => (await this.lanOwner.ensure()).pair(code, address)) }
-  async connectHost(expectedPath: string, code: string, address?: string) {
-    return this.accountOperation(expectedPath, async () => (await this.lanOwner.ensure()).connectHost(code, address))
+  async connectHost(expectedPath: string, code: string, address?: string, expectedHostDeviceId?: string) {
+    return this.accountOperation(expectedPath, async () => (await this.lanOwner.ensure()).connectHost(code, address, expectedHostDeviceId))
   }
   async hosts(expectedPath: string) { return this.accountOperation(expectedPath, async () => (await this.lanOwner.ensure()).hosts()) }
+  async removeHosts(expectedPath: string, hostDeviceIds: string[]) {
+    return this.accountOperation(expectedPath, () => this.lanOwner.removeHosts(hostDeviceIds, () => this.assertWorkspace(expectedPath)))
+  }
   async exportHost(expectedPath: string) {
     this.requirePublishing()
-    return this.accountOperation(expectedPath, async () => {
-      const runtime = await this.lanOwner.ensure()
-      const result = await createHostDeployment(runtime.deploymentIdentity())
-      this.requirePublishing()
-      return result
-    })
+    return this.accountOperation(expectedPath, () => this.lanOwner.exportHost(() => this.requirePublishing()))
   }
   sshProbe(expectedPath: string, target: SharedSshTarget) {
     this.requirePublishing()
@@ -391,7 +405,7 @@ export class SharedWorkspaceService {
     this.controller.abort(new Error('共享资料库运行时已关闭'))
     await this.restoring?.catch(() => undefined)
     await this.opening?.catch(() => undefined)
-    await this.stopping.catch(() => undefined)
+    await this.suspension.complete().catch(() => undefined)
     await this.client?.close()
     await Promise.all([...this.folders.values()].map(service => service.close()))
     await Promise.all(this.retiring)
@@ -421,15 +435,14 @@ export class SharedWorkspaceService {
     for (const service of this.folders.values()) service.suspend(reason)
     if (this.controller.signal.aborted) return
     this.controller.abort(new Error(reason))
-    this.stopping = this.stopping.catch(() => undefined).then(async () => { await this.client?.suspend() })
-    void this.stopping.catch(error => { this.fault = message(error) })
+    void this.suspension.start(async () => { await this.client?.suspend() }).catch(error => { this.fault = message(error) })
     if (!this.options.lanOwner) void this.lanOwner.suspend().catch(error => { this.fault = message(error) })
   }
   private async ensure(): Promise<SharedClient> {
     this.requireAccount()
     if (!this.hasCredentials()) throw new Error('共享资料库需要已验证的账号连接')
     await this.localIdentity()
-    await this.stopping
+    await this.suspension.wait()
     if (!this.hasCredentials()) throw new Error('共享资料库账号连接已关闭')
     const resume = this.controller.signal.aborted
     if (resume) {
@@ -481,4 +494,3 @@ export class SharedWorkspaceService {
     throw new Error('共享资料库账号连接已关闭')
   }
 }
-function message(error: unknown) { return error instanceof Error ? error.message : '共享资料库操作失败' }

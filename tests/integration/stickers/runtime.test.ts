@@ -8,7 +8,7 @@ import { createServices } from '../../../src/bootstrap/services.ts'
 import { loadConfig } from '../../../src/bootstrap/config.ts'
 import { stickerFixture, metadata } from './fixture.ts'
 
-for (const channel of ['app', 'qq', 'group'] as const) test(`${channel} actual runtime saves an attachment and invokes the real sticker sender`, { timeout: 30000 }, async t => {
+for (const channel of ['app', 'qq', 'group', 'douyin', 'douyin-group'] as const) test(`${channel} actual runtime saves an attachment and invokes the real sticker sender`, { timeout: 30000 }, async t => {
   const f = await stickerFixture(channel); t.after(() => f.close())
   f.inputs.finish(f.input)
   const model = await recordedModel([
@@ -21,12 +21,17 @@ for (const channel of ['app', 'qq', 'group'] as const) test(`${channel} actual r
     { tool: 'send_character_sticker', input: { sticker: '运行时笑脸' } }, { text: '已收藏并发送这个表情包' },
     { tool: 'list_character_stickers', input: { query: '运行时笑脸' } }, { text: '下一轮仍可检索' },
   ])
+  model.config.contextWindow = 128000
   t.after(() => model.close())
   t.mock.method(f.models, 'resolve', () => model.config)
   await f.sessions.startWithAttachments(f.session.id, '收藏这个表情包再发给我', [{ blobId: f.attachment.id, mime: 'image/gif' }])
   await f.sessions.waitForIdle(f.session.id)
   assert.equal(f.sessions.faultCount(), 0)
   assert.equal(f.uploaded.length, 1)
+  if (channel.startsWith('douyin')) {
+    assert.equal(f.mediaUploads.length, 1); assert.equal(f.mediaSends.length, 1)
+    assert.equal(f.mediaSends[0]!.kind, channel === 'douyin-group' ? 'group' : 'private')
+  }
   assert.equal(f.database.connection.prepare("SELECT COUNT(*) AS n FROM events WHERE kind='character.sticker.sent'").get()!.n, 1)
   assert.equal(f.repository.events.messages(f.session.id, undefined, 100).items.filter(event => event.kind === 'character.sticker.sent').length, 1)
   const receipts = f.database.connection.prepare("SELECT result_json FROM tool_operations WHERE tool_name='send_character_sticker'").all()
@@ -34,8 +39,8 @@ for (const channel of ['app', 'qq', 'group'] as const) test(`${channel} actual r
   assert.equal(JSON.parse(String(receipts[0]!.result_json)).status, 'success')
   const firstTools = (model.requests[0]!.tools as { function: { name: string } }[]).map(tool => tool.function.name)
   for (const name of ['list_character_stickers', 'send_character_sticker']) assert.ok(firstTools.includes(name), name)
-  if (channel !== 'app') assert.ok(firstTools.includes('remember_character_sticker'))
-  assert.equal(firstTools.includes('delete_character_sticker'), channel !== 'app')
+  if (channel === 'qq' || channel === 'group') assert.ok(firstTools.includes('remember_character_sticker'))
+  if (!channel.startsWith('douyin')) assert.equal(firstTools.includes('delete_character_sticker'), channel !== 'app')
   f.sessions.start(f.session.id, '查询刚才收藏的表情包')
   await f.sessions.waitForIdle(f.session.id)
   assert.equal(f.sessions.faultCount(), 0)

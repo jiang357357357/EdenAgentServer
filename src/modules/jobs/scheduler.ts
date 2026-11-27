@@ -10,7 +10,7 @@ export class JobScheduler {
   private closed = false
   private started = false
   private failure: string | undefined
-  constructor(private readonly repository: JobRepository, private readonly handlers: Record<string, JobHandler>) {}
+  constructor(private readonly repository: JobRepository, private readonly handlers: Record<string, JobHandler>, private readonly admitted: () => boolean = () => true) {}
   get fault(): string | undefined { return this.failure }
 
   start(): void {
@@ -29,6 +29,7 @@ export class JobScheduler {
 
   private pump(): void {
     if (this.closed) return
+    if (!this.admitted()) { this.schedule(1000); return }
     try {
       this.repository.settleInputs()
       for (let index = 0; index < 32 && !this.closed; index++) {

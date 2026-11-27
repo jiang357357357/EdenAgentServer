@@ -9,6 +9,13 @@ export function copyReferencedContent(db: DatabaseSync, accountKey: string): voi
     WHERE j.type='text' AND (j.key IN ('blobId','id','audio_blob_id')
       OR (j.key='hash' AND j.path LIKE '$.requestStorage.references[%]'))`)
   try {
+    db.exec(`INSERT OR IGNORE INTO account_content_refs
+      SELECT 'blob',j.value FROM main.checkpoint_entries e,json_tree(e.entry_json) j
+      WHERE j.type='text' AND j.key='blobId';
+      INSERT OR IGNORE INTO account_content_refs
+      SELECT 'blob',j.value FROM legacy.request_contents c
+      JOIN account_content_refs r ON r.kind='request' AND r.value=c.hash, json_tree(c.content_json) j
+      WHERE j.type='text' AND j.key='blobId';`)
     db.prepare(`INSERT OR IGNORE INTO main.blobs SELECT * FROM legacy.blobs b WHERE b.id IN (
       SELECT blob_id FROM legacy.blob_owners WHERE account_key=?
       UNION SELECT blob_id FROM main.voice_audio_cache

@@ -3,13 +3,14 @@ export class InputAdmissions {
   private readonly jobs = new Map<Promise<unknown>, { sessionId: string; controller: AbortController }>()
   private closed = false
 
-  submit<T>(sessionId: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  submit<T>(sessionId: string, work: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal): Promise<T> {
     if (this.closed) return Promise.reject(new Error('Server is shutting down'))
     if (this.jobs.size >= 8) return Promise.reject(new Error('Input validation limit exceeded'))
     const controller = new AbortController()
+    const signal = parent ? AbortSignal.any([controller.signal, parent]) : controller.signal
     const task = Promise.resolve().then(() => {
-      controller.signal.throwIfAborted()
-      return work(controller.signal)
+      signal.throwIfAborted()
+      return work(signal)
     }).finally(() => this.jobs.delete(task))
     this.jobs.set(task, { sessionId, controller })
     return task

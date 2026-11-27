@@ -7,7 +7,7 @@ import { WebSocket } from 'ws'
 import { recordedModel } from '@eden/runtime-pi/testing'
 import { loadConfig } from '../src/bootstrap/config.ts'
 import { startServer } from '../src/bootstrap/container.ts'
-import { websocketProtocol, tokenProtocolPrefix } from '@eden/api'
+import { websocketProtocol, tokenProtocolPrefix, streamCompactedEvent, streamCompactedPayloadSchema } from '@eden/api'
 
 async function connect(port: number, token: string, origin?: string): Promise<WebSocket> {
   const client = new WebSocket(`ws://127.0.0.1:${port}/rpc`, [websocketProtocol, tokenProtocolPrefix + token], origin ? { origin } : {})
@@ -54,7 +54,14 @@ test('authenticated websocket runs a durable turn and restores it after restart'
     assert.equal(model.requests.length, 1)
     const events = server.sessions.repository.events.list(session.id, '0', 1000)
     assert.ok(events.some(event => event.kind === 'turn.completed'))
-    assert.deepEqual(events.map(event => Number(event.seq)), events.map((_, index) => index + 1))
+    let expected = 1n
+    for (const event of events) {
+      const first = event.kind === streamCompactedEvent ? streamCompactedPayloadSchema.parse(event.payload).firstSeq : event.seq
+      assert.equal(BigInt(first), expected)
+      assert.ok(BigInt(event.seq) >= expected)
+      expected = BigInt(event.seq) + 1n
+    }
+    assert.equal(expected - 1n, server.sessions.repository.events.latestSequence(session.id))
     client.terminate()
     await server.close()
     server = await startServer(config)

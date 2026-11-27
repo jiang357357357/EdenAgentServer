@@ -13,17 +13,22 @@ export interface SkillSnapshot {
   discoveredSource?: string
   files: Record<string, string>; contentHash: string; totalBytes: number
 }
-export async function readLocalSnapshot(source: string, subpath: string): Promise<SkillSnapshot> {
+export async function readLocalSnapshot(source: string, subpath: string, signal?: AbortSignal): Promise<SkillSnapshot> {
+  signal?.throwIfAborted()
   const root = await realpath(source)
+  signal?.throwIfAborted()
   const relative = subpath || '.'
   if (path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) throw new Error('Skill subpath must stay inside its source')
   const target = await realpath(path.resolve(root, relative))
+  signal?.throwIfAborted()
   if (target !== root && !target.startsWith(root + path.sep)) throw new Error('Skill subpath escapes source')
   const files: Record<string, string> = {}
   let total = 0
   async function visit(directory: string, prefix: string, depth: number): Promise<void> {
+    signal?.throwIfAborted()
     if (depth > 12) throw new Error('Skill directory is too deep')
     for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      signal?.throwIfAborted()
       if (['.git', 'node_modules', '.env'].includes(entry.name)) continue
       if (entry.isSymbolicLink()) throw new Error('Skill packages cannot contain symbolic links')
       const filename = path.join(directory, entry.name), key = prefix + entry.name
@@ -32,10 +37,12 @@ export async function readLocalSnapshot(source: string, subpath: string): Promis
       if (Object.keys(files).length >= 256) throw new Error('Skill package exceeds 256 files')
       const handle = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW)
       try {
+        signal?.throwIfAborted()
         const info = await handle.stat()
         if (!info.isFile() || info.size > 1024 * 1024 || total + info.size > 8 * 1024 * 1024) throw new Error('Skill package exceeds size limit')
         const bytes = Buffer.alloc(Number(info.size) + 1)
         const read = await handle.read(bytes, 0, bytes.length, 0)
+        signal?.throwIfAborted()
         if (read.bytesRead !== info.size || (await lstat(filename)).isSymbolicLink()) throw new Error('Skill source changed while reading')
         total += read.bytesRead
         files[key] = bytes.subarray(0, read.bytesRead).toString('base64')
@@ -43,6 +50,7 @@ export async function readLocalSnapshot(source: string, subpath: string): Promis
     }
   }
   await visit(target, '', 0)
+  signal?.throwIfAborted()
   if (!files['SKILL.md']) throw new Error('Skill root must contain SKILL.md')
   return snapshot(files, path.basename(target))
 }

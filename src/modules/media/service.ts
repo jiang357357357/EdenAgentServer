@@ -3,6 +3,7 @@ import type { JsonValue } from '@eden/api'
 import type { AttachmentService } from '../attachments/index.ts'
 import type { SessionRepository } from '../sessions/index.ts'
 import { MediaRepository } from './repository.ts'
+import { createDeadline, DeadlineExceeded } from '../../foundation/deadline.ts'
 export class MediaService {
   private readonly repository: MediaRepository
   private readonly waiters = new Map<string, { resolve(value: JsonValue): void; reject(error: unknown): void }>()
@@ -27,15 +28,27 @@ export class MediaService {
     const input = (kind === 'screen' ? screenRequestSchema : cameraRequestSchema).parse(raw)
     const { request, event } = this.repository.create(sessionId, turnId, kind, toJson(input))
     return new Promise((resolve, reject) => {
-      const cleanup = () => { signal.removeEventListener('abort', abort); this.waiters.delete(request.id) }
-      const abort = () => { try { this.finish(request.id, 'cancelled', null, 'Capture cancelled') } catch (error) { cleanup(); reject(error) } }
+      const deadline = createDeadline(600_000, '等待截屏或摄像头结果超时', signal)
+      const cleanup = () => {
+        deadline.clear()
+        deadline.signal.removeEventListener('abort', abort)
+        this.waiters.delete(request.id)
+      }
+      const abort = () => {
+        if (!this.waiters.has(request.id)) return
+        const reason: unknown = deadline.signal.reason
+        try {
+          if (reason instanceof DeadlineExceeded) this.finish(request.id, 'expired', null, reason.message)
+          else this.finish(request.id, 'cancelled', null, 'Capture cancelled')
+        } catch (error) { cleanup(); reject(error) }
+      }
       this.waiters.set(request.id, { resolve: value => { cleanup(); resolve(value) }, reject: error => { cleanup(); reject(error) } })
-      signal.addEventListener('abort', abort, { once: true })
+      deadline.signal.addEventListener('abort', abort, { once: true })
       this.repository.sessions.events.publish(event)
-      if (signal.aborted) abort()
+      if (deadline.signal.aborted) abort()
     })
   }
-  async resolve(raw: unknown) {
+  async resolve(raw: unknown, signal?: AbortSignal) {
     const input = mediaResolveSchema.parse(raw)
     const request = this.repository.read(input.id)
     if (request.state !== 'pending') throw new Error('Media request is no longer pending')
@@ -43,6 +56,7 @@ export class MediaService {
     if (input.result) {
       await this.attachments.snapshot([{ blobId: input.result.blobId, mime: input.result.mime, filename: request.kind + '-capture' }])
     }
+    signal?.throwIfAborted()
     return this.finish(input.id, input.error ? 'rejected' : 'resolved', input.result ? toJson(input.result) : null, input.error ?? null)
   }
   private finish(id: string, state: string, result: JsonValue | null, error: string | null) {

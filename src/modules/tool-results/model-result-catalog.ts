@@ -18,7 +18,8 @@ const businessTools = new Set(['manage_ui_plugins', 'manage_plugin_packages', 'm
   'analyze_screen', 'capture_camera', 'browser_inspect', 'list_contact_channels',
   'desktop_list_windows', 'desktop_observe', 'desktop_read_text', 'desktop_click', 'desktop_type', 'desktop_key',
   'desktop_scroll', 'desktop_drag', 'desktop_window', 'desktop_launch',
-  'query_connector', 'execute_connector', 'list_mcp_capabilities', 'call_mcp_tool', 'read_mcp_resource'])
+  'query_connector', 'execute_connector', 'list_mcp_capabilities', 'call_mcp_tool', 'read_mcp_resource',
+  'douyin_query', 'douyin_execute', 'send_douyin_file', 'send_douyin_blob'])
 for (const name of cuaToolNames) businessTools.add(`cua_${name}`)
 
 const projections: Record<string, ModelResult> = {

@@ -7,27 +7,29 @@ import { eventPayload } from './event-payload.ts'
 import { rpcMethods } from '@eden/api'
 import { contractHandler } from './contract-handler.ts'
 import { inputRecoveryRoutes } from './input-recovery.routes.ts'
+import { DirectorRunRepository } from '../../modules/director/index.ts'
+import type { RpcRoute } from './router.ts'
 
 export function wireEvent(event: DurableEvent): JsonValue {
   return { id: event.id, sessionId: event.sessionId, turnId: event.turnId, seq: event.seq,
     eventType: event.kind, payload: eventPayload(event.payload), createdAt: event.createdAt }
 }
 
-export function sessionRoutes(service: SessionService, signal?: AbortSignal): Record<string, (params: JsonValue) => JsonValue | Promise<JsonValue>> {
+export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): Record<string, RpcRoute> {
   const repository = service.repository
   const summary = (value: SessionSummary): SessionSummary => ({
-    ...value, executionStatus: service.isRunning(value.id) ? 'busy' : value.executionStatus,
+    ...value, executionStatus: service.isExecutionBusy(value.id) ? 'busy' : value.executionStatus,
   })
-  const handlers: Record<string, (params: JsonValue) => JsonValue | Promise<JsonValue>> = {
+  const handlers: Record<string, RpcRoute> = {
     ping: () => ({ pong: true }),
     'tool.list': () => toJson(service.toolCatalog()),
     'session.create': value => {
       const params = sessionCreateSchema.parse(value)
       return toJson(summary(repository.create(params.title, params.participants, toJson(params.environment ?? null))))
     },
-    'session.list': async value => {
+    'session.list': async (value, signal) => {
       const params = sessionListSchema.parse(value)
-      const sessions = await repository.listAsync(params.limit, params.includeClosed, params.includeBackground, params.purpose, params.sourceChannel, signal, params.archived)
+      const sessions = await repository.listAsync(params.limit, params.includeClosed, params.includeBackground, params.purpose, params.sourceChannel, signal ?? lifetime, params.archived)
       return toJson(sessions.map(summary))
     },
     'session.read': value => toJson(summary(repository.read(sessionIdSchema.parse(value).sessionId))),
@@ -46,16 +48,20 @@ export function sessionRoutes(service: SessionService, signal?: AbortSignal): Re
       const params = sessionParticipantsSchema.parse(value)
       return toJson(summary(await service.setParticipants(params.sessionId, params.participants)))
     },
-    'session.close': async value => { const { sessionId } = sessionIdSchema.parse(value); await service.endSession(sessionId, 'closed'); return { sessionId, closed: true } },
+    'session.close': async (value, signal) => {
+      const { sessionId } = sessionIdSchema.parse(value)
+      await service.endSession(sessionId, 'closed', signal ?? lifetime)
+      return { sessionId, closed: true }
+    },
     'session.delete': async value => { const { sessionId } = sessionIdSchema.parse(value); await service.endSession(sessionId, 'deleted'); return { sessionId, deleted: true } },
     'session.compact': value => {
       const params = sessionCompactSchema.parse(value)
       return toJson(service.start(params.sessionId, params.instructions, undefined, undefined, 'compact'))
     },
-    'turn.start': value => {
+    'turn.start': (value, signal) => {
       const params = turnStartSchema.parse(value)
       if (params.attachments.length) return service.startWithAttachments(params.sessionId, params.text, params.attachments,
-        params.idempotencyKey, params.environment === undefined ? undefined : toJson(params.environment)).then(toJson)
+        params.idempotencyKey, params.environment === undefined ? undefined : toJson(params.environment), undefined, undefined, signal).then(toJson)
       return toJson(service.start(params.sessionId, params.text, params.idempotencyKey, params.environment === undefined ? undefined : toJson(params.environment)))
     },
     'turn.cancel': async value => {
@@ -64,18 +70,20 @@ export function sessionRoutes(service: SessionService, signal?: AbortSignal): Re
     },
     'turn.steer': async value => { const params = turnQueueSchema.parse(value); return toJson(await service.inject(params.sessionId, params.text, 'steer')) },
     'turn.follow_up': async value => { const params = turnQueueSchema.parse(value); return toJson(await service.inject(params.sessionId, params.text, 'follow_up')) },
-    'event.list': async value => {
+    'event.list': async (value, signal) => {
       const params = eventListSchema.parse(value)
       repository.read(params.sessionId)
-      const items = await repository.events.listAsync(params.sessionId, String(params.afterSeq), params.limit + 1, signal)
+      const items = await repository.events.listAsync(params.sessionId, String(params.afterSeq), params.limit + 1, signal ?? lifetime)
       const page = items.slice(0, params.limit)
       return { items: page.map(wireEvent), hasMore: items.length > params.limit, nextCursor: page.at(-1)?.seq ?? null }
     },
     'message.list': value => {
       const params = messageListSchema.parse(value)
-      repository.read(params.sessionId)
+      repository.readMetadata(params.sessionId)
       const page = repository.events.messages(params.sessionId, params.before ?? undefined, params.limit)
-      return { ...page, items: page.items.map(wireEvent) }
+      const turnIds = page.items.flatMap(event => event.turnId ? [event.turnId] : [])
+      const directorRuns = new DirectorRunRepository(repository).listForTurns(params.sessionId, turnIds)
+      return toJson({ ...page, items: page.items.map(wireEvent), directorRuns })
     },
     'message.delete': value => {
       const { sessionId, messageId, scope } = rpcMethods['message.delete'].params.parse(value)
@@ -89,6 +97,6 @@ export function sessionRoutes(service: SessionService, signal?: AbortSignal): Re
   return { ...inputRecoveryRoutes(repository, service), ...Object.fromEntries(Object.entries(handlers).map(([method, handler]) => {
     if (!Object.hasOwn(rpcMethods, method)) throw new Error(`Missing session RPC contract: ${method}`)
     const contract = rpcMethods[method as keyof typeof rpcMethods]
-    return [method, contractHandler(contract, input => handler(toJson(input)))]
+    return [method, contractHandler(contract, (input, signal) => handler(toJson(input), signal))]
   })) }
 }

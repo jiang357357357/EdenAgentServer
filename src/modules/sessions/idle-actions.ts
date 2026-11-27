@@ -1,11 +1,12 @@
-interface Action { controller: AbortController; promise: Promise<unknown> }
+interface Action { controller: AbortController; promise: Promise<unknown>; reportBusy: boolean }
 
 /** Reserves an idle conversation while a user-operated extension performs a tool action. */
 export class SessionIdleActions {
   private readonly actions = new Map<string, Action>()
   has(sessionId: string) { return this.actions.has(sessionId) }
+  reportsBusy(sessionId: string) { return this.actions.get(sessionId)?.reportBusy === true }
   get size() { return this.actions.size }
-  run<T>(sessionId: string, signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>, settled: () => void): Promise<T> {
+  run<T>(sessionId: string, signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>, settled: () => void, reportBusy = true): Promise<T> {
     if (this.actions.has(sessionId)) return Promise.reject(new Error('A conversation action is already running'))
     const controller = new AbortController()
     const abort = () => controller.abort(signal.reason)
@@ -13,7 +14,7 @@ export class SessionIdleActions {
     if (signal.aborted) abort()
     const promise = Promise.resolve().then(() => { controller.signal.throwIfAborted(); return operation(controller.signal) })
       .finally(() => { signal.removeEventListener('abort', abort); this.actions.delete(sessionId); settled() })
-    this.actions.set(sessionId, { controller, promise })
+    this.actions.set(sessionId, { controller, promise, reportBusy })
     return promise
   }
   cancel(sessionId: string) {

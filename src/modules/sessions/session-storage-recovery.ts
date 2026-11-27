@@ -14,12 +14,11 @@ export function recoverSessionStorage(repository: SessionRepository, inputs: Inp
   if (checkpoint) assertRuntimeCheckpoint(checkpoint, sessionId)
   validateExtension?.()
   const reason = `上轮执行因存储故障中断：${previousFailure}`
+  const persisted = checkpoint ? repository.storedCheckpoint(checkpoint) : undefined
   for (const input of inputs.running(sessionId)) { signals.interrupt(input.turnId); inputs.finish(input, reason) }
   inputs.holdQueued(sessionId, reason)
   const event = sessionStorage('会话存储恢复检查失败', () => repository.database.transaction(() => {
-    if (checkpoint) repository.database.connection.prepare(`INSERT INTO runtime_checkpoints VALUES(?,?,?)
-      ON CONFLICT(session_id) DO UPDATE SET checkpoint_json=excluded.checkpoint_json,updated_at=excluded.updated_at`)
-      .run(sessionId, JSON.stringify(checkpoint), Date.now())
+    if (persisted) repository.checkpointStorage.write(persisted)
     return repository.events.insert(sessionId, null, 'session.storage.recovered', { previousFailure })
   }))
   repository.events.publish(event)

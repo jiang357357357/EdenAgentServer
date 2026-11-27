@@ -13,8 +13,9 @@ import { discoveryTools } from './discovery-tools.ts'
 import { resolveToolCall } from './call-resolution.ts'
 import { selectSkill, skillSelectionCurrent, availableSkillSummaries } from './skill-selection.ts'
 import { modelTool } from '../tool-results/index.ts'
+import { activeChannelTools } from './channel-tools.ts'
 
-export interface CapabilityScope { sessionId: string; owner: string; profile: string; workspaceRoot: string; sourceChannel?: 'app' | 'qq' | 'internal' }
+export interface CapabilityScope { sessionId: string; owner: string; profile: string; workspaceRoot: string; sourceChannel?: 'app' | 'qq' | 'douyin' | 'internal' }
 
 // QQ is an authenticated conversation channel. Keep a bounded builtin list;
 // Each tool enforces its approval; NapCat tools bind the durable QQ contact, not the owner target.
@@ -31,7 +32,8 @@ export class SessionCapabilities {
   private readonly selections: SelectionRepository
   constructor(private readonly database: EdenDatabase, events: SessionRepository['events'], private readonly skills: SkillRepository,
     private readonly scopeProvider: () => CapabilityScope, private readonly definitions: () => RuntimeTool[],
-    private readonly approveQqRead?: (tool: RuntimeTool, input: unknown, context: Parameters<RuntimeTool['execute']>[1]) => Promise<void>) {
+    private readonly approveQqRead?: (tool: RuntimeTool, input: unknown, context: Parameters<RuntimeTool['execute']>[1]) => Promise<void>,
+    private readonly beforeExecute?: (sessionId: string, signal: AbortSignal) => Promise<void>) {
     this.selections = new SelectionRepository(database, events)
   }
 
@@ -47,7 +49,15 @@ export class SessionCapabilities {
         return tool.execute(input, context)
       } } : tool).map(modelTool))
     const tools = [...this.definitions(), ...discoveryTools(this)].filter(tool => tool.name !== 'read_skill').map(modelTool)
-    return new ToolRegistry(filterSubagentTools(this.database, scope.sessionId, tools))
+    return new ToolRegistry(filterSubagentTools(this.database, scope.sessionId, tools).map(tool => this.channelGuard(tool, scope)))
+  }
+  private channelGuard(tool: RuntimeTool, scope: CapabilityScope): RuntimeTool {
+    if (scope.sourceChannel !== 'douyin' || !this.beforeExecute) return tool
+    return { ...tool, execute: async (input, context) => {
+      context.signal.throwIfAborted(); await this.beforeExecute!(scope.sessionId, context.signal)
+      context.signal.throwIfAborted(); context.assertCurrent?.()
+      return tool.execute(input, context)
+    } }
   }
 
   private saved() { const scope = this.scope; return this.selections.list(scope.sessionId, scope.owner) }
@@ -65,6 +75,7 @@ export class SessionCapabilities {
     const scope = this.scope
     if (scope.sourceChannel === 'qq') return new Set(registry.tools.map(tool => tool.identity!))
     const visible = new Set(registry.tools.filter(tool => defaultTool(tool, scope.profile, Boolean(scope.workspaceRoot))).map(tool => tool.identity!))
+    for (const tool of activeChannelTools(this.database, scope.sessionId, scope.sourceChannel, registry.tools)) visible.add(tool.identity!)
     for (const selection of this.saved()) if (selection.kind === 'tool' && this.current(selection, registry, scope)) {
       for (const tool of selection.tools) visible.add(tool.id)
     }

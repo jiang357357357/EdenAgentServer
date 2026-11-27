@@ -6,27 +6,37 @@ import type { SessionRepository } from '../sessions/index.ts'
 import type { PermissionService } from '../permissions/index.ts'
 import { assertImageSignature } from '../attachments/index.ts'
 import { downloadStickerImage } from './image-source.ts'
+import { sendDouyinSticker } from './douyin-delivery.ts'
 
 type ToolContext = Parameters<RuntimeTool['execute']>[1]
 
 export class StickerDelivery {
   constructor(private readonly repository: SessionRepository, private readonly permissions: PermissionService,
     private readonly napcat: NapcatClient, private readonly sessionId: string, private readonly turnId: string,
-    private readonly actorId?: string | number) {}
+    private readonly actorId?: string | number, private readonly workspaceRoot?: string) {}
 
-  private publish(sticker: CharacterSticker) {
+  private publish(sticker: CharacterSticker, operationId?: string) {
+    if (operationId && this.repository.database.connection.prepare(`SELECT 1 FROM events WHERE session_id=? AND turn_id=?
+      AND kind='character.sticker.sent' AND json_extract(payload_json,'$.delivery.operationId')=?`).get(this.sessionId, this.turnId, operationId)) return
     this.repository.events.append(this.sessionId, this.turnId, 'character.sticker.sent', {
       presentation: 'standalone.v1',
       part: { type: 'sticker', stickerId: sticker.id, characterId: sticker.character_id,
         name: sticker.name, url: sticker.image_url, alt: sticker.description },
       ...(this.actorId === undefined ? {} : { actor: { assistantID: this.actorId } }),
+      ...(operationId ? { delivery: { channel: 'douyin', operationId } } : {}),
     })
   }
 
   async send(sticker: CharacterSticker, character: ReturnType<MonBindingService['characterContext']>,
     context: ToolContext, assertCurrent: () => void) {
     assertCurrent()
-    if (this.repository.read(this.sessionId).sourceChannel !== 'qq') {
+    const channel = this.repository.read(this.sessionId).sourceChannel
+    if (channel === 'douyin') {
+      const result = await sendDouyinSticker(this.repository, this.permissions, this.sessionId, this.turnId, sticker, context, assertCurrent, this.workspaceRoot)
+      if (result.status === 'success') this.publish(sticker, result.operationId)
+      return toJson(result)
+    }
+    if (channel !== 'qq') {
       this.publish(sticker)
       return toJson({ sticker, channel: 'app', status: 'success' })
     }

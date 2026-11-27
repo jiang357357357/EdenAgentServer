@@ -9,7 +9,7 @@ import { recordedModel } from '@eden/runtime-pi/testing'
 import { sessionRoutes } from '../src/transport/rpc/session.routes.ts'
 import type { DurableEvent } from '@eden/api'
 
-test('real runtime persists compact events and restart RPC restores exact public stream payloads', async context => {
+test('real runtime publishes updates and restart RPC restores the final reply after retiring its deltas', async context => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-stream-restart-'))
   const model = await recordedModel([{ text: 'Recorded reply' }])
   const config = { ...loadConfig({ EDEN_AGENT_DATA_ROOT: root, EDEN_AGENT_PORT: '0' }), model: model.config }
@@ -23,11 +23,12 @@ test('real runtime persists compact events and restart RPC restores exact public
   const updates = live.filter(event => event.kind === 'agent.message_update')
   assert.ok(updates.length > 0)
   const stored = server.sessions.repository.database.connection.prepare("SELECT payload_json FROM events WHERE kind='agent.message_update'").all()
-  assert.ok(stored.every(row => JSON.parse(String(row.payload_json)).messageStorage?.format === 'eden.message.delta.v2'))
+  assert.equal(stored.length, 0)
   await server.close()
   server = await startServer(config)
   const events = server.sessions.repository.events.list(session.id, '0', 1000)
-  assert.deepEqual(events.filter(event => event.kind === 'agent.message_update'), updates)
+  assert.ok(events.some(event => event.kind === 'stream.compacted'))
+  assert.deepEqual(events.filter(event => event.kind === 'agent.message_end'), live.filter(event => event.kind === 'agent.message_end'))
   const page = await sessionRoutes(server.sessions)['event.list']!({ sessionId: session.id, afterSeq: '0', limit: 1000 })
   assert.ok(!JSON.stringify(page).includes('messageStorage'))
   assert.match(JSON.stringify(page), /Recorded reply/)

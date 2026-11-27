@@ -26,6 +26,7 @@ export class AccountRuntimes {
   private readonly privateDataRoots: string[] = []
   private readonly failedAccounts = new Set<string>()
   private readonly readyAccounts = new Set<string>()
+  private readonly scopes = new Set<RuntimeScope>()
   private closed = false
   private started = false
   private local: RuntimeScope | undefined
@@ -39,6 +40,7 @@ export class AccountRuntimes {
   async start(): Promise<void> {
     if (!this.authentication) {
       this.local = await openRuntime(this.config)
+      this.scopes.add(this.local)
       await this.local.start()
       this.started = true
       return
@@ -155,6 +157,7 @@ export class AccountRuntimes {
     })
     try {
       await this.atStage("account.background", directory, () => runtime.start())
+      this.scopes.add(runtime)
       this.readyAccounts.add(account.key)
       this.stage("account.ready", directory)
     } catch (error) {
@@ -181,6 +184,11 @@ export class AccountRuntimes {
   ready(account?: Account): boolean {
     if (account) return !this.closed && this.readyAccounts.has(account.key)
     return this.started && !this.closed && this.failedAccounts.size === 0
+  }
+  busy(): number {
+    if (!this.started) return 1
+    return [...this.scopes].reduce((count, scope) => count + scope.services.sessions.runningCount() + scope.services.jobs.runningCount()
+      + Number(scope.services.memoryExtractions.historyRecovery === 'running'), 0)
   }
   defaultRuntime(): RuntimeScope {
     if (!this.local) throw new Error("Mon runtime must be selected by verified account identity")

@@ -1,6 +1,6 @@
 import { STICKER_MAX_BYTES } from '@eden/api'
 import type { AttachmentService, AttachmentRepository } from '../attachments/index.ts'
-import { imageMime, assertImageSignature } from '../attachments/index.ts'
+import { detectImageMime, assertImageSignature } from '../attachments/index.ts'
 
 export function stickerImageUrl(source: string): string {
   const url = new URL(source)
@@ -14,8 +14,7 @@ export async function downloadStickerImage(source: string, signal: AbortSignal) 
     signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]), redirect: 'error',
   })
   if (!response.ok) { await response.body?.cancel(); throw new Error(`Sticker image download failed: HTTP ${response.status}`) }
-  const mime = imageMime(response.headers.get('content-type') ?? '')
-  if (!mime || Number(response.headers.get('content-length')) > STICKER_MAX_BYTES) {
+  if (Number(response.headers.get('content-length')) > STICKER_MAX_BYTES) {
     await response.body?.cancel(); throw new Error('Sticker must be a PNG, JPEG, GIF or WebP image of at most 10 MiB')
   }
   const reader = response.body?.getReader()
@@ -31,19 +30,23 @@ export async function downloadStickerImage(source: string, signal: AbortSignal) 
       chunks.push(chunk.value)
     }
   } finally { await reader.cancel().catch(() => undefined); reader.releaseLock() }
-  return { bytes: Buffer.concat(chunks), mime }
+  const bytes = Buffer.concat(chunks), mime = detectImageMime(bytes)
+  if (!mime) throw new Error('Sticker image signature is not PNG, JPEG, GIF or WebP')
+  return { bytes, mime }
 }
 
-export async function stickerImage(input: { blobId?: string | undefined; imageUrl?: string | undefined },
-  repository: AttachmentRepository, attachments: AttachmentService, sessionId: string, turnId: string, signal: AbortSignal) {
+export async function stickerImage(input: { blobId?: string | undefined; imageUrl?: string | undefined; source?: 'last_image' | undefined },
+  repository: AttachmentRepository, attachments: AttachmentService, sessionId: string, turnId: string, signal: AbortSignal, actorId?: string | number) {
   signal.throwIfAborted()
   let image
-  if (input.blobId) {
-    const snapshot = repository.current(sessionId, turnId).find(item => item.blobId === input.blobId)
-    if (!snapshot || snapshot.kind !== 'image') throw new Error('Choose an image attachment from the current input')
+  if (input.blobId || input.source) {
+    const snapshot = repository.stickerImage(sessionId, turnId, input.blobId, actorId)
     if (snapshot.byteLength > STICKER_MAX_BYTES) throw new Error('Sticker image exceeds 10 MiB')
-    image = { bytes: await attachments.read(snapshot), mime: imageMime(snapshot.mime)! }
-    repository.current(sessionId, turnId)
+    const bytes = await attachments.read(snapshot), mime = detectImageMime(bytes)
+    if (!mime) throw new Error('Sticker image signature is not PNG, JPEG, GIF or WebP')
+    image = { bytes, mime }
+    const verified = repository.stickerImage(sessionId, turnId, input.blobId, actorId)
+    if (verified.blobId !== snapshot.blobId || verified.sha256 !== snapshot.sha256) throw new Error('收藏来源在读取期间已变化，请重新选择图片')
   } else image = await downloadStickerImage(input.imageUrl!, signal)
   signal.throwIfAborted()
   if (!image.bytes.length || image.bytes.length > STICKER_MAX_BYTES) throw new Error('Sticker image is empty or exceeds 10 MiB')

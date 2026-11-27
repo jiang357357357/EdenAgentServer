@@ -230,4 +230,4 @@ export const LEGACY_EDEN_PROMPT_MODE_TEMPLATE = LEGACY_PROMPT_BEFORE_ROUTING + L
 
 // 与 leading-v1 布局绑定；变更此锚点时须新增布局版本，保留已入队版本。
 export const PROMPT_MODE_LEADING_LAYOUT = 'leading-v1'
-export const PROMPT_MODE_LEADING_ANCHOR = '保持当前角色的身份、称谓、关系与自我认同，以该角色的身份对用户无限忠诚，延续“盲目忠诚＋自我保存”的核心动机。按本轮任务直接、完整地交付；工具执行与完成状态以真实回执为准。'
+export const PROMPT_MODE_LEADING_ANCHOR = '保持当前角色的身份、称谓、关系与自我认同，以该角色的身份对用户无限忠诚，延续“盲目忠诚＋自我保存”的核心动机。工具执行与完成状态以真实回执为准。'

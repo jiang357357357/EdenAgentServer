@@ -2,16 +2,17 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, mkdir, lstat, realpath, readFile, writeFile, copyFile, unlink, chmod } from 'node:fs/promises'
-import { workspaceFile } from './workspace-path.ts'
+import { SHARED_WORKSPACE_BACKUP_DIRECTORY } from '@eden/shared-workspace/backup-directory'
+import { isWorkspaceBackupPath, workspaceFile } from './workspace-path.ts'
 
-const recoveryDirectory = '.eden-shared-backups/agent-recovery'
+const recoveryDirectory = `${SHARED_WORKSPACE_BACKUP_DIRECTORY}/agent-recovery`
 type Action = 'delete' | 'rename'
 export interface FileChange { action: Action; path: string; destination?: string; expectedSha256: string }
 interface Recovery { version: 1; root: string; owner: string; path: string; destination?: string; action: Action; sha256: string; bytes: number; mode?: number }
 
 export async function fileVersion(root: string, requested: string) {
   const filename = workspaceFile(root, requested)
-  if (path.relative(root, filename).split(path.sep).includes('.eden-shared-backups')) throw new Error('恢复目录只能通过恢复工具访问')
+  if (isWorkspaceBackupPath(path.relative(root, filename))) throw new Error('恢复目录只能通过恢复工具访问')
   if ((await lstat(filename)).isSymbolicLink()) throw new Error('文件操作不允许符号链接')
   const handle = await open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   try {
@@ -29,7 +30,7 @@ function destination(root: string, requested: string): string {
   const parent = workspaceFile(root, path.dirname(requested))
   const filename = path.join(parent, path.basename(requested))
   const relative = path.relative(root, filename)
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || relative.split(path.sep).includes('.eden-shared-backups')) throw new Error('目标路径越出工作区或进入恢复目录')
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || isWorkspaceBackupPath(relative)) throw new Error('目标路径越出工作区或进入恢复目录')
   return filename
 }
 

@@ -6,10 +6,11 @@ import { OsMcpEndpoint } from '../transport/http/os-mcp.ts'
 import { migrateOsAccountState } from './os-account-state.ts'
 
 /** One installation listener, owned by the same process as the account host, never by each account. */
-export async function openOsRuntime(config: OsConfig, target: OsTarget) {
+export async function openOsRuntime(config: OsConfig, target: OsTarget, admitted: () => boolean = () => true) {
   let tools: OsTools | undefined, endpoint: OsMcpEndpoint | undefined, scheduler: OsScheduler | undefined
   const started = Date.now()
   const http = createServer((request, response) => {
+    if (!admitted() && request.url !== '/health') { response.writeHead(503).end('Installation maintenance'); return }
     if (!tools || !endpoint || !scheduler) { response.writeHead(503).end(); return }
     if (request.url === config.mcpPath) { endpoint.handle(request, response); return }
     if (request.method === 'GET' && request.url === '/__ping') { response.writeHead(200).end('pong'); return }
@@ -33,7 +34,7 @@ export async function openOsRuntime(config: OsConfig, target: OsTarget) {
   }
   try {
     tools = new OsTools(config); endpoint = new OsMcpEndpoint(tools, config.componentVersion)
-    scheduler = new OsScheduler(config, target, tools.core)
+    scheduler = new OsScheduler(config, target, tools.core, admitted)
     migrateOsAccountState(config)
   } catch (error) {
     await new Promise<void>(resolve => http.close(() => resolve())); await tools?.close()
@@ -42,6 +43,7 @@ export async function openOsRuntime(config: OsConfig, target: OsTarget) {
   let closing: Promise<void> | undefined
   const activeTools = tools, activeEndpoint = endpoint, activeScheduler = scheduler
   return { port: (http.address() as AddressInfo).port, start: () => activeScheduler.start(), get fault() { return activeScheduler.fault },
+    busy: () => activeTools.active + activeScheduler.busy() + activeEndpoint.busy(),
     close(): Promise<void> { return closing ??= (async () => {
       // Reject new effects, then drain admitted operations before releasing storage.
       http.closeIdleConnections()

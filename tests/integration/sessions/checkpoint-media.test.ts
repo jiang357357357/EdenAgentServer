@@ -28,8 +28,8 @@ test('QQ result reduction leaves a user image intact through tool continuation, 
     callbacks: runtimeCallbacks(sessions, { id: randomUUID(), sessionId: session.id, turnId, text: '图片', state: 'running' }) }
   const runtime = createRuntime(options)
   await runtime.prompt('读取图片', [image])
-  const stored = database.connection.prepare('SELECT checkpoint_json FROM runtime_checkpoints WHERE session_id=?').get(session.id)!
-  assert.match(String(stored.checkpoint_json), /iVBORw0KGgoAAAANS/)
+  const stored = database.connection.prepare('SELECT entry_json FROM checkpoint_entries WHERE session_id=? AND actor_id=?').all(session.id, '')
+  assert.match(JSON.stringify(stored), /iVBORw0KGgoAAAANS/)
   const restored = createRuntime({ ...options, checkpoint: sessions.checkpoint(session.id)! })
   await restored.prompt('继续')
   assert.equal(model.requests.length, 3)

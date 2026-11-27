@@ -1,6 +1,7 @@
 import type { EdenDatabase } from '@eden/store'
 import type { DurableEvent, JsonValue } from '@eden/api'
 import { memoryCandidatesPageSchema } from '@eden/api'
+import { setImmediate } from 'node:timers/promises'
 import type { ModelService } from '../models/index.ts'
 import type { PermissionService } from '../permissions/index.ts'
 import { MemoryExtractionRepository } from './extraction-repository.ts'
@@ -9,7 +10,7 @@ import { MemoryExtractionModels } from './extraction-models.ts'
 import { MemoryExtractionRunner } from './extraction-runner.ts'
 import { MemoryExtractionQueue } from './extraction-queue.ts'
 import { MemoryExtractionEvents } from './extraction-events.ts'
-import { recoverMemoryExtractions } from './extraction-recovery.ts'
+import { scanCompletedMemoryInputs } from './extraction-recovery.ts'
 import { extractionApproval } from './extraction-approval.ts'
 
 interface ExtractionStore {
@@ -26,7 +27,7 @@ export class MemoryExtractionService {
   private readonly controller = new AbortController()
   private events: MemoryExtractionEvents | undefined
   private starting: Promise<void> | undefined
-  private failure: unknown
+  private historyStatus: 'idle' | 'running' | 'completed' | 'failed' = 'idle'
 
   constructor(private readonly sessions: ExtractionStore, models: ModelService, permissions: PermissionService) {
     this.jobs = new MemoryExtractionRepository(sessions.database)
@@ -47,21 +48,33 @@ export class MemoryExtractionService {
 
   start(): Promise<void> {
     if (this.controller.signal.aborted) return Promise.reject(new Error('Memory extraction service is closed'))
-    this.starting ??= this.initialize().catch(error => {
-      if (!this.controller.signal.aborted) this.failure = error
-      throw error
-    })
+    if (this.starting) return this.starting
+    // Abandoned claims must be reset before any live extraction can take work.
+    this.jobs.recover()
+    this.events = new MemoryExtractionEvents(this.sessions.events, this.jobs, this.queue)
+    this.queue.wake()
+    this.historyStatus = 'running'
+    this.starting = this.recoverHistory()
     return this.starting
   }
 
-  private async initialize(): Promise<void> {
-    await recoverMemoryExtractions(this.jobs, this.controller.signal)
-    this.controller.signal.throwIfAborted()
-    this.events = new MemoryExtractionEvents(this.sessions.events, this.jobs, this.queue)
-    this.queue.wake()
+  private async recoverHistory(): Promise<void> {
+    const { signal } = this.controller
+    try {
+      await setImmediate(undefined, { signal })
+      await scanCompletedMemoryInputs(this.jobs, signal, 10)
+      this.historyStatus = 'completed'
+    } catch (error) {
+      if (signal.aborted) { this.historyStatus = 'idle'; return }
+      this.historyStatus = 'failed'
+      throw error
+    } finally {
+      if (!signal.aborted) this.queue.wake()
+    }
   }
 
-  get fault(): unknown { return this.failure ?? this.events?.fault ?? this.queue.fault }
+  get fault(): unknown { return this.events?.fault ?? this.queue.fault }
+  get historyRecovery() { return this.historyStatus }
 
   candidates(sessionId: string, after?: string, limit?: number) {
     const page = this.jobs.candidates(sessionId, after, limit)
@@ -82,7 +95,6 @@ export class MemoryExtractionService {
     this.controller.abort(new Error('Memory extraction service is closing'))
     const drain = this.events ? this.events.close() : this.queue.close()
     const results = await Promise.allSettled([drain, this.starting])
-    const error = results[0]?.status === 'rejected' ? results[0].reason : this.failure
-    if (error !== undefined) throw error
+    if (results[0]?.status === 'rejected') throw results[0].reason
   }
 }

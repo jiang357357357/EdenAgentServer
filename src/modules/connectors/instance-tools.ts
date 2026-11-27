@@ -30,7 +30,7 @@ class ConnectorInstanceOperations {
   }
   private assertSession() {
     const session = this.sessions.read(this.sessionId)
-    if (session.sourceChannel !== 'app' || session.purpose !== 'user_chat' || session.status !== 'active' || session.archived) throw new Error('实例管理需要当前活动的应用会话')
+    if (!['app', 'douyin'].includes(session.sourceChannel) || session.purpose !== 'user_chat' || session.status !== 'active' || session.archived) throw new Error('实例管理需要当前活动的用户会话')
   }
   private status(id: string) {
     const instance = this.bound(id), snapshot = this.grants.read(id)
@@ -69,12 +69,12 @@ class ConnectorInstanceOperations {
     const instance = this.bound(input.connectorId), targetId = input.targetSessionId
     if (!targetId) throw new Error('需要目标会话 ID')
     const target = this.sessions.read(targetId)
-    if (target.status !== 'active' || target.sourceChannel !== 'app' || target.purpose !== 'user_chat' || target.archived) throw new Error('目标必须是活动应用会话')
+    if (target.status !== 'active' || !['app', 'douyin'].includes(target.sourceChannel) || target.purpose !== 'user_chat' || target.archived) throw new Error('目标必须是活动用户会话')
     await this.approvals.request({ ...context, sessionId: this.sessionId, turnId: this.turnId }, `connector.instance.${input.action}`, instance.id,
       toJson({ connectorId: instance.id, name: instance.displayName, targetSessionId: targetId }))
     context.signal.throwIfAborted(); this.assertSession()
     const latest = this.bound(instance.id), currentTarget = this.sessions.read(targetId)
-    if (latest.generation !== instance.generation || currentTarget.status !== 'active' || currentTarget.archived || currentTarget.sourceChannel !== 'app' || currentTarget.purpose !== 'user_chat') throw new Error('审批期间实例或目标会话发生变化')
+    if (latest.generation !== instance.generation || currentTarget.status !== 'active' || currentTarget.archived || !['app', 'douyin'].includes(currentTarget.sourceChannel) || currentTarget.purpose !== 'user_chat') throw new Error('审批期间实例或目标会话发生变化')
     const event = this.sessions.database.transaction(() => {
       this.repository.share(instance.id, this.sessionId, targetId, input.action === 'share')
       return this.sessions.events.insert(targetId, null, 'connector.sharing', { connectorId: instance.id, shared: input.action === 'share' })

@@ -14,6 +14,7 @@ export class JobRepository {
     private readonly selfAwakeEnabled: () => boolean = () => true) {}
 
   canSelfAwake(): boolean { return this.selfAwakeEnabled() }
+  runningCount(): number { return Number(this.database.connection.prepare("SELECT count(*) AS count FROM jobs WHERE state='running'").get()?.count ?? 0) }
   usesExternalSelfAwake(): boolean { return this.externalSelfAwake }
 
   schedule(value: JobSchedule): JobInfo { return this.database.transaction(() => this.scheduleInTransaction(value)) }

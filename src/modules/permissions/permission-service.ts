@@ -4,12 +4,12 @@ import type { PermissionMode, JsonValue } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
 import type { PermissionContext, PermissionRequest, PermissionEventSink } from './contracts.ts'
 import { PermissionRepository } from './permission-repository.ts'
+import { createDeadline, DeadlineExceeded } from '../../foundation/deadline.ts'
 
 interface Waiter { resolve(): void; reject(error: Error): void }
 
 export class PermissionService {
   private readonly pending = new Map<string, Waiter>()
-  private readonly qqTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly qqQueues = new Map<string, Promise<void>>()
   private readonly modeStore: PermissionModeStore
   private readonly repository: PermissionRepository
@@ -88,23 +88,27 @@ export class PermissionService {
     }
     context.onPermissionState?.('waiting')
     try { await new Promise<void>((resolve, reject) => {
+      const deadline = createDeadline(qqChannel ? 150_000 : 600_000,
+        qqChannel ? 'QQ 审批等待超时' : '审批等待超时', context.signal)
       const abort = () => {
-        try { this.resolve(request.id, false, 'cancelled') }
+        if (!this.pending.has(request.id)) return
+        const reason: unknown = deadline.signal.reason
+        try {
+          if (reason instanceof DeadlineExceeded) this.resolve(request.id, false, 'denied', false, reason.message)
+          else this.resolve(request.id, false, 'cancelled')
+        }
         catch (error) { this.pending.delete(request.id); cleanup(); reject(error) }
       }
-      const cleanup = () => context.signal.removeEventListener('abort', abort)
+      const cleanup = () => {
+        deadline.clear()
+        deadline.signal.removeEventListener('abort', abort)
+      }
       this.pending.set(request.id, {
         resolve: () => { cleanup(); resolve() }, reject: error => { cleanup(); reject(error) },
       })
-      if (qqChannel) {
-        const timer = setTimeout(() => {
-          try { this.resolve(request.id, false, 'denied', false, 'QQ 审批等待超时') } catch { /* already resolved */ }
-        }, 150_000)
-        this.qqTimers.set(request.id, timer)
-      }
-      context.signal.addEventListener('abort', abort, { once: true })
+      deadline.signal.addEventListener('abort', abort, { once: true })
       this.repository.events.publish(event)
-      if (context.signal.aborted && this.pending.has(request.id)) abort()
+      if (deadline.signal.aborted) abort()
     }) } finally { context.onPermissionState?.('resolved') }
     context.assertCurrent?.()
     return request.id
@@ -127,9 +131,6 @@ export class PermissionService {
     if (request.state !== 'pending') throw new Error('Permission request already resolved')
     if (persistGrant && !allowed) throw new Error('Only an allowed request can create a grant')
     const event = this.repository.finish(request, allowed ? 'allowed' : deniedState, persistGrant, message)
-    const timer = this.qqTimers.get(id)
-    if (timer) clearTimeout(timer)
-    this.qqTimers.delete(id)
     const waiter = this.pending.get(id)
     this.pending.delete(id)
     if (allowed) waiter?.resolve()

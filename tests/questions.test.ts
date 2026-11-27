@@ -28,6 +28,12 @@ test('the model asks a durable question and continues only after a validated ans
     await Promise.race([requested, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Question tool did not reach its wait state')), 5000) })])
     clearTimeout(timer)
     const question = questions.list(session.id)[0]!
+    assert.ok(question.toolCallId, 'the actual runtime invocation must be attached to the pending request')
+    assert.equal(new QuestionRepository(repository).read(question.id).toolCallId, question.toolCallId, 'the binding survives a fresh database read')
+    const snapshot = await routes['question.list']!({ sessionId: session.id }) as Array<{ toolCallId?: string }>
+    assert.equal(snapshot[0]!.toolCallId, question.toolCallId, 'the validated reconnect RPC preserves the binding')
+    const requestedEvent = db.connection.prepare("SELECT payload_json FROM events WHERE kind='question.requested' ORDER BY rowid DESC LIMIT 1").get()
+    assert.equal(JSON.parse(String(requestedEvent!.payload_json)).toolCallId, question.toolCallId, 'live events and reconnect snapshots agree')
     assert.equal(model.requests.length, 1)
     await assert.rejects(async () => routes['question.resolve']!({ requestId: question.id, answers: [['Unknown']] }), /listed option/)
     await assert.rejects(async () => routes['question.resolve']!({ requestId: question.id, answers: [['JSON', 'Text']] }), /one answer/)

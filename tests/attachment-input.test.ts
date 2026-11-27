@@ -11,7 +11,7 @@ import { BlobService, BlobRepository } from '../src/modules/blobs/index.ts'
 import { wireEvent } from '../src/transport/rpc/session.routes.ts'
 import { InputRecoveryRepository } from '../src/modules/sessions/input/recovery-repository.ts'
 
-const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII='
+const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'
 
 async function fixture(context: test.TestContext, ready = true) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-attachment-input-'))

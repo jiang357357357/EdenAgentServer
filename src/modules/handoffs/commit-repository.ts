@@ -35,9 +35,7 @@ export class HandoffCommitRepository {
       if (session.participants.length > 1) {
         const history = conversationWindow(this.sessions.modelHistory(this.sessions.events.messages(session.id, undefined, 100).items.map(event => event.payload), session.id))
         const checkpoint = publicHistoryCheckpoint(session.id, history, this.sessions.checkpoint(session.id))
-        db.prepare(`INSERT INTO runtime_checkpoints VALUES (?, ?, ?)
-          ON CONFLICT(session_id) DO UPDATE SET checkpoint_json=excluded.checkpoint_json, updated_at=excluded.updated_at`)
-          .run(session.id, JSON.stringify(checkpoint), Date.now())
+        this.sessions.checkpointStorage.write(this.sessions.storedCheckpoint(checkpoint))
         events.push(this.sessions.events.insert(session.id, null, 'runtime.checkpoint.rebased', { reason: 'assistant.handoff', jobId: id, publicMessages: history.length }))
       }
       const queued = db.prepare("SELECT id, metadata_json FROM inputs WHERE session_id=? AND state='queued' ORDER BY created_at, rowid").all(session.id)

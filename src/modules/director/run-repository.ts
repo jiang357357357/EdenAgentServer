@@ -28,6 +28,17 @@ export class DirectorRunRepository {
       .all(sessionId).map(row => directorRunSchema.parse(JSON.parse(String(row.run_json))))
   }
 
+  /** Only materialize plans belonging to the bounded message page. */
+  listForTurns(sessionId: string, turnIds: string[]): DirectorRun[] {
+    this.sessions.readMetadata(sessionId)
+    const ids = [...new Set(turnIds)]
+    if (ids.length > 100) throw new Error('Director message page exceeds 100 turns')
+    if (!ids.length) return []
+    return this.sessions.database.connection.prepare(`SELECT run_json FROM director_runs
+      WHERE session_id=? AND turn_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at,id`)
+      .all(sessionId, ...ids).map(row => directorRunSchema.parse(JSON.parse(String(row.run_json))))
+  }
+
   startBeat(planId: string, index: number): DirectorRun {
     return this.change(planId, 'director.beat.started', run => {
       if (!['planned', 'running'].includes(run.status) || run.activeBeatIndex !== undefined || index !== run.completedBeatIndexes.length || !run.beats[index]) {

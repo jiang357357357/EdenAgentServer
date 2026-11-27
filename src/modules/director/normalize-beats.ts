@@ -29,23 +29,19 @@ function beatContent(item: Record<string, unknown>, previous: DirectorBeat | und
 export function normalizeBeats(raw: unknown[], roster: DirectorParticipant[]): DirectorBeat[] {
   const identities = actorIdentities(roster)
   const beats: DirectorBeat[] = []
-  const appearances = new Map<string, number>()
   const retained = new Map<number, number>()
-  for (const [index, value] of raw.slice(0, 100).entries()) {
+  for (const [index, value] of raw.entries()) {
     const item = object(value)
     const id = speaker(item, identities)
     if (id === undefined) continue
-    const key = String(id)
-    if (String(beats.at(-1)?.assistantID) === key || (appearances.get(key) ?? 0) >= 2) continue
     const previous = beats.at(-1)
+    if (previous && String(previous.assistantID) === String(id)) continue
     const reply = item.replyToBeat ?? item.reply_to_beat
     const replyToBeat = typeof reply === 'number' && reply < index ? retained.get(reply) : undefined
     retained.set(index, beats.length)
     beats.push({ assistantID: id, ...beatContent(item, previous),
       addressTo: addressTo(item.addressTo ?? item.address_to, identities, previous),
       ...(replyToBeat === undefined ? {} : { replyToBeat }) })
-    appearances.set(key, (appearances.get(key) ?? 0) + 1)
-    if (beats.length === 5) break
   }
   return beats
 }

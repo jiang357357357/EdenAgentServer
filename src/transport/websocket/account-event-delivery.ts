@@ -1,5 +1,6 @@
 import { setImmediate } from 'node:timers/promises'
 import type { DurableEvent } from '@eden/api'
+import { streamCompactedEvent, streamCompactedPayloadSchema } from '@eden/api'
 import type { AccountConnection } from '../../modules/accounts/index.ts'
 import type { PendingEventRange } from '../../modules/sessions/index.ts'
 import { wireEvent } from '../rpc/session.routes.ts'
@@ -14,7 +15,8 @@ export class AccountEventDelivery {
   constructor(private readonly account: Pick<AccountConnection, 'active' | 'refresh'> | undefined,
     private readonly send: (serialized: string) => Promise<void>,
     private readonly close: (code: number, reason: string) => void,
-    private readonly readPending: (ranges: readonly PendingEventRange[]) => DurableEvent | undefined) {}
+    private readonly readPending: (ranges: readonly PendingEventRange[]) => DurableEvent | undefined,
+    private readonly supportsCompaction = false) {}
 
   publish(event: DurableEvent): void {
     if (this.closed) return
@@ -79,11 +81,11 @@ export class AccountEventDelivery {
   private async flush(): Promise<void> {
     let delivered = 0
     while (!this.closed && this.pending.size && (!this.account || this.account.active())) {
-      const event = this.readPending([...this.pending.values()])
+      let event = this.readPending([...this.pending.values()])
       if (!event) throw new Error('Pending durable event is missing')
       const range = this.pending.get(event.sessionId)
-      if (!range || BigInt(event.seq) !== BigInt(range.afterSeq) + 1n || BigInt(event.seq) > BigInt(range.throughSeq))
-        throw new Error('Pending durable event sequence is inconsistent')
+      if (!range) throw new Error('Pending durable event has no subscription range')
+      event = this.eventForClient(event, range)
       await this.send(JSON.stringify({ jsonrpc: '2.0', method: 'session.event', params: wireEvent(event) }))
       if (this.closed) return
       range.afterSeq = event.seq
@@ -91,6 +93,15 @@ export class AccountEventDelivery {
       // Even a fast sender must allow other connections and account refresh timers to progress.
       if (++delivered % 32 === 0) await setImmediate()
     }
+  }
+
+  private eventForClient(event: DurableEvent, range: PendingEventRange): DurableEvent {
+    const compacted = event.kind === streamCompactedEvent
+    const first = compacted ? streamCompactedPayloadSchema.parse(event.payload).firstSeq : event.seq
+    if (BigInt(first) !== BigInt(range.afterSeq) + 1n || BigInt(event.seq) > BigInt(range.throughSeq) || BigInt(event.seq) < BigInt(first))
+      throw new Error('Pending durable event sequence is inconsistent')
+    // Older clients still require one sequence per notification.
+    return compacted && !this.supportsCompaction ? { ...event, seq: first } : event
   }
 
   private stop(code: number, reason: string): void {

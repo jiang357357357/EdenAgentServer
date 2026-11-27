@@ -24,7 +24,7 @@ function rpc(client: WebSocket, method: string, params: unknown): Promise<Record
 }
 
 test('HTTP upload and authenticated RPC accept attachment-only input, execute file reads and replay after restart', async context => {
-  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII='
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC'
   const read = { action: 'read', blobId: '' }
   const model = await recordedModel([{ tool: 'read_attachment', input: read }, { text: 'Read both attachments' }])
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-attachment-rpc-'))
@@ -61,7 +61,7 @@ test('HTTP upload and authenticated RPC accept attachment-only input, execute fi
   const repeated = await rpc(socket, 'turn.start', params)
   assert.equal((repeated.result as { inputId: string }).inputId, (accepted.result as { inputId: string }).inputId)
   assert.equal(model.requests.length, 2)
-  assert.ok(JSON.stringify(model.requests[0]).includes(data))
+  assert.match(JSON.stringify(model.requests[0]), /data:image\/(jpeg|webp);base64,/)
   assert.match(JSON.stringify(model.requests[1]), /TEXT_FROM_UPLOADED_FILE/)
   const before = await rpc(socket, 'message.list', { sessionId })
   assert.equal(before.error, null)

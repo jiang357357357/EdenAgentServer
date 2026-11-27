@@ -34,10 +34,7 @@ export class SharedWorkspaceModelQuery {
     const service = this.service.forSession(this.sessionId), shared = await this.readStatus(service, snapshot.path)
     signal.throwIfAborted(); this.service.assertDirectorySnapshot(snapshot, this.sessionId)
     const result = !shared.available || !shared.bound ? { shared, files: [] }
-      : await service.perform(snapshot.path, client => {
-        const current = client.status()
-        return { shared: { ...shared, ...current }, files: current.bound ? client.files() : [] }
-      })
+      : await service.inspectFiles(snapshot.path)
     signal.throwIfAborted(); this.service.assertDirectorySnapshot(snapshot, this.sessionId)
     const current = this.validateStatus(result.shared, snapshot.path)
     const response = rpcMethods['sharedWorkspace.files'].result.parse(result)

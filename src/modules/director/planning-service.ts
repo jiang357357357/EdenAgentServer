@@ -12,7 +12,7 @@ import { runtimeDiagnosticLogger } from '../logging/index.ts'
 export interface PlanningRequest {
   sessionId: string; turnId: string; userText: string; participants: JsonValue[]
   conversation: string; attachments: string; model: RuntimeModel; signal: AbortSignal
-  userMessageID?: string
+  userMessageID?: string; voiceCall?: string | undefined
 }
 
 export class DirectorPlanningService {
@@ -26,7 +26,8 @@ export class DirectorPlanningService {
     let diagnostic: string | undefined
     const text = roster.length === 1 ? '' : await completeText({ model: request.model, systemPrompt: DIRECTOR_SYSTEM_PROMPT, signal,
       diagnostic: runtimeDiagnosticLogger({ origin: this.sessions.origin, turnId: request.turnId, operation: 'director.plan' }),
-      text: JSON.stringify({ participants: roster, recentConversation: request.conversation, userMessage: request.userText, attachmentContext: request.attachments }),
+      text: JSON.stringify({ participants: roster, recentConversation: request.conversation, userMessage: request.userText,
+        attachmentContext: request.attachments, voiceCall: request.voiceCall }),
       record: async snapshot => { this.sessions.events.append(request.sessionId, request.turnId, 'director.model.request', snapshot) },
     }).catch(error => {
       request.signal.throwIfAborted()

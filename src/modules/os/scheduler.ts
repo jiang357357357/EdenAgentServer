@@ -12,6 +12,7 @@ import type { OsCoreClient } from './core-client.ts'
 import { accountKey } from '../accounts/index.ts'
 
 export class OsScheduler {
+  busy(): number { return this.active.size }
   private timer: ReturnType<typeof setInterval> | undefined
   private readonly active = new Map<string, Promise<void>>()
   private readonly instance = randomUUID()
@@ -22,7 +23,7 @@ export class OsScheduler {
   private readonly root: WakeRoot
   private readonly memos: CoreMemoScheduler
   private control: { enabled: boolean; updatedAt: number } | undefined
-  constructor(private readonly config: OsConfig, private readonly target: OsTarget, core: Pick<OsCoreClient, 'request'>) {
+  constructor(private readonly config: OsConfig, private readonly target: OsTarget, core: Pick<OsCoreClient, 'request'>, private readonly admitted: () => boolean = () => true) {
     this.root = new WakeRoot(config, target); this.memos = new CoreMemoScheduler(config, core, target)
   }
   get fault(): string | undefined { return this.faults.values().next().value }
@@ -42,7 +43,7 @@ export class OsScheduler {
     this.timer.unref()
   }
   private pump() {
-    if (this.closed) return
+    if (this.closed || !this.admitted()) return
     this.run('memos', () => this.memos.tick())
     const phase = this.target.ready() && this.control ? this.control.enabled ? 'ready' : 'paused' : 'starting'
     try { this.publishLease(this.faults.has('coordinator') ? 'failed' : phase) }

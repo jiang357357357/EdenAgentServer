@@ -22,6 +22,12 @@ export class InputRepository {
     return Boolean(this.database.connection.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state='queued' LIMIT 1").get(sessionId))
   }
 
+  stateForInput(sessionId: string, inputId: string): { turnId: string; state: string } | undefined {
+    const row = this.database.connection.prepare('SELECT turn_id,state FROM inputs WHERE session_id=? AND id=?')
+      .get(sessionId, inputId)
+    return row && { turnId: String(row.turn_id), state: String(row.state) }
+  }
+
   cancelInput(sessionId: string, inputId: string): string | undefined {
     const result = this.database.transaction(() => {
       const row = this.database.connection.prepare("SELECT turn_id FROM inputs WHERE session_id=? AND id=? AND state IN ('queued','running')").get(sessionId, inputId)

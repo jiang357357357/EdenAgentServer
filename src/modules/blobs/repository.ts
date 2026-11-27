@@ -9,7 +9,7 @@ export class BlobRepository {
 
   put(sha256: string, mime: string, byteLength: number): BlobInfo {
     const candidate = blobInfoSchema.parse({ id: randomUUID(), sha256, mime, byteLength, createdAt: Date.now() })
-    return this.database.transaction(() => {
+    const commit = () => {
       this.database.connection.prepare('INSERT OR IGNORE INTO blobs VALUES (?, ?, ?, ?, ?)')
         .run(candidate.id, candidate.sha256, candidate.mime, candidate.byteLength, candidate.createdAt)
       const row = this.database.connection.prepare('SELECT id FROM blobs WHERE sha256 = ?').get(sha256)
@@ -18,7 +18,8 @@ export class BlobRepository {
       const result = this.read(String(row?.id))
       if (!result || result.byteLength !== byteLength) throw new Error('Blob metadata integrity failure')
       return result
-    })
+    }
+    return this.database.inTransaction ? commit() : this.database.transaction(commit)
   }
 
   read(id: string): BlobInfo | undefined {

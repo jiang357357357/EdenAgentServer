@@ -17,6 +17,7 @@ import { pluginMarketRoutes } from "../transport/rpc/plugin-market.routes.ts"
 import { skillRoutes } from "../transport/rpc/skill.routes.ts"
 import { SelfAwakeHttp } from "../transport/http/self-awake.ts"
 import { QqChannelHttp } from "../transport/http/qq-channel.ts"
+import { DouyinChannelHttp } from "../transport/http/douyin-channel.ts"
 import { notificationRoutes } from "../transport/rpc/notification.routes.ts"
 import { selfAwakeRoutes } from "../transport/rpc/self-awake.routes.ts"
 import { jobRoutes } from "../transport/rpc/job.routes.ts"
@@ -35,6 +36,8 @@ import { modelRoutes } from "../transport/rpc/model.routes.ts"
 import { directorRoutes } from "../transport/rpc/director.routes.ts"
 import { questionRoutes } from "../transport/rpc/question.routes.ts"
 import { createServices } from "./services.ts"
+import { maintenanceActive } from '../modules/maintenance/index.ts'
+import { logDiagnostic } from '../modules/logging/index.ts'
 import { BlobHttp } from "../transport/http/blobs.ts"
 import { healthHandler } from "../transport/http/health.ts"
 import { memoryExtractionRoutes } from "../transport/rpc/memory-extraction.routes.ts"
@@ -42,6 +45,7 @@ import { memoryModelRoutes } from "../transport/rpc/memory-model.routes.ts"
 
 export async function openRuntime(config: ServerConfig) {
   const releaseProcessLock = acquireProcessLock(config.dataRoot)
+  if (!config.maintenance && maintenanceActive(config.monWorkspaceRoot)) { releaseProcessLock(); throw new Error('安装维护中，普通宿主启动已阻止') }
   const releaseLock = releaseProcessLock
   let database: EdenDatabase
   try {
@@ -88,9 +92,11 @@ export async function openRuntime(config: ServerConfig) {
     services
   const selfAwakeHttp = new SelfAwakeHttp(config.origin, services.selfAwakeBridge)
   const qqChannelHttp = new QqChannelHttp(config.origin, services.qqChannelBridge)
+  const douyinChannelHttp = new DouyinChannelHttp(config.origin, services.douyinChannelBridge)
   const blobHttp = new BlobHttp(services.blobs, config)
   const drainServices = () => {
     services.realtimeVoice.close()
+    services.voiceCalls.close()
     services.scheduler.close()
     services.pluginHooks.close()
     services.selfAwake.close()
@@ -112,6 +118,7 @@ export async function openRuntime(config: ServerConfig) {
       services.skills.close(),
       selfAwakeHttp.close(),
       qqChannelHttp.close(),
+      douyinChannelHttp.close(),
       services.selfAwakeActions.close(),
       memoryExtractions.close(),
       blobHttp.close(),
@@ -129,6 +136,7 @@ export async function openRuntime(config: ServerConfig) {
     model: Boolean(config.model),
     sessionFaults: sessions.faultCount(),
     memoryExtraction: memoryExtractions.fault === undefined,
+    memoryHistoryRecovery: memoryExtractions.historyRecovery,
     jobs: services.scheduler.fault === undefined,
     memoDelivery: services.memoDelivery.fault === undefined,
     pluginHooks: services.pluginHooks.fault === undefined,
@@ -159,7 +167,7 @@ export async function openRuntime(config: ServerConfig) {
       services.connectorCredentials,
     ),
     ...mediaRoutes(services.media),
-    ...voiceRoutes(services.voiceConfig, services.voice, services.speech),
+    ...voiceRoutes(services.voiceConfig, services.voice, services.speech, services.voiceCalls),
     ...subagentRoutes(services.subagents),
     ...memoryExtractionRoutes(memoryExtractions),
     ...memoryModelRoutes(services.memoryModel),
@@ -190,11 +198,14 @@ export async function openRuntime(config: ServerConfig) {
     blobHttp,
     selfAwakeHttp,
     qqChannelHttp,
+    douyinChannelHttp,
     health,
     async start() {
       try {
         await services.skills.start()
-        await memoryExtractions.start()
+        void memoryExtractions.start().catch(error => logDiagnostic({
+          event: 'memory.history_recovery.failed', message: '历史记忆任务补扫失败。', origin: config.origin, error,
+        }, 'error'))
         await services.subagentLifecycle.start()
         sessions.resumePending()
         services.memos.recoverSchedules()

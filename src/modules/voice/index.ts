@@ -5,3 +5,4 @@ export { SpeechRepository } from './speech-repository.ts'
 export { SpeechService } from './speech-service.ts'
 
 export { RealtimeVoiceService } from './realtime-service.ts'
+export { VoiceCallService, VoiceCallRejected } from './call-service.ts'

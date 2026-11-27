@@ -7,7 +7,7 @@ import path from 'node:path'
 import { recordedModel } from '@eden/runtime-pi/testing'
 import { loadConfig } from '../src/bootstrap/config.ts'
 import { startServer } from '../src/bootstrap/container.ts'
-import { MemoryRepository } from '../src/modules/memories/index.ts'
+import { MemoryExtractionRepository, MemoryRepository } from '../src/modules/memories/index.ts'
 
 async function until(check: () => boolean) {
   // A production turn and its extractor each cold-start an independent TS process.
@@ -25,6 +25,29 @@ async function fixture(context: test.TestContext, replies?: Parameters<typeof re
   context.after(async () => { await server.close().catch(() => {}); await model.close(); await rm(root, { recursive: true, force: true }) })
   return { model, get server() { return server }, async restart() { await server.close(); server = await startServer(config) } }
 }
+
+test('startup and live turn extraction do not wait for the historical scan', { timeout: 60_000 }, async context => {
+  const original = MemoryExtractionRepository.prototype.completedInputs
+  let finish = false
+  context.after(() => { finish = true })
+  context.mock.method(MemoryExtractionRepository.prototype, 'completedInputs', function (this: MemoryExtractionRepository, after = '0', limit?: number) {
+    if (!finish) return { ids: [], nextCursor: String(Number(after) + 1) }
+    return original.call(this, after, limit)
+  })
+  const f = await fixture(context)
+  assert.equal(f.server.memoryExtractions.historyRecovery, 'running')
+  const ready = await fetch(`http://127.0.0.1:${f.server.port}/readyz`)
+  assert.equal(ready.status, 200)
+  assert.equal((await ready.json()).checks.memoryHistoryRecovery, 'running')
+  const session = f.server.sessions.repository.create('Live during recovery', [{ assistantId: 1, characterId: 11 }])
+  f.server.sessions.start(session.id, 'I prefer tea')
+  await f.server.sessions.waitForIdle(session.id)
+  await until(() => f.server.permissions.list().some(item => item.state === 'pending'))
+  assert.equal(f.server.memoryExtractions.historyRecovery, 'running')
+  finish = true
+  await until(() => f.server.memoryExtractions.historyRecovery === 'completed')
+  assert.equal(f.server.sessions.repository.database.connection.prepare('SELECT COUNT(*) AS n FROM memory_extractions').get()!.n, 1)
+})
 
 test('production host extracts after completed turn, persists actual request and saves only after approval', async context => {
   const f = await fixture(context)

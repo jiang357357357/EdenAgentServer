@@ -9,10 +9,13 @@ import { AccountRuntimes } from "./account-runtimes.ts"
 import { openOsRuntime } from './os-runtime.ts'
 import { osWakeTarget } from './os-wake-target.ts'
 import { startOsAccounts } from './os-account-startup.ts'
+import { maintenanceActive } from '../modules/maintenance/index.ts'
+import { admitMaintenance } from '../transport/http/maintenance-admission.ts'
 
 export async function startServer(config: ServerConfig) {
   // Local's sole runtime owns its lock; Mon owns a parent lock plus one per-account storage lock.
   const release = config.origin === "mon" ? acquireProcessLock(config.dataRoot) : () => {}
+  if (maintenanceActive(config.monWorkspaceRoot)) { release(); throw new Error('安装维护中，普通宿主启动已阻止') }
   const runtimes = new AccountRuntimes(config)
   let os: Awaited<ReturnType<typeof openOsRuntime>> | undefined
   let accountsStartup: ReturnType<typeof startOsAccounts> | undefined
@@ -31,15 +34,24 @@ export async function startServer(config: ServerConfig) {
     memoryExtraction: true,
     accounts: runtimes.ready(),
     localCapabilities: !os?.fault,
+    sharedWorkspaceOwner: config.monWorkspaceRoot ? 'core' as const : 'agent' as const,
   }), config.workspaceId)
   const http = createServer((request, response) => {
+    if (request.url === '/update/prepare') {
+      void admitMaintenance(request, response, config.monWorkspaceRoot, config.token, () => runtimes.busy() + (config.activity?.requests ?? 0) + (os?.busy() ?? 0))
+      return
+    }
+    if (!['/healthz', '/readyz'].includes(request.url ?? '')) {
+      if (maintenanceActive(config.monWorkspaceRoot)) { response.writeHead(503).end('Installation maintenance'); return }
+      if (config.activity) { config.activity.requests++; response.once('close', () => { config.activity!.requests-- }) }
+    }
     if (dispatch.handle(request, response)) return
     if (config.origin === "local") runtimes.defaultRuntime().health(request, response)
     else health(request, response)
   })
   const websocket = attachWebsocket(http, config, (token) => runtimes.resolve(token))
   try {
-    if (config.origin === 'mon' && config.os) os = await openOsRuntime(config.os, osWakeTarget(runtimes))
+    if (config.origin === 'mon' && config.os) os = await openOsRuntime(config.os, osWakeTarget(runtimes), () => !maintenanceActive(config.monWorkspaceRoot))
     await new Promise<void>((resolve, reject) => {
       http.once("error", reject)
       http.listen(config.port, config.host, () => {

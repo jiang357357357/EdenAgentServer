@@ -2,6 +2,8 @@ import { timingSafeEqual } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { ServerConfig } from "../../bootstrap/config.ts"
 import type { AccountRuntimes } from "../../bootstrap/account-runtimes.ts"
+import { douyinChannelPaths } from './douyin-channel.ts'
+import { MobileSessionsHttp, mobileSessionsPath } from './mobile-sessions.ts'
 
 const selfAwakePaths = new Set(["/internal/self-awake/run", "/internal/self-awake/status"])
 const qqChannelPaths = new Set([
@@ -12,23 +14,28 @@ const qqChannelPaths = new Set([
 
 export class AccountHttp {
   private readonly tasks = new Set<Promise<void>>()
+  private readonly mobileSessions: MobileSessionsHttp
   private closing = false
   constructor(
     private readonly config: ServerConfig,
     private readonly runtimes: AccountRuntimes,
-  ) {}
+  ) {
+    this.mobileSessions = new MobileSessionsHttp(runtimes)
+  }
   handle(request: IncomingMessage, response: ServerResponse): boolean {
     const url = request.url ?? "",
       blob = url === "/blobs" || url.startsWith("/blobs/"),
       selfAwake = selfAwakePaths.has(url),
       qqChannel = qqChannelPaths.has(url),
-      internal = selfAwake || qqChannel
-    if (!blob && !internal) return false
+      mobileSessions = url === mobileSessionsPath,
+      internal = selfAwake || qqChannel || douyinChannelPaths.has(url)
+    if (!blob && !internal && !mobileSessions) return false
     if (this.closing || this.tasks.size >= 64) {
       this.reject(response, 503)
       return true
     }
-    const task = this.dispatch(request, response, internal, qqChannel).catch(() => this.reject(response, 401))
+    const task = (mobileSessions ? this.mobileSessions.handle(request, response)
+      : this.dispatch(request, response, internal, qqChannel)).catch(() => this.reject(response, 401))
     this.tasks.add(task)
     void task.finally(() => this.tasks.delete(task))
     return true
@@ -37,8 +44,7 @@ export class AccountHttp {
     if (internal) {
       if (this.config.origin === "local") {
         const runtime = this.runtimes.defaultRuntime()
-        if (qqChannel) runtime.qqChannelHttp.handle(request, response)
-        else runtime.selfAwakeHttp.handle(request, response)
+        this.dispatchInternal(runtime, request, response, qqChannel)
         return
       }
       const account = this.runtimes.serviceAccount()
@@ -47,8 +53,7 @@ export class AccountHttp {
         return
       }
       const runtime = await this.runtimes.get(account)
-      if (qqChannel) runtime.qqChannelHttp.handle(request, response)
-      else runtime.selfAwakeHttp.handle(request, response)
+      this.dispatchInternal(runtime, request, response, qqChannel)
       return
     }
     if (!this.preflight(request, response)) return
@@ -96,6 +101,11 @@ export class AccountHttp {
       return false
     }
     return true
+  }
+  private dispatchInternal(runtime: ReturnType<AccountRuntimes['defaultRuntime']>, request: IncomingMessage, response: ServerResponse, qqChannel: boolean) {
+    if (douyinChannelPaths.has(request.url ?? '')) runtime.douyinChannelHttp.handle(request, response)
+    else if (qqChannel) runtime.qqChannelHttp.handle(request, response)
+    else runtime.selfAwakeHttp.handle(request, response)
   }
   private reject(response: ServerResponse, status: number) {
     if (!response.destroyed && !response.writableEnded)

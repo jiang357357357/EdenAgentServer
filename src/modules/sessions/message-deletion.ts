@@ -1,6 +1,5 @@
 import type { DurableEvent } from '@eden/api'
 import type { SessionRepository } from './session-repository.ts'
-import { SessionContextDeletion } from './history/context-deletion.ts'
 import { randomUUID } from 'node:crypto'
 import { replyGroup, replyText } from './history/reply-group.ts'
 
@@ -38,7 +37,7 @@ export class MessageDeletion {
         for (const id of messageIds) events.push(this.repository.events.insert(sessionId, row.turn_id === null ? null : String(row.turn_id),
           'message.deleted', { messageId: id, contextRemoved: true, ...(replyGroupId ? { replyGroupId } : {}) }))
       }
-      new SessionContextDeletion(database).persist(sessionId)
+      this.repository.persistContextDeletion(sessionId)
     })
     for (const event of events) this.repository.events.publish(event)
     return { sessionId, messageId, deleted: true as const, ...(scope === 'reply' ? { messageIds } : {}) }

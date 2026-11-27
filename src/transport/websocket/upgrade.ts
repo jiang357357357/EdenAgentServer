@@ -1,18 +1,24 @@
+import { maintenanceActive } from '../../modules/maintenance/index.ts'
 import { pluginUiRoutes } from '../rpc/plugin-ui.routes.ts'
 import { AccountConnection, AccountAuthentication, withAccount } from "../../modules/accounts/index.ts"
 import { timingSafeEqual } from "node:crypto"
 import type { Server as HttpServer, IncomingMessage } from "node:http"
 import { WebSocketServer, WebSocket } from "ws"
-import { tokenProtocolPrefix, websocketProtocol, initializeSchema, rpcRequestSchema } from "@eden/api"
+import { tokenProtocolPrefix, websocketProtocol, initializeSchema, rpcRequestSchema, streamCompactionCapability } from "@eden/api"
 import type { JsonValue } from "@eden/api"
 import type { ServerConfig } from "../../bootstrap/config.ts"
 import type { RuntimeScope } from "../../bootstrap/runtime-scope.ts"
-import { RpcRouter } from "../rpc/router.ts"
+import { RpcRouter, type RpcRoute } from "../rpc/router.ts"
 import { sessionRoutes } from "../rpc/session.routes.ts"
 import { AccountEventDelivery } from "./account-event-delivery.ts"
 import { reminderEventNotifier } from "./reminder-event-notifier.ts"
 import { sendWebsocketEvent } from "./event-sender.ts"
-import { assertSessionChannel, priorityRequest } from "./session-channel.ts"
+import { assertSessionChannel } from "./session-channel.ts"
+import { RpcRequestQueue } from "./request-queue.ts"
+
+function assertAdmission(config: ServerConfig): void {
+  if (maintenanceActive(config.monWorkspaceRoot)) throw new Error('当前安装正在维护')
+}
 
 function authenticated(request: IncomingMessage, config: ServerConfig): boolean {
   const origin = request.headers.origin
@@ -37,6 +43,7 @@ export function attachWebsocket(
     handleProtocols: (protocols) => (protocols.has(websocketProtocol) ? websocketProtocol : false),
   })
   server.on("upgrade", (request, socket, head) => {
+    if (maintenanceActive(config.monWorkspaceRoot)) { socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); socket.destroy(); return }
     const url = new URL(request.url ?? "/", "http://localhost"),
       voice = url.pathname === "/voice/stt/realtime"
     if ((!voice && request.url !== "/rpc") || !authenticated(request, config)) {
@@ -67,19 +74,18 @@ export function attachWebsocket(
         socket.destroy()
       })
   })
-  websocket.on("connection", (client) => connectRpc(client, config, resolve))
+  const capacity = { active: 0 }
+  websocket.on("connection", (client) => connectRpc(client, config, resolve, capacity))
   return websocket
 }
 
-function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: string) => Promise<RuntimeScope>) {
+function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: string) => Promise<RuntimeScope>, capacity: { active: number }) {
   const lifetime = new AbortController()
   let router: RpcRouter | undefined,
-    initialized = false,
-    pendingCount = 0
+    initialized = false
   let unsubscribe: (() => void) | undefined, refresh: ReturnType<typeof setInterval> | undefined
   let releaseSharedWorkspace: (() => void) | undefined
   let eventDelivery: AccountEventDelivery | undefined
-  let pending = Promise.resolve()
   let beginEvents: (() => void) | undefined
   const sendSerialized = (serialized: string) => {
     if (client.readyState !== WebSocket.OPEN) return
@@ -91,8 +97,9 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
     client.send(serialized)
   }
   const send = (value: unknown) => sendSerialized(JSON.stringify(value))
-  const bind = async (token: string, input: ReturnType<typeof initializeSchema.parse>) => {
+  const bind = async (token: string, input: ReturnType<typeof initializeSchema.parse>, signal: AbortSignal) => {
     const runtime = await resolve(token)
+    signal.throwIfAborted()
     if (client.readyState !== WebSocket.OPEN) throw new Error("Connection closed during account initialization")
     const account =
       config.origin === "mon"
@@ -105,7 +112,8 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
         : undefined
     const delivery = new AccountEventDelivery(account, value => sendWebsocketEvent(client, value),
       (code, reason) => { releaseSharedWorkspace?.(); client.close(code, reason) },
-      ranges => withAccount(runtime.config.account, () => runtime.services.repository.events.nextPending(ranges)))
+      ranges => withAccount(runtime.config.account, () => runtime.services.repository.events.nextPending(ranges)),
+      input.capabilities.includes(streamCompactionCapability))
     eventDelivery = delivery
     const sessionId = input.sessionId
     const firstSequence = sessionId ? withAccount(runtime.config.account, () => {
@@ -114,14 +122,21 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
       if (input.afterSeq !== undefined && BigInt(input.afterSeq) > latest) throw new Error("Session cursor is ahead of the durable history")
       return input.afterSeq ?? String(latest)
     }) : undefined
-    const handlers = { ...sessionRoutes(runtime.services.sessions, lifetime.signal), ...runtime.routes,
+    const handlers: Record<string, RpcRoute> = { ...sessionRoutes(runtime.services.sessions, lifetime.signal), ...runtime.routes,
       ...pluginUiRoutes(runtime.services.pluginUi, lifetime.signal) }
     const routes = Object.fromEntries(
       Object.entries(handlers).map(([method, handler]) => [
         method,
-        (params: JsonValue) => {
+        (params: JsonValue, signal?: AbortSignal) => {
           assertSessionChannel(sessionId, method, params)
-          return account ? delivery.refresh().then(() => account.run(params, () => handler(params))) : handler(params)
+          const run = () => {
+            signal?.throwIfAborted()
+            assertAdmission(config)
+            if (method.startsWith('sharedWorkspace.') && runtime.services.sharedWorkspace.delegated())
+              return runtime.services.sharedWorkspace.forward(method, params, signal)
+            return handler(params, signal)
+          }
+          return account ? delivery.refresh().then(() => account.run(params, run)) : run()
         },
       ]),
     )
@@ -129,8 +144,9 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
       config.origin,
       routes,
       account
-        ? async (token) => {
+        ? async (token, signal) => {
             await account.initialize(token)
+            signal?.throwIfAborted()
             if (account.account?.key !== runtime.config.account?.key) throw new Error("Account runtime mismatch")
             if (client.readyState !== WebSocket.OPEN) throw new Error("Connection closed during account initialization")
             if (!sessionId) releaseSharedWorkspace = runtime.services.sharedWorkspace.attach(async () => {
@@ -172,79 +188,69 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
     }
     return next
   }
+  const releaseBinding = () => {
+    eventDelivery?.dispose()
+    eventDelivery = undefined
+    unsubscribe?.()
+    unsubscribe = undefined
+    releaseSharedWorkspace?.()
+    releaseSharedWorkspace = undefined
+    clearInterval(refresh)
+    refresh = undefined
+    beginEvents = undefined
+    router = undefined
+  }
+  const queue = new RpcRequestQueue({
+    signal: lifetime.signal, activity: config.activity, capacity, send,
+    failed: () => client.close(1011, "RPC processing failed"),
+    delivered: response => {
+      if (initialized) return
+      if (!isInitialized(response)) { releaseBinding(); return }
+      initialized = true
+      beginEvents?.()
+      beginEvents = undefined
+    },
+  })
   client.on("message", (data, binary) => {
-    if (binary) {
-      client.close(1008, "Request queue limit exceeded")
-      return
-    }
+    if (maintenanceActive(config.monWorkspaceRoot)) { client.close(1013, 'Installation maintenance'); return }
+    if (binary) { client.close(1003, "Binary RPC messages are unsupported"); return }
     let raw: unknown
-    try {
-      raw = JSON.parse(data.toString())
-    } catch {
-      send({ jsonrpc: "2.0", id: null, result: null, error: { code: -32700, message: "Invalid JSON" } })
+    try { raw = JSON.parse(data.toString()) }
+    catch { send({ jsonrpc: "2.0", id: null, result: null, error: { code: -32700, message: "Invalid JSON" } }); return }
+    const request = parseRpcRequest(raw)
+    if (!request) {
+      send({ jsonrpc: "2.0", id: null, result: null, error: { code: -32602, message: "Invalid request parameters" } })
       return
     }
-    const independent = initialized && (priorityRequest(raw) ||
-      (typeof raw === "object" && raw !== null && "method" in raw &&
-        (raw.method === "voice.tts.synthesize" || raw.method === 'plugin.ui.call')))
-    if (++pendingCount > (independent ? 72 : 64)) {
-      pendingCount--
-      client.close(1008, "Request queue limit exceeded")
-      return
-    }
-    const task = (independent ? Promise.resolve() : pending)
-      .then(async () => {
-        if (client.readyState !== WebSocket.OPEN) return
-        try {
-          if (!router) {
-            const request = rpcRequestSchema.parse(raw)
-            if (request.method !== "initialize") throw new Error("Initialize the connection first")
-            const input = initializeSchema.parse(request.params)
-            if (input.runtimeOrigin !== config.origin) throw new Error("Runtime origin mismatch")
-            if (input.workspaceId && input.workspaceId !== config.workspaceId)
-              throw new Error('服务属于其他 EDEN 工作区，请使用对应的配置管理和客户端')
-            router = await bind(input.coreToken ?? "", input)
-          }
-          const response = await router.dispatch(raw)
-          if (response) {
-            send(response)
-            if (isInitialized(response)) { initialized = true; beginEvents?.(); beginEvents = undefined }
-            else if (!initialized) {
-              eventDelivery?.dispose()
-              eventDelivery = undefined
-              unsubscribe?.()
-              unsubscribe = undefined
-              releaseSharedWorkspace?.()
-              releaseSharedWorkspace = undefined
-              clearInterval(refresh)
-              router = undefined
-            }
-          }
-        } catch (error) {
-          const request = rpcRequestSchema.safeParse(raw)
-          send({
-            jsonrpc: "2.0",
-            id: request.success ? (request.data.id ?? null) : null,
-            result: null,
-            error: { code: -32001, message: error instanceof Error ? error.message : "Account authentication failed" },
-          })
-        }
-      })
-      .finally(() => {
-        pendingCount--
-      })
-    if (!independent) pending = task
-    void task.catch(() => client.close(1011, "RPC processing failed"))
+    const { id } = request
+    if (id === undefined) return
+    queue.enqueue({ ...request, id }, initialized, async signal => {
+      signal.throwIfAborted()
+      assertAdmission(config)
+      if (!router) {
+        if (request.method !== "initialize") throw new Error("Initialize the connection first")
+        const input = initializeSchema.parse(request.params)
+        if (input.runtimeOrigin !== config.origin) throw new Error("Runtime origin mismatch")
+        if (input.workspaceId && input.workspaceId !== config.workspaceId)
+          throw new Error('服务属于其他 EDEN 工作区，请使用对应的配置管理和客户端')
+        try { router = await bind(input.coreToken ?? "", input, signal) }
+        catch (error) { releaseBinding(); throw error }
+      }
+      assertAdmission(config)
+      return router.dispatch(request, signal)
+    })
   })
   const cleanup = () => {
     lifetime.abort(new Error("RPC connection closed"))
-    eventDelivery?.dispose()
-    unsubscribe?.()
-    releaseSharedWorkspace?.()
-    clearInterval(refresh)
+    releaseBinding()
   }
   client.on("close", cleanup)
   client.on("error", cleanup)
+}
+
+function parseRpcRequest(raw: unknown) {
+  try { return rpcRequestSchema.parse(raw) }
+  catch { return undefined }
 }
 
 function isInitialized(response: JsonValue): boolean {

@@ -17,6 +17,8 @@ import { WorkspaceService } from '../../../src/modules/workspace/index.ts'
 import { accountKey, withAccount } from '../../../src/modules/accounts/index.ts'
 import { QqChannelBridge } from '../../../src/modules/qq-channel/bridge.ts'
 import { qqFileTool } from '../../../src/modules/qq-channel/file-tool.ts'
+import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repository.ts'
+import { claimGroupFixture } from './qq-shared-support.ts'
 
 const identity = { coreBaseUrl: 'https://core.example', userId: '7', secret: 'test-only' }
 const contact = { user_id: '7', bot_qq: '111111', contact_qq: '222222' }
@@ -43,22 +45,20 @@ test('group permission commands, approval events and file export share the priva
   const f = await fixture(); t.after(f.close)
   const group = withAccount(account, () => f.repository.create('Group', [{ assistantId: 1, characterId: 2 }], null,
     { purpose: 'user_chat', sourceChannel: 'qq' }))
-  f.database.connection.prepare('INSERT INTO qq_group_sessions VALUES(?,?,?,?,?,?)')
-    .run(group.id, contact.bot_qq, '333333', contact.contact_qq, 1, 0)
+  new QqSharedRepository(f.database).bind(group.id, contact.bot_qq, '333333')
   const target = { ...contact, group_qq: '333333' }
   assert.deepEqual(f.bridge.permissionMode(target), { mode: 'restricted' })
   f.bridge.permissionMode({ ...contact, mode: 'takeover' })
   assert.deepEqual(f.bridge.permissionMode({ ...contact, mode: 'restricted', expected_mode: 'full_access' }), { mode: 'takeover', conflict: true })
   assert.deepEqual(f.bridge.permissionMode({ ...contact }), { mode: 'takeover' })
   assert.deepEqual(f.bridge.permissionMode(target), { mode: 'restricted' })
-  const input = f.inputs.enqueue(group.id, '读取并发送文件', 'group-approval')
-  f.database.connection.prepare("UPDATE inputs SET state='running' WHERE id=?").run(input.inputId)
+  const input = claimGroupFixture(f.database, f.repository, group.id, contact.bot_qq, '333333', contact.contact_qq)
   const pending = f.permissions.request({ sessionId: group.id, turnId: input.turnId,
     callId: 'group-read', signal: new AbortController().signal }, 'workspace.read', 'result.txt', {})
   await new Promise<void>(resolve => setImmediate(resolve))
   const approval = f.permissions.list().find(item => item.state === 'pending')!
   assert.ok(approval)
-  const status = f.bridge.status({ ...target, input_id: input.inputId }) as { updates: { kind: string; request_id?: string }[] }
+  const status = f.bridge.status({ ...target, input_id: input.id }) as { updates: { kind: string; request_id?: string }[] }
   assert.ok(status.updates.some(update => update.kind === 'approval' && update.request_id === approval.id))
   assert.deepEqual(f.bridge.resolvePermission({ ...target, group_qq: '444444', request_id: approval.id, decision: 'allow' }),
     { resolved: false, reason: 'none' })
@@ -70,10 +70,10 @@ test('group permission commands, approval events and file export share the priva
   await pending
   const blob = await withAccount(account, () => f.blobs.put(Buffer.from('group result'), 'text/plain'))
   f.repository.events.append(group.id, input.turnId, 'qq.file_requested', { blobId: blob.id, filename: 'result.txt' })
-  const exported = await f.bridge.file({ ...target, input_id: input.inputId, blob_id: blob.id }) as { content_base64: string }
+  const exported = await f.bridge.file({ ...target, input_id: input.id, blob_id: blob.id }) as { content_base64: string }
   assert.equal(Buffer.from(exported.content_base64, 'base64').toString(), 'group result')
-  await assert.rejects(f.bridge.file({ ...target, contact_qq: '999999', input_id: input.inputId, blob_id: blob.id }), /not found/)
-  await assert.rejects(f.bridge.file({ ...contact, input_id: input.inputId, blob_id: blob.id }), /not found/)
+  await assert.rejects(f.bridge.file({ ...target, contact_qq: '999999', input_id: input.id, blob_id: blob.id }), /not found/)
+  await assert.rejects(f.bridge.file({ ...contact, input_id: input.id, blob_id: blob.id }), /not found/)
   f.bridge.permissionMode({ ...target, mode: 'full_access' })
   assert.deepEqual(f.bridge.permissionMode({ ...target, contact_qq: '888888' }), { mode: 'full_access' })
   assert.deepEqual(f.bridge.permissionMode({ ...target, group_qq: '444444' }), { mode: 'restricted' })

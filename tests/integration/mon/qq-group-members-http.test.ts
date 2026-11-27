@@ -10,6 +10,9 @@ import { PermissionService } from '../../../src/modules/permissions/index.ts'
 import { NapcatClient } from '../../../src/modules/mon/napcat-client.ts'
 import { napcatTools } from '../../../src/modules/mon/napcat-tools.ts'
 import { sendNapcatRequest } from '../../../src/modules/mon/napcat-transport.ts'
+import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repository.ts'
+import { InputRepository } from '../../../src/modules/sessions/input/input-repository.ts'
+import { claimGroupFixture } from './qq-shared-support.ts'
 
 const core = path.resolve('../Core')
 const python = path.join(core, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
@@ -40,14 +43,19 @@ test('signed group tools share private execution policy through real Core HTTP a
     t.after(() => database.close())
     const permissions = new PermissionService(database, repository.events)
     const client = new NapcatClient(repository, identity)
-    const groupTools = (contact: string, group = '300001', actions = false) => {
-      const session = repository.create('Group', [{ assistantId: 1, characterId: 2 }],
-        { channelAudience: 'qq_group' }, { purpose: 'user_chat', sourceChannel: 'qq' })
-      database.connection.prepare('INSERT INTO qq_group_sessions VALUES(?,?,?,?,?,?)')
-        .run(session.id, '100001', group, contact, Number(actions), Date.now())
+    const shared = new QqSharedRepository(database), inputs = new InputRepository(database, repository.events)
+    const groupTools = (contact: string, group = '300001') => {
+      let sessionId = shared.room('100001', group)
+      if (!sessionId) {
+        sessionId = repository.create('Group', [{ assistantId: 1, characterId: 2 }],
+          { channelAudience: 'qq_group' }, { purpose: 'user_chat', sourceChannel: 'qq' }).id
+        shared.bind(sessionId, '100001', group)
+      }
+      for (const running of inputs.running(sessionId)) inputs.finish(running)
+      const turn = claimGroupFixture(database, repository, sessionId, '100001', group, contact)
       permissions.setQqMode('100001', contact, 'full_access', group)
-      const tools = napcatTools(client, permissions, session.id, randomUUID())
-      return { target: client.target(session.id), tool: (name: string) => tools.find(item => item.name === name)! }
+      const tools = napcatTools(client, permissions, sessionId, turn.turnId)
+      return { target: client.target(sessionId, undefined, turn.turnId), tool: (name: string) => tools.find(item => item.name === name)! }
     }
     const context = { callId: 'signed-group', signal: new AbortController().signal }
     const member = groupTools('200002')
@@ -61,11 +69,11 @@ test('signed group tools share private execution policy through real Core HTTP a
     const read = await member.tool('read_qq_action').execute({ action: 'get_group_info', params: { group_id: '300001' } }, context)
     assert.equal((read as { status: string }).status, 'success')
     // Execution approval does not grant access to a target rejected by Core.
-    const forged = groupTools('200002', '300001', true)
+    const forged = groupTools('200002')
     const refused = await sendNapcatRequest(forged.target, { action: 'set_group_name',
       params: { group_id: '300002', group_name: 'new' }, mode: 'write', request_id: randomUUID() }, context.signal)
     assert.equal(refused.status, 'failed'); assert.equal(refused.code, 'HTTP_403')
-    const admin = groupTools('200001', '300001', true)
+    const admin = groupTools('200001')
     const write = await admin.tool('execute_qq_action').execute({ action: 'set_group_name', params: { group_id: '300001', group_name: 'new' } }, context)
     assert.equal((write as { status: string }).status, 'success')
     for (const [contact, group] of [['200003', '300001'], ['200002', '300002'], ['200002', '300003']]) {
@@ -80,6 +88,7 @@ test('signed group tools share private execution policy through real Core HTTP a
     const denied = await client.capabilities(client.target(privateSession.id), randomUUID(), context.signal)
     assert.equal(denied.status, 'failed'); assert.equal(denied.code, 'HTTP_403')
     const wrongIdentity = new NapcatClient(repository, { ...identity, secret: 'invalid-fixture-secret' })
-    const invalid = await wrongIdentity.capabilities(wrongIdentity.target(member.target.sessionId), randomUUID(), context.signal)
+    const fresh = groupTools('200002')
+    const invalid = await wrongIdentity.capabilities(wrongIdentity.target(fresh.target.sessionId, undefined, fresh.target.turnId), randomUUID(), context.signal)
     assert.equal(invalid.status, 'failed')
   })

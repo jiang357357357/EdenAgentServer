@@ -9,6 +9,7 @@ import { JobRepository } from '../jobs/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { SQLOutputValue } from 'node:sqlite'
 import type { EdenDatabase } from '@eden/store'
+import { restoreEventContent } from '@eden/store'
 import { selfAwakeListSchema, selfAwakeExecutionSchema, selfAwakeDiaryWriteSchema, toJson } from '@eden/api'
 import type { JobInfo, JsonValue } from '@eden/api'
 import { SelfAwakeRoleRepository } from './role-repository.ts'
@@ -240,7 +241,7 @@ export class SelfAwakeRepository {
     const run = this.read(id)
     const row = this.database.connection.prepare('SELECT turn_id,action_result_json FROM self_awake_runs WHERE id=?').get(id)
     const events = this.database.connection.prepare("SELECT seq,kind,CASE WHEN kind='model.request' THEN json_object('requestId',json_extract(payload_json,'$.requestId'),'model',json_extract(payload_json,'$.model'),'provider',json_extract(payload_json,'$.provider')) ELSE payload_json END AS payload_json,created_at FROM events WHERE session_id=? AND turn_id=? AND kind NOT IN ('agent.message_update','agent.agent_end','agent.turn_end','agent.message_start','agent.tools_update') ORDER BY seq").all(run.sessionId, row?.turn_id ?? null)
-    return { path: `eden-self-awake://${id}`, record: toJson({ run, notificationHistory: readNotificationHistory(this.database, id), recordNote: '执行记录省略流式文本快照、模型请求正文及重复消息容器；原始事件仍保存在数据库。', actionResult: row?.action_result_json ? JSON.parse(String(row.action_result_json)) : null, events: events.map(event => ({ kind: event.kind, payload: JSON.parse(String(event.payload_json)), createdAt: event.created_at })) }) }
+    return { path: `eden-self-awake://${id}`, record: toJson({ run, notificationHistory: readNotificationHistory(this.database, id), recordNote: '执行记录省略流式文本快照、模型请求正文及重复消息容器；原始事件仍保存在数据库。', actionResult: row?.action_result_json ? JSON.parse(String(row.action_result_json)) : null, events: events.map(event => ({ kind: event.kind, payload: restoreEventContent(this.database.connection, JSON.parse(String(event.payload_json))), createdAt: event.created_at })) }) }
   }
 
   private fromRow(row: Record<string, SQLOutputValue>) {

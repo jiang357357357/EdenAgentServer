@@ -15,7 +15,7 @@ export class MonClientFactory {
       sessions.database.connection.prepare(`INSERT OR IGNORE INTO mon_service_credentials
         SELECT c.session_id,c.core_base_url,1 FROM mon_connections c JOIN session_classification s ON s.session_id=c.session_id
         JOIN session_owners o ON o.session_id=c.session_id WHERE o.account_key=? AND c.core_base_url=?
-        AND (s.purpose='self_awake' OR s.source_channel='qq')`).run(account.key, identity.coreBaseUrl)
+        AND (s.purpose='self_awake' OR s.source_channel IN ('qq','douyin'))`).run(account.key, identity.coreBaseUrl)
     }
   }
   async validateConnection(connection: MonConnection, signal: AbortSignal, service = false) {

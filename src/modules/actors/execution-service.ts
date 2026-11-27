@@ -8,6 +8,7 @@ import { ActorCheckpointRepository } from './checkpoint-repository.ts'
 import { actorPrompt, actorSystemContent } from './actor-prompt.ts'
 import { actorMessage } from './message-context.ts'
 import type { MemoryRecall } from '../memories/index.ts'
+import { AttachmentRepository, attachmentSessionContext } from '../attachments/index.ts'
 
 export interface ActorExecutionRequest {
   input: SessionInput; plan: DirectorPlan; beatIndex: number; participant: Record<string, JsonValue>
@@ -43,7 +44,8 @@ export class ActorExecutionService {
     const callbacks = runtimeCallbacks(this.sessions, input, { actor, privateNonAssistantMessages: true,
       checkpoint: async snapshot => this.checkpoints.save(input.sessionId, assistantId, input.turnId, snapshot) })
     const checkpoint = this.checkpoints.read(input.sessionId, assistantId)
-    const context = actorSystemContent(request.participant, input.metadata)
+    const context = actorSystemContent(request.participant, attachmentSessionContext(new AttachmentRepository(this.sessions.database),
+      input.sessionId, input.turnId, input.metadata, assistantId))
     const memory = await this.memoryRecall?.prompt(input.sessionId, input.turnId, input.text, assistantId, signal) ?? ''
     signal.throwIfAborted()
     const runtime = createRuntime({ sessionId: input.sessionId, model: request.model, tools: request.tools, ...(request.refreshTools ? { refreshTools: request.refreshTools } : {}),

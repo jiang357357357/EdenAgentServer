@@ -13,11 +13,15 @@ process.once('exit', () => { logging.close(); removeDiagnostics() })
 try {
   const { loadConfig } = await import('./bootstrap/config.ts')
   const config = loadConfig()
-  const { startServer } = await import('./bootstrap/container.ts')
+  const { readMaintenance } = await import('./modules/maintenance/index.ts')
+  const { startServer: normalStart } = await import('./bootstrap/container.ts')
+  const { startMaintenanceServer } = await import('./bootstrap/maintenance-server.ts')
+  const maintenance = readMaintenance(config.monWorkspaceRoot)
+  const startServer = maintenance ? startMaintenanceServer : normalStart
   const server = await startServer(config)
   installShutdown(server)
   logDiagnostic({ event: 'server.listening', origin: config.origin, host: config.host, port: server.port,
-    workspaceId: config.workspaceId, mode: 'runtime' })
+    workspaceId: config.workspaceId, mode: maintenance ? 'maintenance' : 'runtime' })
   if (process.connected && process.send) process.send({ type: 'eden-agent.ready', origin: config.origin,
     host: config.host, port: server.port, pid: process.pid }, error => {
     if (error) logDiagnostic({ event: 'server.ready.notify_failed', message: '无法向父进程报告启动状态', error: error.message }, 'warn')

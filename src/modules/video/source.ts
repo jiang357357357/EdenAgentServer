@@ -25,8 +25,7 @@ export class VideoSources {
       return { remote: source.youtubeUrl }
     }
     if ('attachment' in source) {
-      const snapshot = this.repository.current(scope.sessionId, scope.turnId).find(value => value.blobId === source.attachment)
-      if (!snapshot) throw new Error('当前输入中不存在这个视频附件')
+      const snapshot = this.repository.resolve(scope.sessionId, scope.turnId, source.attachment, scope.actorId)
       const fallback = ({ 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'video/x-matroska': '.mkv' } as Record<string, string>)[snapshot.mime]
       return { snapshot, extension: extension(snapshot.filename ?? `video${fallback ?? ''}`) }
     }
@@ -43,7 +42,7 @@ export class VideoSources {
     try {
       if (captured.snapshot) {
         const bytes = await this.attachments.read(captured.snapshot)
-        this.repository.current(scope.sessionId, scope.turnId)
+        this.repository.resolve(scope.sessionId, scope.turnId, captured.snapshot.blobId, scope.actorId)
         await writeFile(filename, bytes, { flag: 'wx', mode: 0o600 })
       } else {
         workspace.assertSnapshot(captured.workspaceSnapshot as WorkspaceSnapshot)
@@ -62,6 +61,7 @@ export class VideoSources {
   }
 }
 
-export function videoScopeKey(sessionId: string, actorId?: string | number) {
-  return createHash('sha256').update(JSON.stringify([sessionId, actorId === undefined ? null : String(actorId)])).digest('hex')
+export function videoScopeKey(sessionId: string, actorId?: string | number, namespace?: string) {
+  const identity = [sessionId, actorId === undefined ? null : String(actorId)]
+  return createHash('sha256').update(JSON.stringify(namespace === undefined ? identity : [namespace, ...identity])).digest('hex')
 }

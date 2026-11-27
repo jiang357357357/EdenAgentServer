@@ -14,7 +14,7 @@ export interface QqPermissionInput {
 export function resolveQqPermission(database: EdenDatabase, repository: SessionRepository,
   permissions: PermissionService, input: QqPermissionInput) {
   const scope = input.group_qq
-    ? { table: 'qq_group_sessions', where: 'q.bot_qq=? AND q.group_qq=?', target: input.group_qq }
+    ? { table: 'qq_shared_rooms', where: 'q.bot_qq=? AND q.group_qq=? AND EXISTS (SELECT 1 FROM qq_group_inputs g WHERE g.input_id=i.id AND g.turn_id=i.turn_id)', target: input.group_qq }
     : { table: 'qq_channel_conversations', where: 'q.bot_qq=? AND q.contact_qq=?', target: input.contact_qq }
   const pending = database.connection.prepare(`SELECT DISTINCT p.id,p.session_id FROM permission_requests p
     JOIN ${scope.table} q ON q.session_id=p.session_id

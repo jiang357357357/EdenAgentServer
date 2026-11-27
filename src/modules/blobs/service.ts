@@ -2,13 +2,16 @@ import { blobMimeSchema, type BlobInfo } from '@eden/api'
 import { BlobFiles, digest } from './files.ts'
 import type { BlobRepository } from './repository.ts'
 import { BlobNotFoundError } from './errors.ts'
+import { SynchronousBlobFiles } from './synchronous-files.ts'
 
 export class BlobService {
   private readonly files: BlobFiles
+  private readonly synchronous: SynchronousBlobFiles
 
   constructor(root: string, private readonly repository: BlobRepository, private readonly maxBytes = 32 * 1024 * 1024) {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 1024 * 1024 * 1024) throw new Error('Invalid blob size limit')
     this.files = new BlobFiles(root, maxBytes)
+    this.synchronous = new SynchronousBlobFiles(root, maxBytes)
   }
 
   async put(content: Uint8Array, mime: string): Promise<BlobInfo> {
@@ -24,6 +27,19 @@ export class BlobService {
     const info = this.info(id)
     const bytes = await this.files.read(info.sha256, info.byteLength)
     return { info, bytes }
+  }
+
+  putSync(content: Uint8Array, mime: string): BlobInfo {
+    if (content.byteLength > this.maxBytes) throw new Error('Blob exceeds size limit')
+    blobMimeSchema.parse(mime)
+    const bytes = Buffer.from(content), hash = digest(bytes)
+    this.synchronous.put(hash, bytes)
+    return this.repository.put(hash, mime, bytes.length)
+  }
+
+  readSync(id: string): { info: BlobInfo; bytes: Buffer } {
+    const info = this.info(id)
+    return { info, bytes: this.synchronous.read(info.sha256, info.byteLength) }
   }
 
   info(id: string): BlobInfo {

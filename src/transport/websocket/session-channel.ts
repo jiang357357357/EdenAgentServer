@@ -1,4 +1,4 @@
-import { rpcMethods, type JsonValue } from '@eden/api'
+import { isRpcRecoveryMethod, rpcMethods, type JsonValue } from '@eden/api'
 
 /** A bound channel cannot perform account-wide operations or target another session. */
 export function assertSessionChannel(sessionId: string | undefined, method: string, params: JsonValue): void {
@@ -16,5 +16,26 @@ export function assertSessionChannel(sessionId: string | undefined, method: stri
 
 export function priorityRequest(raw: unknown): boolean {
   if (!raw || typeof raw !== 'object' || !('method' in raw)) return false
-  return raw.method === 'turn.cancel' || raw.method === 'voice.tts.cancel' || raw.method === 'subagent.cancel' || raw.method === 'plugin.ui.cancel'
+  return typeof raw.method === 'string' && isRpcRecoveryMethod(raw.method)
+}
+
+const snapshotRequests = new Set([
+  'ping', 'session.list', 'session.read', 'session.timing.read', 'message.list', 'event.list',
+  'agent.list', 'operation.list', 'mcp.status', 'skill.list', 'skill.catalog_status',
+  'permission.list', 'question.list', 'media.list',
+])
+
+/** Read-side status and history remain available while serial work is pending. */
+export function snapshotRequest(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || !('method' in raw)) return false
+  return typeof raw.method === 'string' && snapshotRequests.has(raw.method)
+}
+
+export function requestScheduling(raw: unknown, initialized: boolean): { independent: boolean; limit: number } {
+  if (!initialized) return { independent: false, limit: 64 }
+  const urgent = priorityRequest(raw)
+  const independent = urgent || snapshotRequest(raw) || (typeof raw === 'object' && raw !== null && 'method' in raw &&
+    (raw.method === 'voice.tts.synthesize' || raw.method === 'plugin.ui.call'))
+  // Only operations that can unblock other work use the eight reserved slots.
+  return { independent, limit: urgent ? 72 : 64 }
 }

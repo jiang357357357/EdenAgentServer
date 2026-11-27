@@ -10,9 +10,12 @@ import { latestMetadataEvent } from './session-metadata-query.ts'
 import { readReplyTimer } from './reply-timer-query.ts'
 import { sessionStorage } from './session-storage.ts'
 import { privateToolCheckpoint, privateToolHistoryEntries, modelHistoryReceipts, privateMemoryCheckpoint, recoverCheckpointMedia, checkpointImageReceipts } from '../tool-results/index.ts'
+import { historyEventReceipt } from '../tool-results/index.ts'
 import { MemoryRepository } from '../memories/index.ts'
 import { SessionContextDeletion } from './history/context-deletion.ts'
 import { assertCheckpointImages } from '@eden/runtime-pi'
+import { CheckpointStorage } from './checkpoint-storage.ts'
+import { recoverActorConfidence } from './history/actor-confidence-recovery.ts'
 
 interface SessionMetadata {
   participants: JsonValue[]
@@ -22,6 +25,10 @@ interface SessionMetadata {
 }
 
 export class SessionRepository {
+  private attachmentCheckpoint?: import('../attachments/index.ts').AttachmentCheckpoint
+  useAttachmentStorage(storage: import('../attachments/index.ts').AttachmentCheckpoint): void { this.attachmentCheckpoint = storage }
+  storedCheckpoint(snapshot: RuntimeCheckpoint): RuntimeCheckpoint { return this.attachmentCheckpoint?.store(snapshot) ?? snapshot }
+  persistContextDeletion(sessionId: string): void { new SessionContextDeletion(this.database, this.attachmentCheckpoint, this.checkpointStorage).persist(sessionId) }
   isRunningJobTurn(sessionId: string, turnId: string, kinds: readonly string[]): boolean {
     this.ownership.assert(sessionId)
     const row = this.database.connection.prepare(`SELECT j.kind FROM inputs i JOIN jobs j ON j.input_id=i.id
@@ -30,18 +37,21 @@ export class SessionRepository {
   }
   readonly events: SessionEvents
   readonly ownership: SessionOwnership
+  readonly checkpointStorage: CheckpointStorage
   constructor(readonly database: EdenDatabase, readonly origin: RuntimeOrigin) {
     this.events = new SessionEvents(database)
     this.ownership = new SessionOwnership(database)
+    this.checkpointStorage = new CheckpointStorage(database)
   }
 
   create(title: string, participants: JsonValue[] = [], environment: JsonValue = null,
-    classification: { purpose: SessionPurpose; sourceChannel: SessionSourceChannel } = { purpose: 'user_chat', sourceChannel: 'app' }): SessionSummary {
-    if (classification.sourceChannel === 'qq' && this.origin !== 'mon') throw new Error('QQ sessions belong to Mon')
-    if (classification.sourceChannel === 'qq' && (classification.purpose !== 'user_chat' || participants.length !== 1))
-      throw new Error('QQ sessions require one acting participant')
+    classification: { purpose: SessionPurpose; sourceChannel: SessionSourceChannel } = { purpose: 'user_chat', sourceChannel: 'app' },
+    id: string = randomUUID()): SessionSummary {
+    const external = classification.sourceChannel === 'qq' || classification.sourceChannel === 'douyin'
+    if (external && this.origin !== 'mon') throw new Error('External channel sessions belong to Mon')
+    if (external && (classification.purpose !== 'user_chat' || participants.length !== 1))
+      throw new Error('External channel sessions require one acting participant')
     const now = Date.now()
-    const id = randomUUID()
     const event = this.database.transaction(() => {
       this.database.connection.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)').run(id, title, this.origin, 'active', now, now)
       this.database.connection.prepare('UPDATE session_classification SET purpose=?,source_channel=? WHERE session_id=?')
@@ -250,7 +260,7 @@ export class SessionRepository {
     this.assertContextReady(sessionId)
     return sessionStorage('会话检查点读取失败', () => {
       const row = this.database.connection.prepare('SELECT checkpoint_json FROM runtime_checkpoints WHERE session_id=?').get(sessionId)
-      const checkpoint = row ? runtimeCheckpointSchema.parse(JSON.parse(String(row.checkpoint_json))) : undefined
+      const checkpoint = row ? this.checkpointStorage.decode(sessionId, String(row.checkpoint_json)) : undefined
       return checkpoint ? this.restoreModelCheckpoint(checkpoint) : undefined
     })
   }
@@ -269,9 +279,13 @@ export class SessionRepository {
 
   restoreModelCheckpoint(snapshot: RuntimeCheckpoint, actorId?: string): RuntimeCheckpoint {
     this.assertContextReady(snapshot.sessionId)
+    snapshot = this.attachmentCheckpoint?.restore(snapshot) ?? snapshot
+    snapshot = recoverActorConfidence(this.database, snapshot, actorId)
     const receipts = modelHistoryReceipts(this.database, snapshot.sessionId)
     const images = checkpointImageReceipts(this.database, snapshot, receipts)
-    return this.modelCheckpoint(privateToolCheckpoint(recoverCheckpointMedia(snapshot, images), receipts, true), actorId)
+    const recovered = privateToolCheckpoint(recoverCheckpointMedia(snapshot, images), receipts, true,
+      historyEventReceipt(this.database, snapshot.sessionId))
+    return this.modelCheckpoint(recovered, actorId)
   }
 
   modelHistory(payloads: JsonValue[], sessionId: string): JsonValue[] {
@@ -280,11 +294,9 @@ export class SessionRepository {
   }
 
   saveCheckpoint(snapshot: RuntimeCheckpoint, turnId: string): void {
-    const checkpoint = this.modelCheckpoint(snapshot)
+    const checkpoint = this.storedCheckpoint(this.modelCheckpoint(snapshot))
     const event = sessionStorage('会话检查点提交失败', () => this.database.transaction(() => {
-      this.database.connection.prepare(`INSERT INTO runtime_checkpoints VALUES (?, ?, ?)
-        ON CONFLICT(session_id) DO UPDATE SET checkpoint_json=excluded.checkpoint_json, updated_at=excluded.updated_at`)
-        .run(checkpoint.sessionId, JSON.stringify(checkpoint), Date.now())
+      this.checkpointStorage.write(checkpoint)
       return this.events.insert(checkpoint.sessionId, turnId, 'runtime.checkpoint', { entries: checkpoint.entries.length })
     }))
     this.events.publish(event)

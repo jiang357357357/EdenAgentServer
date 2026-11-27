@@ -14,6 +14,9 @@ import { contactTools, deviceTools, NapcatClient, napcatTools } from '../../../s
 import type { MonBindingService } from '../../../src/modules/mon/index.ts'
 import { deliverContact } from '../../../src/modules/mon/contact-delivery.ts'
 import { DesktopReminderRepository, desktopReminderTools } from '../../../src/modules/notifications/index.ts'
+import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repository.ts'
+import { InputRepository } from '../../../src/modules/sessions/input/input-repository.ts'
+import { claimGroupFixture } from '../mon/qq-shared-support.ts'
 
 export const email = { name: 'send_external_email', input: { title: '角色的提醒', message: '老师，约好的时间到了，爱丽丝来提醒啦。' } }
 export const qq = { name: 'execute_qq_action', input: { action: 'send_private_msg', params: { user_id: '654321', message: '角色自主选择的 QQ 提醒' } } }
@@ -60,8 +63,14 @@ export async function roleReminderFixture(t: TestContext, sourceChannel: 'app' |
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const database = new EdenDatabase(':memory:', 'mon'), repository = new SessionRepository(database, 'mon')
   const account = { key: accountKey(baseUrl, '2'), coreBaseUrl: baseUrl, userId: '2' }
-  const session = withAccount(account, () => repository.create('角色定时提醒', [{ assistantID: 'fixture' }], {}, { purpose: 'user_chat', sourceChannel }))
-  if (sourceChannel === 'qq' && group) database.connection.prepare('INSERT INTO qq_group_sessions VALUES(?,?,?,?,?,?)').run(session.id, '123456', '987654', '654321', 0, Date.now())
+  const session = withAccount(account, () => repository.create('角色定时提醒', [{ assistantID: 'fixture' }], group ? { channelAudience: 'qq_group' } : {}, { purpose: 'user_chat', sourceChannel }))
+  let originTurnId: string | undefined
+  if (sourceChannel === 'qq' && group) {
+    new QqSharedRepository(database).bind(session.id, '123456', '987654')
+    const turn = claimGroupFixture(database, repository, session.id, '123456', '987654', '654321')
+    new InputRepository(database, repository.events).finish(turn)
+    originTurnId = turn.turnId
+  }
   else if (sourceChannel === 'qq') database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)').run('123456', '654321', session.id, Date.now())
   const jobs = new JobRepository(database), memos = new MemoRepository(database, jobs), notifications = new MemoNotifications(database)
   const deliveries = new MemoDeliveryRepository(database, memos, notifications, jobs)
@@ -91,7 +100,7 @@ export async function roleReminderFixture(t: TestContext, sourceChannel: 'app' |
     await new Promise<void>(resolve => server.close(() => resolve())); database.close()
   })
   const create = (patch: Record<string, unknown> = {}) => memos.create(memoCreateSchema.parse({ title: '到点喝水', content: '提醒内容由角色自然组织',
-    kind: 'reminder', remindAt: Date.now() - 1000, relatedSessionId: session.id, ...patch }))
+    kind: 'reminder', remindAt: Date.now() - 1000, relatedSessionId: session.id, ...patch }), undefined, originTurnId)
   const stage = () => { const job = jobs.claim()!; assert.ok(job); dispatch(job); return job }
   const finish = async () => {
     await service.drain(); await sessions.waitForIdle(session.id); jobs.settleInputs(); await service.drain()

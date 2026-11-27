@@ -8,6 +8,7 @@ import { directorRoster } from './roster.ts'
 import { conversationWindow } from '../sessions/index.ts'
 import { inputAttachments, modelAttachments, attachmentMessage, type AttachmentService } from '../attachments/index.ts'
 import type { MemoryRecall } from '../memories/index.ts'
+import { voiceCallInstruction } from '../../model-prompts/voice-call.ts'
 
 export interface CompanionTurnRequest {
   input: SessionInput; participants: Record<string, JsonValue>[]; directorModel: RuntimeModel
@@ -64,7 +65,8 @@ export class CompanionTurnCoordinator {
       type: 'message_end', messageId: input.id, message: { role: 'user', content: [{ type: 'text', text: input.text }], timestamp: Date.now() },
     }, input.metadata))
     const plan = await this.planner.plan({ sessionId: input.sessionId, turnId: input.turnId, userText: input.text,
-      participants: request.participants, model: request.directorModel, conversation: JSON.stringify(conversation), attachments: snapshots.length ? JSON.stringify(modelAttachments(snapshots)) : '', signal, userMessageID: input.id })
+      participants: request.participants, model: request.directorModel, conversation: JSON.stringify(conversation), attachments: snapshots.length ? JSON.stringify(modelAttachments(snapshots)) : '', signal,
+      userMessageID: input.id, voiceCall: voiceCallInstruction(input.metadata) || undefined })
     try {
       let progress = plan
       for (const [beatIndex, beat] of plan.beats.entries()) {

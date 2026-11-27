@@ -4,6 +4,7 @@ export { privateQqCheckpoint, privateQqHistoryEntries } from './qq-history-priva
 export { privateMemoryPayload, privateMemoryCheckpoint } from './memory-history-privacy.ts'
 export { modelTool } from './model-tool.ts'
 export { privateToolCheckpoint, privateToolHistoryEntries } from './model-history.ts'
+export { historyEventReceipt } from './history-event-receipt.ts'
 export { modelHistoryReceipts, modelAssistantText } from './history-receipts.ts'
 export { mapModelHistoryText } from './model-history-text.ts'
 export { knownValueProjection } from './known-value-projection.ts'

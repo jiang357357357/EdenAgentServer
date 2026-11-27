@@ -18,9 +18,9 @@ export const memoResult: ModelResult = (value, _input, hidden) => {
 
 export const attachmentResult: ModelResult = (value, _input, hidden) => {
   const row = resultObject(value)
-  if (Object.hasOwn(row, 'attachments')) return { attachments: resultList(row.attachments!, item =>
-    fields(item, ['blobId', 'mime', 'filename', 'byteLength', 'kind'], hidden, ['sha256'])) }
-  return fields(row, ['blobId', 'encoding', 'offsetUnit', 'content', 'nextOffset'])
+  if (Object.hasOwn(row, 'attachments')) return { ...fields(row, ['nextOffset']), attachments: resultList(row.attachments!, item =>
+    fields(item, ['blobId', 'mime', 'filename', 'byteLength', 'kind', 'width', 'height', 'receivedAt'], hidden, ['sha256'])) }
+  return fields(row, ['blobId', 'encoding', 'offsetUnit', 'content', 'nextOffset', 'mime', 'width', 'height', 'preview'])
 }
 
 export const reminderResult: ModelResult = (value, _input, hidden) => {

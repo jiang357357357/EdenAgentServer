@@ -3,6 +3,8 @@ import { withoutAccount, SessionOwnership } from '../accounts/index.ts'
 import { historicalContextSources } from './context-sources.ts'
 import { RequestPersistence } from './request-persistence.ts'
 import { StreamPersistence, restoreStreamPayload } from './stream-persistence.ts'
+import { StreamRetention } from './stream-retention.ts'
+import { isObject } from './message-delta.ts'
 import { EventReadCache } from './event-read-cache.ts'
 import { SessionModelHeads } from './session-model-heads.ts'
 import { projectionSequences, latestKindRecord } from './event-kind-queries.ts'
@@ -11,7 +13,7 @@ import { chatMessageNotDeletedSql } from './history/message-visibility.ts'
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import type { JsonValue, DurableEvent } from '@eden/api'
-import { durableEventSchema, jsonValue } from '@eden/api'
+import { durableEventSchema, jsonValue, streamCompactedEvent, streamCompactedPayloadSchema } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
 import type { SQLOutputValue } from 'node:sqlite'
 import { sessionStorage } from './session-storage.ts'
@@ -23,7 +25,11 @@ export class SessionEvents {
   private readonly reads = new EventReadCache()
   private readonly listeners = new Set<(event: DurableEvent) => void>()
   private readonly requests: RequestPersistence
-  constructor(private readonly database: EdenDatabase) { this.requests = new RequestPersistence(database) }
+  private readonly retention: StreamRetention
+  constructor(private readonly database: EdenDatabase) {
+    this.requests = new RequestPersistence(database)
+    this.retention = new StreamRetention(database)
+  }
 
   insert(sessionId: string, turnId: string | null, kind: string, payload: JsonValue): DurableEvent {
     return sessionStorage('会话事件写入失败', () => this.insertEvent(sessionId, turnId, kind, payload))
@@ -36,7 +42,19 @@ export class SessionEvents {
     const event = durableEventSchema.parse({ id: randomUUID(), sessionId, turnId, seq: String(row?.seq), kind, payload, createdAt: Date.now() })
     this.database.connection.prepare('INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(event.id, sessionId, turnId, BigInt(event.seq), kind, JSON.stringify(this.requests.encode(kind, this.streams.encode(event))), event.createdAt)
+    if (this.streams.checkpointDue(event) && isObject(payload)) this.retention.checkpoint(event, String(payload.messageId))
+    if (['turn.completed', 'turn.failed', 'input.interrupted', 'input.cancelled'].includes(kind))
+      this.retention.finish(event, seq => this.restoreSnapshot(sessionId, seq).payload)
     return event
+  }
+
+  private restoreSnapshot(sessionId: string, seq: bigint): DurableEvent {
+    this.reads.synchronize(this.database)
+    const statement = this.database.connection.prepare('SELECT * FROM events WHERE session_id=? AND seq=?')
+    statement.setReadBigInts(true)
+    const row = statement.get(sessionId, seq)
+    if (!row) throw new Error('Missing stream snapshot before retirement')
+    return this.restore(eventFromRow(row))
   }
 
   append(sessionId: string, turnId: string | null, kind: string, payload: JsonValue): DurableEvent {
@@ -89,6 +107,51 @@ export class SessionEvents {
     return events
   }
 
+  turnCursor(sessionId: string, turnId: string): string {
+    new SessionOwnership(this.database).assert(sessionId)
+    const query = this.database.connection.prepare('SELECT MIN(seq) AS first FROM events WHERE session_id=? AND turn_id=?')
+    query.setReadBigInts(true)
+    const first = query.get(sessionId, turnId)?.first as bigint | null | undefined
+    return String(first == null ? this.latestSequence(sessionId) : first - 1n)
+  }
+
+  messageEvent(sessionId: string, eventId: string, options: { stickers?: boolean; deleted?: boolean } = {}): DurableEvent | undefined {
+    new SessionOwnership(this.database).assert(sessionId)
+    const query = this.database.connection.prepare(`SELECT candidate.* FROM events AS candidate
+      WHERE candidate.session_id=? AND candidate.id=?
+      AND (candidate.kind='agent.message_end' OR (? AND candidate.kind='character.sticker.sent'))
+      AND (? OR (${chatMessageNotDeletedSql}))`)
+    query.setReadBigInts(true)
+    const row = query.get(sessionId, eventId, Number(Boolean(options.stickers)), Number(Boolean(options.deleted)))
+    return row && this.readMessageEvent(row)
+  }
+
+  toolMessageEvents(
+    sessionId: string, calls: ReadonlyMap<string, ReadonlySet<string>>,
+    role: 'assistant' | 'toolResult', through?: string,
+  ): DurableEvent[] {
+    if (!calls.size) return []
+    new SessionOwnership(this.database).assert(sessionId)
+    const match = role === 'assistant'
+      ? `EXISTS (SELECT 1 FROM json_each(candidate.payload_json,'$.message.content') AS block
+           WHERE CASE WHEN block.type='object' THEN json_extract(block.value,'$.type')='toolCall'
+           AND json_extract(block.value,'$.id') IN (SELECT value FROM json_each(wanted.value)) ELSE 0 END)`
+      : `json_extract(candidate.payload_json,'$.message.toolCallId') IN (SELECT value FROM json_each(wanted.value))`
+    const statement = this.database.connection.prepare(`SELECT candidate.* FROM json_each(?) AS wanted
+      JOIN events AS candidate ON candidate.session_id=? AND candidate.turn_id=wanted.key
+      WHERE candidate.kind='agent.message_end' AND candidate.seq<=?
+      AND json_extract(candidate.payload_json,'$.message.role')=?
+      AND COALESCE(json_extract(candidate.payload_json,'$.hidden'),0) != 1
+      AND COALESCE(json_extract(candidate.payload_json,'$.message.display'),1) != 0
+      AND COALESCE(json_extract(candidate.payload_json,'$.message.internalHandoff'),0) != 1
+      AND ${match} AND ${chatMessageNotDeletedSql}
+      ORDER BY candidate.seq`)
+    statement.setReadBigInts(true)
+    const bound = through === undefined ? this.latestSequence(sessionId) : BigInt(through)
+    const callIds = Object.fromEntries([...calls].map(([turn, ids]) => [turn, [...ids]]))
+    return statement.all(JSON.stringify(callIds), sessionId, bound, role).map(row => this.readMessageEvent(row))
+  }
+
   /** Advance semantic projections over unrelated stream rows without restoring their payloads. */
   projectionBatch(sessionId: string, afterSeq: string, kinds: readonly string[], limit = 100): { events: DurableEvent[]; throughSeq: string } {
     new SessionOwnership(this.database).assert(sessionId)
@@ -132,16 +195,28 @@ export class SessionEvents {
     const ownership = new SessionOwnership(this.database)
     for (const range of ranges) ownership.assert(range.sessionId)
     this.reads.synchronize(this.database)
-    const statement = this.database.connection.prepare(`SELECT * FROM events WHERE rowid=(
-      SELECT MIN(candidate.rowid) FROM json_each(?) AS pending
-      JOIN events AS candidate ON candidate.session_id=json_extract(pending.value,'$.sessionId')
-        AND candidate.seq=CASE
-          WHEN CAST(json_extract(pending.value,'$.afterSeq') AS INTEGER)<CAST(json_extract(pending.value,'$.throughSeq') AS INTEGER)
-          THEN CAST(json_extract(pending.value,'$.afterSeq') AS INTEGER)+1 END
-    )`)
+    const statement = this.database.connection.prepare(`WITH bounds AS (
+      SELECT json_extract(value,'$.sessionId') AS session_id,
+        CAST(json_extract(value,'$.afterSeq') AS INTEGER) AS after_seq,
+        CAST(json_extract(value,'$.throughSeq') AS INTEGER) AS through_seq FROM json_each(?)
+    ) SELECT candidate.*, bounds.after_seq, bounds.through_seq FROM bounds
+      JOIN events AS candidate ON candidate.rowid=(SELECT rowid FROM events
+        WHERE session_id=bounds.session_id AND seq>bounds.after_seq ORDER BY seq LIMIT 1)
+      WHERE bounds.after_seq<bounds.through_seq AND CASE WHEN candidate.kind=?
+        THEN CAST(json_extract(candidate.payload_json,'$.firstSeq') AS INTEGER)<=bounds.after_seq+1
+        ELSE candidate.seq=bounds.after_seq+1 END
+      ORDER BY candidate.rowid LIMIT 1`)
     statement.setReadBigInts(true)
-    const row = statement.get(JSON.stringify(ranges))
-    return row ? structuredClone(this.restore(eventFromRow(row))) : undefined
+    const row = statement.get(JSON.stringify(ranges), streamCompactedEvent)
+    if (!row) return undefined
+    const event = eventFromRow(row)
+    if (event.kind !== streamCompactedEvent) return structuredClone(this.restore(event))
+    const through = row.through_seq as bigint
+    const first = (row.after_seq as bigint) + 1n
+    const stored = streamCompactedPayloadSchema.parse(event.payload)
+    if (BigInt(stored.firstSeq) > first || first > BigInt(event.seq)) throw new Error('Invalid persisted stream compaction range')
+    return { ...event, seq: BigInt(event.seq) > through ? String(through) : event.seq,
+      payload: { firstSeq: String(first) } }
   }
 
   latestContextRequests(sessionId: string): DurableEvent[] {
@@ -180,6 +255,11 @@ export class SessionEvents {
     return result
   }
 
+  private readMessageEvent(row: Record<string, SQLOutputValue>): DurableEvent {
+    const event = eventFromRow(row)
+    return { ...event, payload: this.requests.restore(event.kind, event.payload) }
+  }
+
   messages(sessionId: string, before: string | undefined, limit: number): { items: DurableEvent[]; hasMore: boolean; nextCursor: string | null } {
     new SessionOwnership(this.database).assert(sessionId)
     let beforeSeq = 9223372036854775807n
@@ -197,8 +277,17 @@ export class SessionEvents {
     statement.setReadBigInts(true)
     const rows = statement.all(sessionId, beforeSeq, Math.min(limit, 100) + 1)
     const hasMore = rows.length > limit
-    const items = withMessageTurnTiming(this.database, sessionId, rows.slice(0, limit).map(eventFromRow).reverse())
-    return { items, hasMore, nextCursor: hasMore ? items[0]!.id : null }
+    const delivered = rows.slice(0, limit).map(row => this.readMessageEvent(row)).reverse()
+    const nextCursor = hasMore ? delivered[0]!.id : null
+    if (!before) {
+      const drafts = this.retention.latestDrafts(sessionId)
+      if (drafts.length) {
+        for (const seq of drafts) delivered.push(structuredClone(this.restoreSnapshot(sessionId, seq)))
+        delivered.sort((a, b) => BigInt(a.seq) < BigInt(b.seq) ? -1 : 1)
+      }
+    }
+    const items = withMessageTurnTiming(this.database, sessionId, delivered)
+    return { items, hasMore, nextCursor }
   }
 }
 

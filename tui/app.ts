@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { SchemaRpcMethodMap, SessionEvent, SessionSummary } from '@eden/api'
+import { streamCompactedEvent } from '@eden/api'
 import { presentEvent } from './event-view.ts'
 import { Terminal } from './terminal.ts'
 import { TuiRpcClient, TuiRpcError } from './rpc-client.ts'
@@ -144,6 +145,7 @@ export class TuiApp {
     const seq = BigInt(event.seq)
     if (seq <= this.cursor) return
     this.cursor = seq
+    if (event.eventType === streamCompactedEvent) return
     this.terminal.observeTurn(event)
     if (event.eventType === 'turn.started') this.terminal.setBusy(true)
     if (event.eventType === 'turn.completed' || event.eventType === 'turn.failed' || event.eventType === 'input.interrupted') {

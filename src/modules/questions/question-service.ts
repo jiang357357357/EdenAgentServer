@@ -3,6 +3,7 @@ import type { QuestionItem } from '@eden/api'
 import type { SessionRepository } from '../sessions/index.ts'
 import { QuestionRepository } from './question-repository.ts'
 import { validatedQuestionAnswers } from './question-answers.ts'
+import { createDeadline, DeadlineExceeded } from '../../foundation/deadline.ts'
 
 interface Waiter { resolve(answers: string[][]): void; reject(error: unknown): void }
 
@@ -15,22 +16,29 @@ export class QuestionService {
     for (const request of this.repository.pending()) this.finish(request.id, 'interrupted')
   }
 
-  async ask(sessionId: string, turnId: string, raw: unknown, signal: AbortSignal): Promise<string[][]> {
+  async ask(sessionId: string, turnId: string, raw: unknown, signal: AbortSignal, toolCallId?: string): Promise<string[][]> {
     if (this.closed) throw new Error('Question service is shutting down')
     signal.throwIfAborted()
     const { questions } = questionAskSchema.parse(raw)
     validateQuestions(questions)
-    const { request, event } = this.repository.create(sessionId, turnId, questions)
+    const { request, event } = this.repository.create(sessionId, turnId, questions, toolCallId)
     return new Promise((resolve, reject) => {
-      const cleanup = () => { signal.removeEventListener('abort', abort); this.pending.delete(request.id) }
+      const deadline = createDeadline(600_000, '等待用户回答超时', signal)
+      const cleanup = () => {
+        deadline.clear()
+        deadline.signal.removeEventListener('abort', abort)
+        this.pending.delete(request.id)
+      }
       const abort = () => {
-        try { this.finish(request.id, 'cancelled') }
+        if (!this.pending.has(request.id)) return
+        const reason: unknown = deadline.signal.reason
+        try { this.finish(request.id, 'cancelled', undefined, reason instanceof DeadlineExceeded ? reason : undefined) }
         catch (error) { cleanup(); reject(error) }
       }
       this.pending.set(request.id, { resolve: answers => { cleanup(); resolve(answers) }, reject: error => { cleanup(); reject(error) } })
-      signal.addEventListener('abort', abort, { once: true })
+      deadline.signal.addEventListener('abort', abort, { once: true })
       this.repository.sessions.events.publish(event)
-      if (signal.aborted && this.pending.has(request.id)) abort()
+      if (deadline.signal.aborted) abort()
     })
   }
 
@@ -45,11 +53,11 @@ export class QuestionService {
 
   reject(id: string) { return this.finish(id, 'rejected') }
 
-  private finish(id: string, state: 'answered' | 'rejected' | 'cancelled' | 'interrupted', answers?: string[][]) {
+  private finish(id: string, state: 'answered' | 'rejected' | 'cancelled' | 'interrupted', answers?: string[][], error?: Error) {
     const { request, event } = this.repository.finish(id, state, answers)
     const waiter = this.pending.get(id)
     if (state === 'answered') waiter?.resolve(answers!)
-    else waiter?.reject(new Error(`Question ${state}`))
+    else waiter?.reject(error ?? new Error(`Question ${state}`))
     this.repository.sessions.events.publish(event)
     return request
   }

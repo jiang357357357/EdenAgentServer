@@ -3,17 +3,20 @@ import type { JsonValue } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
 import { QqSharedRepository } from './shared-repository.ts'
 import { sharedGroupInput } from '../../model-prompts/qq-shared-history.ts'
+import { turnChannel } from '../../foundation/turn-input-context.ts'
 
 export function sharedGroupRuntime(database: EdenDatabase,
   input: { id: string; sessionId: string; turnId: string; text: string; metadata?: JsonValue }, attachments: string) {
   const metadata = input.metadata
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return undefined
+  const channel = turnChannel(metadata)
+  if (channel.kind !== 'qq_group') return undefined
   const source = metadata.channelContext
-  if (!source || typeof source !== 'object' || Array.isArray(source) || source.schema_version !== 'qq-group-shared.v1') {
-    if (!metadata.job) return undefined
+  if (!channel.shared) {
+    if (!metadata.job) throw new Error('QQ群任务缺少当前共享历史上下文')
     const origin = database.connection.prepare('SELECT origin_json FROM qq_group_inputs WHERE input_id=? AND session_id=? AND turn_id=?')
       .get(input.id, input.sessionId, input.turnId)
-    if (!origin) return undefined
+    if (!origin) throw new Error('QQ群后台任务缺少当前发言人绑定')
     const creator = qqSharedContextSchema.parse(JSON.parse(String(origin.origin_json)))
     return { text: sharedGroupInput({ ...creator, quote: undefined }, input.text, attachments), history: [] }
   }

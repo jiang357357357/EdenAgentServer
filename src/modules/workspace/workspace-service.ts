@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { EdenDatabase } from '@eden/store'
 import { WorkspaceRepository } from './workspace-repository.ts'
-import { workspaceRoot, workspaceFile } from './workspace-path.ts'
+import { isWorkspaceBackupPath, workspaceRoot, workspaceFile } from './workspace-path.ts'
 import { WorkspaceMutationQueue } from './mutation-queue.ts'
 import { readWorkspacePage } from './workspace-read-page.ts'
 import { WorkspaceLocation, type WorkspaceInfo } from './workspace-location.ts'
@@ -202,8 +202,9 @@ export class WorkspaceService {
   async list(requested: string) {
     const root = this.root()
     const filename = workspaceFile(root, requested)
+    if (isWorkspaceBackupPath(path.relative(root, filename))) throw new Error('恢复目录不参与工作区浏览')
     const entries = await readdir(filename, { withFileTypes: true })
-    const visible = entries.filter(entry => entry.isFile() || entry.isDirectory())
+    const visible = entries.filter(entry => !isWorkspaceBackupPath(entry.name) && (entry.isFile() || entry.isDirectory()))
     if (visible.length > 5000) throw new Error('Directory exceeds 5000 entries; choose a narrower directory')
     return { root, path: filename, entries: visible.map(entry => ({ name: entry.name, path: path.join(filename, entry.name), type: entry.isDirectory() ? 'directory' : 'file' })) }
   }

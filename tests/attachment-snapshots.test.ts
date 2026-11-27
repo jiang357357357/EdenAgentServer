@@ -7,7 +7,7 @@ import { EdenDatabase } from '@eden/store'
 import { BlobRepository, BlobService } from '../src/modules/blobs/index.ts'
 import { AttachmentService } from '../src/modules/attachments/index.ts'
 
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=', 'base64')
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC', 'base64')
 
 async function fixture(context: test.TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-attachments-'))
@@ -69,7 +69,7 @@ test('attachment budget rejects oversized metadata before attempting to read fil
   const f = await fixture(context)
   const image = await f.blobs.put(png, 'image/png')
   const ref = { blobId: image.id, mime: image.mime }
-  await assert.rejects(f.attachments.snapshot(Array.from({ length: 9 }, () => ref)), /eight/)
+  await assert.rejects(f.attachments.snapshot(Array.from({ length: 21 }, () => ref)), /twenty/)
   f.database.connection.prepare('UPDATE blobs SET byte_length = ? WHERE id = ?').run(32 * 1024 * 1024 + 1, image.id)
   await assert.rejects(f.attachments.snapshot([ref]), /32 MiB/)
   await assert.rejects(f.attachments.snapshot([{ ...ref, filename: 'line\nbreak' }]))

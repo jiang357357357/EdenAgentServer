@@ -90,7 +90,7 @@ export class PluginUiService {
       && !(module.document.apiVersion === 2 && input.viewId === '$extension')) throw new Error('UI view is not declared')
     if (!input.sessionId) throw new Error('Select an application conversation before using this action')
     const session = this.sessions.read(input.sessionId)
-    if (session.sourceChannel !== 'app' || session.purpose !== 'user_chat' || session.status !== 'active' || session.archived)
+    if (!['app', 'douyin'].includes(session.sourceChannel) || session.purpose !== 'user_chat' || session.status !== 'active' || session.archived)
       throw new Error('UI actions require an active application conversation owned by the current account')
     return { module, session }
   }

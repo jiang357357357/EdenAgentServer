@@ -1,5 +1,11 @@
 import type { QqSharedContext, QqSharedMessage } from '@eden/api'
-import { speaker } from './qq-group-context.ts'
+
+function speaker(name: string, permission: QqSharedContext['speaker_permission'] | undefined, qq: string, role = 'user') {
+  const labels = { none: '未单独授权', allowed: '允许聊天', admin: '管理员', super_admin: '超级管理员',
+    blocked: '拉黑', unknown: '权限未知' }
+  const label = role === 'assistant' ? '机器人' : labels[permission ?? 'unknown']
+  return `${name || '未命名'}（${label}）（${qq || 'QQ号未知'}）`
+}
 
 export const sharedGroupRoleChanged = '群聊角色绑定已变更；历史回答属于当时的角色，当前身份以新的角色设定为准。'
 

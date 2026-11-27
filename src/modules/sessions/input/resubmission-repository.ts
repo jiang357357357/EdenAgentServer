@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { attachmentRefsSchema, attachmentSnapshotsSchema, jsonValue } from '@eden/api'
+import { restoreTurnInputContext } from '../../../foundation/turn-input-context.ts'
 import type { AcceptedInput } from '../contracts.ts'
 import type { SessionRepository } from '../session-repository.ts'
 const legacySchema = z.object({ text: z.string().optional(), attachments: attachmentRefsSchema.default([]),
@@ -32,7 +33,7 @@ export class InputResubmissionRepository {
     if (kind === 'compact' && attachments.length) throw new Error('Compaction resubmission cannot silently discard attachments')
     if (kind === 'prompt' && !text.trim() && !attachments.length) throw new Error('Original input has no prompt or attachments')
     return { fingerprint: createHash('sha256').update(JSON.stringify(row)).digest('hex'), text, kind, attachments, snapshots,
-      environment: legacy ? legacy.environment : metadata.environment, channelContext: metadata.channelContext }
+      environment: legacy ? legacy.environment : metadata.environment, inputContext: restoreTurnInputContext(metadata) }
   }
   record(sessionId: string, sourceId: string, fingerprint: string, note: string, accepted: AcceptedInput) {
     if (!this.sessions.database.inTransaction) throw new Error('Input resubmission must commit with its accepted input')

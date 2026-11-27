@@ -6,7 +6,8 @@ import type { VideoBackend } from './backend.ts'
 import { VideoSources, videoScopeKey, type VideoInputScope } from './source.ts'
 
 export class VideoService {
-  constructor(private readonly root: string, private readonly backend: VideoBackend, private readonly sources: VideoSources) {}
+  constructor(private readonly root: string, private readonly backend: VideoBackend, private readonly sources: VideoSources,
+    private readonly namespace?: string) {}
 
   capture(source: Parameters<VideoSources['capture']>[0], scope: VideoInputScope, workspace: WorkspaceService) {
     return this.sources.capture(source, scope, workspace)
@@ -28,7 +29,7 @@ export class VideoService {
   call(scope: VideoInputScope, name: string, input: JsonValue, signal: AbortSignal) {
     return this.backend.call(this.directory(scope), name, input, signal)
   }
-  private directory(scope: VideoInputScope) { return path.join(this.root, videoScopeKey(scope.sessionId, scope.actorId)) }
+  private directory(scope: VideoInputScope) { return path.join(this.root, videoScopeKey(scope.sessionId, scope.actorId, this.namespace)) }
   close() { return this.backend.close() }
 }
 

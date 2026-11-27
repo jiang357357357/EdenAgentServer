@@ -5,14 +5,15 @@ import { parseDirectorPlan } from '../src/modules/director/index.ts'
 const roster = [{ assistantId: 1, assistantName: '甲', characterName: '共同名字' },
   { assistantId: 2, assistantName: '乙', characterName: '共同名字' }, { assistantId: 3, assistantName: '丙' }]
 
-test('director normalizes bounded turns while rejecting unknown, consecutive and excessive speakers', () => {
+test('director preserves all valid beats while rejecting unknown and consecutive speakers', () => {
+  const additional = Array.from({ length: 100 }, (_, index) => ({ assistantId: index % 2 + 1 }))
   const plan = parseDirectorPlan(JSON.stringify({
     scene: { domain: 'invalid', interactionType: 'invalid', confidence: 2, summary: '讨论' },
     execution: { mode: 'solo', leadAssistantId: 99, toolOwnerAssistantId: 99, observationStrategy: 'invalid' },
     beats: [{ assistantId: 1 }, { assistantId: 1 }, { assistantId: 99 }, { assistantId: 2, addressTo: 'assistant:99' },
-      { assistantId: 1 }, { assistantId: 2 }, { assistantId: 1 }, { assistantId: 3 }, { assistantId: 2 }],
+      { assistantId: 1 }, { assistantId: 2 }, { assistantId: 1 }, { assistantId: 3 }, { assistantId: 2 }, ...additional],
   }), roster, '讨论')
-  assert.deepEqual(plan.beats.map(beat => beat.assistantID), [1, 2, 1, 2, 3])
+  assert.deepEqual(plan.beats.map(beat => beat.assistantID), [1, 2, 1, 2, 1, 3, 2, ...additional.map(beat => beat.assistantId)])
   assert.equal(plan.beats[1]?.addressTo, 'assistant:1')
   assert.equal(plan.scene.domain, 'general')
   assert.equal(plan.scene.confidence, 1)

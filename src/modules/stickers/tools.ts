@@ -11,14 +11,15 @@ import { stickerImage, stickerImageUrl } from './image-source.ts'
 import { stickerCatalog, selectSticker, searchStickers } from './catalog.ts'
 import { stickerResult } from '../tool-results/index.ts'
 import { StickerDelivery } from './delivery.ts'
+import { assertStickerSendAttempt } from './retry-guard.ts'
 
 type ToolContext = Parameters<RuntimeTool['execute']>[1]
 type CharacterContext = ReturnType<MonBindingService['characterContext']>
 
 export function stickerTools(mon: Pick<MonBindingService, 'characterContext'>, napcat: NapcatClient,
   repository: SessionRepository, permissions: PermissionService, attachmentRepository: AttachmentRepository,
-  attachments: AttachmentService, sessionId: string, turnId: string, actorId?: string | number): RuntimeTool[] {
-  const delivery = new StickerDelivery(repository, permissions, napcat, sessionId, turnId, actorId)
+  attachments: AttachmentService, sessionId: string, turnId: string, actorId?: string | number, workspaceRoot?: string): RuntimeTool[] {
+  const delivery = new StickerDelivery(repository, permissions, napcat, sessionId, turnId, actorId, workspaceRoot)
   const approve = async (context: ToolContext, character: CharacterContext, mode: 'read' | 'write', action: string, details: unknown) => {
     const assertCurrent = () => { context.assertCurrent?.(); character.assertCurrent() }
     assertCurrent()
@@ -39,7 +40,7 @@ export function stickerTools(mon: Pick<MonBindingService, 'characterContext'>, n
   }), tool('remember_character_sticker', stickerRememberInputSchema, async (raw, context) => {
     const input = stickerRememberInputSchema.parse(raw), character = mon.characterContext(sessionId, actorId)
     await approve(context, character, 'write', 'save', input)
-    const image = await stickerImage(input, attachmentRepository, attachments, sessionId, turnId, context.signal)
+    const image = await stickerImage(input, attachmentRepository, attachments, sessionId, turnId, context.signal, actorId)
     character.assertCurrent(); context.assertCurrent?.()
     const form = new FormData()
     for (const key of ['name', 'description', 'emotion', 'intent'] as const) form.set(key, input[key])
@@ -54,8 +55,10 @@ export function stickerTools(mon: Pick<MonBindingService, 'characterContext'>, n
     await approve(context, character, 'write', action, input)
     const sticker = selectSticker(await stickerCatalog(character.client, character.characterId, context.signal), input.sticker)
     character.assertCurrent(); context.assertCurrent?.()
-    if (action === 'send') return delivery.send(sticker, character, context,
-      () => { context.assertCurrent?.(); character.assertCurrent() })
+    if (action === 'send') {
+      assertStickerSendAttempt(repository, sessionId, turnId, sticker)
+      return delivery.send(sticker, character, context, () => { context.assertCurrent?.(); character.assertCurrent() })
+    }
     await character.client.delete(`/api/characters/${character.characterId}/stickers/${sticker.id}/`, context.signal)
     return toJson({ deleted: true, sticker })
   }))]

@@ -11,12 +11,15 @@ export function sharedWorkspaceRoutes(service: SharedWorkspaceService) {
     'sharedWorkspace.status': contractHandler(rpcMethods['sharedWorkspace.status'], input => service.forSession(input.sessionId).status()),
     'sharedWorkspace.network': contractHandler(rpcMethods['sharedWorkspace.network'], input => service.forSession(input.sessionId).network(input.expectedWorkspacePath)),
     'sharedWorkspace.hosts': contractHandler(rpcMethods['sharedWorkspace.hosts'], input => service.forSession(input.sessionId).hosts(input.expectedWorkspacePath)),
+    'sharedWorkspace.removeHosts': contractHandler(rpcMethods['sharedWorkspace.removeHosts'], input =>
+      service.forSession(input.sessionId).removeHosts(input.expectedWorkspacePath, input.hostDeviceIds)),
     'sharedWorkspace.exportHost': contractHandler(rpcMethods['sharedWorkspace.exportHost'], input => service.forSession(input.sessionId).exportHost(input.expectedWorkspacePath)),
     'sharedWorkspace.sshProbe': contractHandler(rpcMethods['sharedWorkspace.sshProbe'], input => service.forSession(input.sessionId).sshProbe(input.expectedWorkspacePath, input.target)),
     'sharedWorkspace.deployHost': contractHandler(rpcMethods['sharedWorkspace.deployHost'], input => service.forSession(input.sessionId).deployHost(input.expectedWorkspacePath, input.deployment)),
     'sharedWorkspace.deploymentStatus': contractHandler(rpcMethods['sharedWorkspace.deploymentStatus'], input => service.forSession(input.sessionId).deploymentStatus(input.expectedWorkspacePath, input.jobId)),
     'sharedWorkspace.cancelDeployment': contractHandler(rpcMethods['sharedWorkspace.cancelDeployment'], input => service.forSession(input.sessionId).deploymentStatus(input.expectedWorkspacePath, input.jobId, true)),
-    'sharedWorkspace.connectHost': contractHandler(rpcMethods['sharedWorkspace.connectHost'], input => service.forSession(input.sessionId).connectHost(input.expectedWorkspacePath, input.code, input.address)),
+    'sharedWorkspace.connectHost': contractHandler(rpcMethods['sharedWorkspace.connectHost'], input => service.forSession(input.sessionId)
+      .connectHost(input.expectedWorkspacePath, input.code, input.address, input.expectedHostDeviceId)),
     'sharedWorkspace.invitePairing': contractHandler(rpcMethods['sharedWorkspace.invitePairing'], input => service.forSession(input.sessionId).invitePairing(input.expectedWorkspacePath, input.hostDeviceId)),
     'sharedWorkspace.pairDevice': contractHandler(rpcMethods['sharedWorkspace.pairDevice'], input => service.forSession(input.sessionId).pairDevice(input.expectedWorkspacePath, input.code, input.address)),
     'sharedWorkspace.devices': contractHandler(rpcMethods['sharedWorkspace.devices'], input => service.forSession(input.sessionId).devices(input.expectedWorkspacePath, input.hostDeviceId)),

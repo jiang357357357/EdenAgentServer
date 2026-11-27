@@ -22,9 +22,7 @@ export class SharedLibraryFiles {
     const result = await readWorkspacePage(captured.directory.path, requested, offset, limit,
       hash => hashes.set(path.resolve(captured.directory.path, requested), hash))
     this.service.assertDirectorySnapshot(captured.directory, this.sessionId); signal.throwIfAborted()
-    await captured.folder.perform(captured.directory.path, client => {
-      if (client.status().spaceId !== captured.spaceId) throw new Error('共享资料库绑定在读取期间发生变化')
-    })
+    await captured.folder.assertBound(captured.directory.path, captured.spaceId)
     this.service.directory(this.sessionId)
     return toJson({ ...result, spaceId: captured.spaceId, sharedDirectory: captured.directory.path })
   }
@@ -87,11 +85,9 @@ export class SharedLibraryFiles {
     return captured.folder.mutateFiles(root, context.signal, async () => {
       this.service.assertDirectorySnapshot(captured.directory, this.sessionId); context.signal.throwIfAborted()
       await this.writable(captured)
-      return captured.folder.perform(root, async client => {
-        if (client.status().spaceId !== captured.spaceId) throw new Error('共享资料库绑定在审批期间发生变化')
-        const result = await work()
-        return toJson({ result, spaceId: captured.spaceId, synchronized: false })
-      })
+      await captured.folder.assertBound(root, captured.spaceId)
+      const result = await work()
+      return toJson({ result, spaceId: captured.spaceId, synchronized: false })
     })
   }
 
@@ -124,12 +120,10 @@ export class SharedLibraryFiles {
       this.service.assertDirectorySnapshot(captured.directory, this.sessionId)
       await this.writable(captured)
       this.service.directory(this.sessionId)
-      return captured.folder.perform(root, async client => {
-        if (client.status().spaceId !== captured.spaceId) throw new Error('共享资料库绑定在审批期间发生变化')
-        const result = await writeWorkspaceFile(root, input, context.signal)
-        captured.folder.readHashes(this.scope).set(path.resolve(root, input.path), (result as { sha256: string }).sha256)
-        return toJson({ result, spaceId: captured.spaceId, sharedDirectory: root, synchronized: false })
-      })
+      await captured.folder.assertBound(root, captured.spaceId)
+      const result = await writeWorkspaceFile(root, input, context.signal)
+      captured.folder.readHashes(this.scope).set(path.resolve(root, input.path), (result as { sha256: string }).sha256)
+      return toJson({ result, spaceId: captured.spaceId, sharedDirectory: root, synchronized: false })
     })
   }
 

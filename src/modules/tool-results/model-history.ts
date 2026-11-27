@@ -2,6 +2,7 @@ import { isSignedThinking } from '@eden/api'
 import { mapHistoryContent } from '@eden/runtime-pi'
 import type { JsonValue, RuntimeCheckpoint } from '@eden/api'
 import { HOST_IDENTIFIER_HIDDEN } from '../../model-prompts/tool-results.ts'
+import { qqIdentifierHidden } from '../../model-prompts/qq-results.ts'
 import { historicalModelResult, projectRecordedResult } from './model-result-catalog.ts'
 import { privateQqHistoryEntries } from './qq-history-privacy.ts'
 import { checkpointSummaryBoundary } from './checkpoint-summaries.ts'
@@ -12,6 +13,7 @@ import { knownValueProjection } from './known-value-projection.ts'
 
 const object = (value: JsonValue | undefined): Record<string, JsonValue> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+type EventReceipt = (callId: string, toolName: string) => JsonValue | undefined
 
 function textProjector(hidden: ResultIdentifiers) {
   const values = [...hidden].filter(value => !hidden.business.has(value)).map(value => [value, HOST_IDENTIFIER_HIDDEN] as const)
@@ -46,6 +48,7 @@ class HistoryProjection {
   private readonly calls = new Map<string, Record<string, unknown>>()
   private readonly sources = new Map<string, string>()
   private readonly receipts = new Map<string, { toolName: string; result: JsonValue; input: Record<string, unknown> | undefined } | null>()
+  constructor(private readonly eventReceipt?: EventReceipt) {}
 
   run(history: JsonValue[], receipts: JsonValue[]) {
     this.collectReceipts(receipts)
@@ -97,7 +100,7 @@ class HistoryProjection {
     const source = this.sources.get(message.toolName)
     const project = (value: JsonValue) => projectRecordedResult(message.toolName as string, value, args, this.hidden, source)
     let recovered: JsonValue | undefined
-    const recover = () => { recovered = this.recoverResult(message, project); return recovered }
+    const recover = (legacyRedaction: boolean) => { recovered = this.recoverResult(message, project, legacyRedaction); return recovered }
     const next = { ...message }
     if (message.details !== undefined) next.details = project(message.details)
     if (Array.isArray(message.content)) next.content = message.content.map(block => this.projectBlock(block, message, source, project, recover))
@@ -106,14 +109,14 @@ class HistoryProjection {
   }
 
   private projectBlock(block: JsonValue, message: Record<string, JsonValue>, source: string | undefined,
-    project: (value: JsonValue) => JsonValue, recover: () => JsonValue) {
+    project: (value: JsonValue) => JsonValue, recover: (legacyRedaction: boolean) => JsonValue) {
     const part = object(block)
     if (part?.type !== 'text' || typeof part.text !== 'string') return block
     let value: JsonValue
     try { value = JSON.parse(part.text) as JsonValue }
     catch (error) {
       if (message.isError !== true && historicalModelResult(message.toolName as string, {}, source)) {
-        try { return { ...part, text: JSON.stringify(recover()) } }
+        try { return { ...part, text: JSON.stringify(recover(part.text.includes(HOST_IDENTIFIER_HIDDEN) || part.text.includes(qqIdentifierHidden))) } }
         catch (cause) { throw new Error('历史工具结果损坏且无法从唯一审计回执恢复，需复核上下文', { cause: new AggregateError([error, cause]) }) }
       }
       return block
@@ -123,11 +126,13 @@ class HistoryProjection {
     return { ...part, text: JSON.stringify(project(value)) }
   }
 
-  private recoverResult(message: Record<string, JsonValue>, project: (value: JsonValue) => JsonValue): JsonValue {
-    const receipt = this.receipts.get(String(message.toolCallId))
-    if (!receipt || receipt.toolName !== message.toolName) throw new Error('历史工具调用缺少唯一匹配的原始回执')
-    // Rebuild only the model view. The original audit is never copied into a request or executed again.
-    return project(receipt.result)
+  private recoverResult(message: Record<string, JsonValue>, project: (value: JsonValue) => JsonValue, legacyRedaction: boolean): JsonValue {
+    const callId = String(message.toolCallId), name = String(message.toolName)
+    const receipt = this.receipts.get(callId)
+    if (receipt?.toolName === name) return project(receipt.result)
+    const recorded = legacyRedaction ? this.eventReceipt?.(callId, name) : undefined
+    if (recorded !== undefined) return project(recorded)
+    throw new Error('历史工具调用缺少唯一匹配的原始回执或已完成事件')
   }
 
   private callInput(message: Record<string, JsonValue>, input?: Record<string, unknown>) {
@@ -170,7 +175,7 @@ export function privateToolHistoryEntries(history: JsonValue[], receipts: JsonVa
   return new HistoryProjection().run(history, receipts)
 }
 
-export function privateToolCheckpoint(checkpoint: RuntimeCheckpoint, receipts: JsonValue[] = [], restoring = false): RuntimeCheckpoint {
-  const projected = { ...checkpoint, entries: privateToolHistoryEntries(checkpoint.entries, receipts) }
+export function privateToolCheckpoint(checkpoint: RuntimeCheckpoint, receipts: JsonValue[] = [], restoring = false, eventReceipt?: EventReceipt): RuntimeCheckpoint {
+  const projected = { ...checkpoint, entries: new HistoryProjection(eventReceipt).run(checkpoint.entries, receipts) }
   return checkpointSummaryBoundary(projected, restoring)
 }
