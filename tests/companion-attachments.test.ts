@@ -50,8 +50,10 @@ test('production companion actors receive shared images and scoped files without
   assert.match(JSON.stringify(second.requests[0]), /First public image reply/)
   const checkpoints = db.connection.prepare('SELECT assistant_id, checkpoint_json FROM actor_checkpoints ORDER BY assistant_id').all()
   assert.equal(checkpoints.length, 2)
-  assert.ok(checkpoints.every(row => String(row.checkpoint_json).includes('eden.blob-image.v1') && !String(row.checkpoint_json).includes(data)))
-  assert.ok(!String(checkpoints[1]?.checkpoint_json).includes('PRIVATE_FILE_TOOL_OBSERVATION'))
+  const stored = checkpoints.map(row => JSON.stringify(services.repository.checkpointStorage.decode(
+    session.id, String(row.checkpoint_json), String(row.assistant_id))))
+  assert.ok(stored.every(checkpoint => checkpoint.includes('eden.blob-image.v1') && !checkpoint.includes(data)))
+  assert.ok(!stored[1]!.includes('PRIVATE_FILE_TOOL_OBSERVATION'))
   assert.equal(services.directors.list(session.id)[0]?.status, 'completed')
   const messages = services.repository.events.messages(session.id, undefined, 100).items
   assert.ok(!JSON.stringify(messages).includes(data))
