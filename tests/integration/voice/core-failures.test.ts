@@ -17,12 +17,14 @@ test('real Core HTTP business failure is failed, opaque server failure remains u
   const db = new EdenDatabase(':memory:', 'mon'), sessions = new SessionRepository(db, 'mon'), session = sessions.create('speech')
   t.after(async () => { db.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) })
   const client = new MonClient(`http://127.0.0.1:${(server.address() as { port: number }).port}`, 'fixture'), operations = new MonOperationRepository(sessions)
+  const post = t.mock.method(client, 'post')
   const input: VoiceSynthesizeInput = { sessionId: session.id, messageId: 'one', segmentGroupId: 'one', groupIndex: 0, sequence: 0, text: 'test', configId: 1, mode: 'all' }
   const speech = () => synthesizeMonSpeech(client, operations, input, new AbortController().signal)
   await assert.rejects(speech(), error => {
     assert.ok(error instanceof OperationFailure); assert.equal(error.details.outcome, 'failed'); assert.equal(error.details.retryable, false)
     assert.match(error.message, /reference audio missing/); assert.ok(error.cause instanceof Error); return true
   })
+  assert.equal(post.mock.calls[0]!.arguments[3], 75_000)
   assert.equal(db.connection.prepare('SELECT state FROM mon_operations').get()!.state, 'failed')
   status = 502; body = { detail: 'gateway lost upstream response' }
   await assert.rejects(speech(), error => error instanceof OperationFailure && error.details.outcome === 'unknown' && !error.details.retryable)

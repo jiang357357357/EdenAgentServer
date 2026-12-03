@@ -6,6 +6,7 @@ import { accountKey, withAccount } from '../accounts/index.ts'
 import type { SessionService } from '../sessions/index.ts'
 import type { SelfAwakeBridgeRepository } from './bridge-repository.ts'
 import { SelfAwakeRoleRepository } from './role-repository.ts'
+import type { SelfAwakeDuty } from './duty.ts'
 
 export const sessionWakeSubmission = z.object({ schema_version: z.literal('self-awake.v2'),
   user_id: z.union([z.string().min(1).max(128), z.number().int()]).transform(String), session_id: z.uuid(),
@@ -17,7 +18,7 @@ export class SessionWakeSubmissions {
   private readonly pending = new Map<string, Promise<unknown>>()
   private closed = false
   constructor(private readonly identity: MonServiceIdentity, private readonly repository: SelfAwakeBridgeRepository,
-    private readonly sessions: SessionService) {}
+    private readonly sessions: SessionService, private readonly duty?: SelfAwakeDuty) {}
 
   submit(input: z.output<typeof sessionWakeSubmission>) {
     if (this.closed) return Promise.reject(new Error('Self-awake bridge is closing'))
@@ -29,7 +30,7 @@ export class SessionWakeSubmissions {
     return task
   }
 
-  private admit(input: z.output<typeof sessionWakeSubmission>) {
+  private async admit(input: z.output<typeof sessionWakeSubmission>) {
     if (this.closed) throw new Error('Self-awake bridge is closing')
     if (input.user_id !== this.identity.userId) throw new Error('Self-awake user mismatch')
     this.repository.control.assertEnabled()
@@ -38,6 +39,13 @@ export class SessionWakeSubmissions {
     if (session.participants.length !== 1) throw new Error('Session self-awake requires one explicitly selected participant')
     const roles = new SelfAwakeRoleRepository(this.sessions.repository.database)
     if (roles.target(input.session_id) !== input.session_id) return toJson({ accepted: true, retired: true, status: 'cancelled', session_id: input.session_id })
+    const roleScope = roles.payload(input.session_id).roleScope
+    if (this.duty && roleScope) {
+      const { role } = await this.duty.refresh()
+      if (role.key !== roleScope) return toJson({ accepted: true, paused: true, status: 'paused', session_id: input.session_id })
+      if (this.closed) throw new Error('Self-awake bridge is closing')
+      this.repository.control.assertEnabled()
+    }
     const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
     let job = this.repository.existing(input.user_id, input.idempotency_key, hash)
     if (job && job.sessionId !== input.session_id) throw new Error('Self-awake request belongs to another session')

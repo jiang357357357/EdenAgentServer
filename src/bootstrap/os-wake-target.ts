@@ -14,6 +14,7 @@ export function osWakeTarget(runtimes: AccountRuntimes): OsTarget {
   return {
     ready: () => { const account = runtimes.serviceAccount(); return Boolean(account && runtimes.ready(account)) },
     async control() { const { account, control } = await bridge(); return withAccount(account, () => control.read()) },
+    async dutySession() { const { account, service } = await bridge(); return withAccount(account, () => service.prepareDutySession()) },
     async run(input) { const { account, service } = await bridge(); return withAccount(account, () => service.submit(input)) as Promise<State> },
     async status(jobId, userId) { const { account, service } = await bridge(); return withAccount(account, () => service.readStatus({ job_id: jobId, user_id: userId })) as State },
     async admitReminder(input) {

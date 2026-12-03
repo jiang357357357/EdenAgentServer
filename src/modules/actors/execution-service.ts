@@ -74,12 +74,12 @@ export class ActorExecutionService {
     }
   }
 
-  async inject(sessionId: string, text: string, kind: 'steer' | 'follow_up'): Promise<boolean> {
+  async inject(sessionId: string, text: string, kind: 'steer' | 'follow_up', inputId: string, afterSentence?: boolean): Promise<boolean> {
     if (this.closed || this.active.get(sessionId)?.controller.signal.aborted) throw new Error('Actor execution is closing')
     const runtime = this.runtimes.get(sessionId)
     if (!runtime) return false
-    if (kind === 'steer') await runtime.steer(text)
-    else await runtime.followUp(text)
+    if (kind === 'steer') await runtime.steer(text, undefined, inputId, afterSentence)
+    else await runtime.followUp(text, undefined, inputId)
     return true
   }
 

@@ -54,16 +54,19 @@ export class OsScheduler {
       if (this.closed) return
       this.publishLease(this.control.enabled ? 'ready' : 'paused')
       if (!this.control.enabled) return
-      this.dispatch()
+      await this.dispatch()
     })
   }
-  private dispatch() {
+  private async dispatch() {
     const due = Date.now() >= this.startedAt + this.config.startupDelaySeconds * 1000
-    if (due && this.target.ready()) this.run('root', async () => {
+    const dutySession = this.target.dutySession ? await this.target.dutySession() : undefined
+    if (this.closed) return
+    if (dutySession === undefined && due && this.target.ready()) this.run('root', async () => {
       const startup = this.startupPending; this.startupPending = false; await this.root.tick(startup)
     })
     for (const entry of readdirSync(path.join(this.config.wakeDir, 'sessions'), { withFileTypes: true }))
-      if (entry.isDirectory() && uuidPattern.test(entry.name)) this.run(entry.name, () => new WakeSession(this.config, entry.name, this.target).tick())
+      if (entry.isDirectory() && uuidPattern.test(entry.name))
+        this.run(entry.name, () => new WakeSession(this.config, entry.name, this.target).tick(Date.now(), dutySession))
   }
   private publishLease(state: 'starting' | 'ready' | 'paused' | 'failed') {
     saveState(path.join(this.config.wakeDir, 'session-protocol.json'), { protocolVersion: 2, sessionScopes: true,

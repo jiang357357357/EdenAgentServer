@@ -9,6 +9,7 @@ const paths = ['/internal/channels/qq/turns', '/internal/channels/qq/status', '/
   '/internal/channels/qq/permissions', '/internal/channels/qq/permission-mode',
   '/internal/channels/qq/upload', '/internal/channels/qq/file', '/internal/channels/qq/stage',
   '/internal/channels/qq/group-history', '/internal/channels/qq/group-cancel']
+export const qqChannelPaths: ReadonlySet<string> = new Set(paths)
 function reply(response: ServerResponse, status: number, value: unknown) {
   if (!response.destroyed && !response.writableEnded)
     response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(value))
@@ -20,7 +21,7 @@ export class QqChannelHttp {
   constructor(private readonly origin: 'mon' | 'local', private readonly bridge?: QqChannelBridge) {}
 
   handle(request: IncomingMessage, response: ServerResponse): boolean {
-    if (!paths.includes(request.url ?? '')) return false
+    if (!qqChannelPaths.has(request.url ?? '')) return false
     if (this.origin !== 'mon') { reply(response, 404, { error: 'Not found' }); return true }
     if (this.closed || !this.bridge) { reply(response, 503, { error: 'QQ service identity unavailable' }); return true }
     if (request.method !== 'POST' || request.headers.origin) { reply(response, 403, { error: 'Service requests only' }); return true }

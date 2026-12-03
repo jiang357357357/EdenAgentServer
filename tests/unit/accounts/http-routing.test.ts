@@ -15,7 +15,8 @@ test('account HTTP dispatch keeps the exact internal route allowlist', async () 
   const accounts = new AccountHttp(config,
     { config, defaultRuntime: () => runtime } as unknown as AccountRuntimes)
   const response = {} as ServerResponse
-  const qqPaths = ['turns', 'status', 'availability', 'permissions', 'permission-mode', 'upload', 'file', 'stage']
+  const qqPaths = ['turns', 'status', 'availability', 'permissions', 'permission-mode', 'upload', 'file', 'stage',
+    'group-history', 'group-cancel']
     .map(action => `/internal/channels/qq/${action}`)
   for (const url of qqPaths) assert.equal(accounts.handle({ url } as IncomingMessage, response), true)
   for (const action of ['run', 'status']) {

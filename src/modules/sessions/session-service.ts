@@ -17,6 +17,7 @@ import { runtimeCallbacks } from './turn/runtime-callbacks.ts'
 import { sessionPromptContent } from './turn/session-prompt.ts'
 import { channelTaskState } from './turn/channel-task-state.ts'
 import { SignalRepository } from './input/signal-repository.ts'
+import { injectInputSignal, type InputSignalTarget } from './input/inject-signal.ts'
 import { modelDescriptor, assertModelSnapshot } from './turn/model-snapshot.ts'
 import { inputAttachments, AttachmentRepository, attachmentSessionContext, type AttachmentService } from '../attachments/index.ts'
 import { InputAdmissions } from './input/admissions.ts'
@@ -48,6 +49,8 @@ export class SessionService {
   private closed = false
   private admission: () => boolean = () => true
   setAdmissionGuard(admission: () => boolean): void { this.admission = admission }
+  private selfAwakeInputGuard?: (sessionId: string) => Promise<boolean>
+  setSelfAwakeInputGuard(guard: (sessionId: string) => Promise<boolean>): void { this.selfAwakeInputGuard = guard }
   private readonly faults: SessionFaults
   private readonly admissions = new InputAdmissions()
   private readonly titles: SessionTitleService
@@ -220,7 +223,14 @@ export class SessionService {
       if (this.queuedActions.has(sessionId)) return
       if (!await this.beforeNextInput(sessionId)) return
       if (this.closed || this.stopping.has(sessionId)) return
-      const input = this.inputs.claim(sessionId)
+      const guard = this.selfAwakeInputGuard
+      const job = guard && this.inputs.pendingJob(sessionId)
+      if (guard && job?.kind === 'self_awake' && !await guard(sessionId)) {
+        this.boundaryWaiting.add(sessionId)
+        return
+      }
+      if (this.closed || this.stopping.has(sessionId)) return
+      const input = this.inputs.claim(sessionId, job?.id)
       if (!input) break
       await this.execute(input)
     }
@@ -411,24 +421,34 @@ export class SessionService {
     })
   }
 
-  async inject(sessionId: string, text: string, kind: 'steer' | 'follow_up'): Promise<AcceptedInput> {
-    if (this.closed || this.editing.has(sessionId) || this.cancellations.has(sessionId) || (this.stopping.has(sessionId) && this.tasks.has(sessionId)))
-      throw new Error('Session is closing')
-    const runtime = this.runtimes.get(sessionId)
-    const turnId = this.turns.get(sessionId)
-    if (!turnId) return this.start(sessionId, text)
-    const inputId = this.signals.create(sessionId, turnId, kind, text)
-    try {
-      if (runtime) {
-        if (kind === 'steer') await runtime.steer(text)
-        else await runtime.followUp(text)
-      } else if (!await this.extension?.inject?.(sessionId, text, kind)) {
-        this.signals.setState(inputId, 'rejected')
-        return this.start(sessionId, text)
-      }
-      this.signals.setState(inputId, 'injected')
-      return { sessionId, turnId, inputId, state: 'queued' }
-    } catch (error) { this.signals.setState(inputId, 'rejected'); throw error }
+  activeTurnId(sessionId: string): string | undefined { return this.turns.get(sessionId) }
+
+  queuedMessages(sessionId: string) {
+    this.repository.readMetadata(sessionId)
+    const turnId = this.activeTurnId(sessionId)
+    return { activeTurnId: turnId && this.inputs.isRunningPrompt(sessionId, turnId) ? turnId : null,
+      items: this.inputs.queuedMessages(sessionId) }
+  }
+
+  removeQueuedMessage(sessionId: string, inputId: string): boolean {
+    this.repository.readMetadata(sessionId)
+    return this.inputs.cancelInput(sessionId, inputId, 'queued-chat') !== undefined
+  }
+
+  async sendQueuedNow(sessionId: string, inputId: string, expectedTurnId: string): Promise<AcceptedInput> {
+    this.repository.ownership.assert(sessionId)
+    if (!this.admission()) throw new Error('当前安装正在维护，暂不能立即发送。')
+    const text = this.inputs.queuedText(sessionId, inputId)
+    if (text === undefined) throw new Error('该消息已离开队列或暂不支持立即发送。')
+    return this.inject(sessionId, text, 'steer', { expectedTurnId, clientUserMessageId: inputId, fromQueue: true })
+  }
+
+  async inject(sessionId: string, text: string, kind: 'steer' | 'follow_up', target: InputSignalTarget = {}): Promise<AcceptedInput> {
+    this.repository.ownership.assert(sessionId)
+    return injectInputSignal({ sessionId, text, kind, target, signals: this.signals, inputs: this.inputs,
+      turnId: this.activeTurnId(sessionId), runtime: this.runtimes.get(sessionId), extension: this.extension,
+      closing: this.closed || this.editing.has(sessionId) || this.cancellations.has(sessionId) || (this.stopping.has(sessionId) && this.tasks.has(sessionId)),
+      enqueue: () => this.start(sessionId, text) })
   }
 
   async waitForIdle(sessionId: string, signal?: AbortSignal): Promise<void> {

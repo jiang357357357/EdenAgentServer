@@ -97,8 +97,8 @@ export class CompanionTurnCoordinator {
     await this.actors.close()
   }
 
-  async inject(sessionId: string, text: string, kind: 'steer' | 'follow_up'): Promise<boolean> {
+  async inject(sessionId: string, text: string, kind: 'steer' | 'follow_up', inputId: string, afterSentence?: boolean): Promise<boolean> {
     if (this.closed || this.active.get(sessionId)?.controller.signal.aborted) throw new Error('Companion turn is closing')
-    return this.actors.inject(sessionId, text, kind)
+    return this.actors.inject(sessionId, text, kind, inputId, afterSentence)
   }
 }

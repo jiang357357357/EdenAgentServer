@@ -111,6 +111,27 @@ test('legacy root yields to a paused role clock and never re-enables its scope',
   assert.equal(f.calls.length, 0); assert.equal(f.state().enabled, false)
 })
 
+test('duty-managed startup runs only the selected role plan and produces no root wake', { timeout: 5000 }, async t => {
+  const f = fixture(t), previous = randomUUID()
+  f.config.startupDelaySeconds = 0
+  f.request(1, { scope_kind: 'role' })
+  saveState(path.join(f.config.wakeDir, 'sessions', previous, 'state.json'), { session_id: previous,
+    scope_kind: 'role', enabled: true, next_wake_at: iso(0), next_wake_source: 'tool', scheduled_job_id: randomUUID() })
+  f.target.dutySession = async () => f.session
+  const run = f.target.run
+  const dispatched = new Promise<void>(resolve => {
+    f.target.run = async input => {
+      const result = await run(input)
+      if ((input as State).session_id === f.session) resolve()
+      return result
+    }
+  })
+  const scheduler = new OsScheduler(f.config, f.target, { async request() { return { memos: [] } } })
+  try { scheduler.start(); await dispatched }
+  finally { await scheduler.close() }
+  assert.deepEqual(f.calls.map(call => [call.schema_version, call.session_id]), [['self-awake.v2', f.session]])
+})
+
 test('session coordinator publishes a live protocol lease and removes it on shutdown', async t => {
   const f = fixture(t), core = new OsCoreClient(f.config.identity), scheduler = new OsScheduler(f.config, f.target, core)
   scheduler.start()

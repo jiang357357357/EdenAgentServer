@@ -74,7 +74,7 @@ export class SessionCapabilities {
     // One synchronous pass shares a scope; later tool calls and approvals read it again.
     const scope = this.scope
     if (scope.sourceChannel === 'qq') return new Set(registry.tools.map(tool => tool.identity!))
-    const visible = new Set(registry.tools.filter(tool => defaultTool(tool, scope.profile, Boolean(scope.workspaceRoot))).map(tool => tool.identity!))
+    const visible = new Set(registry.tools.filter(tool => defaultTool(tool, scope.profile, Boolean(scope.workspaceRoot), scope.sourceChannel)).map(tool => tool.identity!))
     for (const tool of activeChannelTools(this.database, scope.sessionId, scope.sourceChannel, registry.tools)) visible.add(tool.identity!)
     for (const selection of this.saved()) if (selection.kind === 'tool' && this.current(selection, registry, scope)) {
       for (const tool of selection.tools) visible.add(tool.id)

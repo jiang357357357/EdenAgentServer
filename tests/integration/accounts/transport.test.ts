@@ -106,6 +106,7 @@ test("production RPC and Blob HTTP isolate two verified accounts and retain owne
     (await rpc(b.socket, "session.list")).result.map((s: any) => s.id),
     [second],
   )
+  assert.deepEqual((await rpc(a.socket, "session.list", { limit: 1, offset: 1 })).result, [])
   for (const method of [
     "session.read",
     "session.context",

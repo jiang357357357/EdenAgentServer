@@ -4,6 +4,9 @@ import type { MonClient } from '@eden/integrations'
 import { OperationFailure, toJson } from '@eden/api'
 import type { JsonValue, VoiceSynthesizeInput } from '@eden/api'
 import type { MonOperationRepository } from './operation-repository.ts'
+
+// Leave room for Core's role lookup and response handling around the 60 s GSV timeout.
+const CORE_SPEECH_REQUEST_TIMEOUT_MS = 75_000
 const resultSchema = z.object({ success: z.boolean(), audio_url: z.string().max(4096).nullish(), duration_ms: z.number().int().nonnegative().nullable().optional() })
 function coreSpeechFailure(raw: JsonValue | undefined) {
   return raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.error_message === 'string'
@@ -17,7 +20,7 @@ export async function synthesizeMonSpeech(client: MonClient, operations: MonOper
   const id = operations.begin(input.sessionId, endpoint, toJson({ messageId: input.messageId, segmentGroupId: input.segmentGroupId,
     groupIndex: input.groupIndex, sequence: input.sequence, configId: input.configId }), 'voice.synthesize')
   let raw
-  try { raw = await client.post(endpoint, body, signal) }
+  try { raw = await client.post(endpoint, body, signal, CORE_SPEECH_REQUEST_TIMEOUT_MS) }
   catch (error) {
     const outcome = error instanceof OperationFailure ? error.details.outcome : 'unknown'
     const diagnostic = error instanceof Error ? error.message : String(error)

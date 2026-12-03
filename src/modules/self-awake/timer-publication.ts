@@ -16,7 +16,8 @@ export class SelfAwakeTimerPublication {
   private activationCursor = ''
   private publicationCursor = ''
   private readonly activationErrors = new Map<string, string>()
-  constructor(private readonly database: EdenDatabase, private readonly stateFile?: string, private readonly external = Boolean(stateFile)) {}
+  constructor(private readonly database: EdenDatabase, private readonly stateFile?: string, private readonly external = Boolean(stateFile),
+    private readonly dutyRole?: () => string | null) {}
   get fault() { return this.error ?? this.activationErrors.values().next().value }
   status() { return schedulerStatus(this.stateFile, this.external, true, this.account()) }
   private account(): string | undefined {
@@ -45,7 +46,7 @@ export class SelfAwakeTimerPublication {
         catch (error) { this.error = error instanceof Error ? error.message : String(error) }
       }
       this.deliver(sessionId); this.activations()
-      publishRoleCoordinator(this.database, this.stateFile)
+      publishRoleCoordinator(this.database, this.stateFile, this.dutyRole?.())
       const pending = this.database.connection.prepare('SELECT publication_error FROM self_awake_session_schedules WHERE publication_error IS NOT NULL LIMIT 1').get()?.publication_error
       if (pending) this.error = String(pending)
       if (sessionId) {
@@ -74,14 +75,16 @@ export class SelfAwakeTimerPublication {
     }
   }
   private writeRequest(row: Record<string, SQLOutputValue>): void {
-    const kind = new SelfAwakeRoleRepository(this.database).schedulerKind(String(row.session_id))
+    const roles = new SelfAwakeRoleRepository(this.database), sessionId = String(row.session_id)
+    const kind = roles.schedulerKind(sessionId)
     if (kind === 'role') assertScopedScheduler(this.stateFile!, true, this.account())
     const stateFile = selfAwakeScopeState(this.stateFile!, String(row.session_id))
     const directory = path.join(path.dirname(stateFile), 'schedule_requests')
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     const filename = path.join(directory, `${row.revision}.json`), temporary = `${filename}.tmp`
     const payload = row.payload_json ? JSON.parse(String(row.payload_json)) : {}
-    const enabled = new SelfAwakeControlRepository(this.database).read().enabled
+    const onDuty = !this.dutyRole || kind !== 'role' || roles.payload(sessionId).roleScope === this.dutyRole()
+    const enabled = new SelfAwakeControlRepository(this.database).read().enabled && onDuty
     const scheduled = enabled && row.job_state === 'queued' && kind !== 'retired'
     const request = { schema_version: 'self-awake.schedule.v2', scope_kind: kind, session_id: row.session_id, revision: row.revision,
       legacy_request_id: row.legacy_request_id,
@@ -89,7 +92,8 @@ export class SelfAwakeTimerPublication {
       requested_by: 'eden-agent', requested_at: new Date(Number(row.revision)).toISOString(),
       next_wake_at: scheduled ? new Date(Number(row.due_at)).toISOString() : null,
       after_minutes: scheduled ? Math.max(1, Math.ceil((Number(row.due_at) - Date.now()) / 60000)) : null,
-      reason: enabled ? payload.trigger?.reason ?? payload.prompt ?? 'Agent session self-awake timer' : '用户已关闭自醒；待执行计划保留' }
+      reason: enabled ? payload.trigger?.reason ?? payload.prompt ?? 'Agent session self-awake timer'
+        : onDuty ? '用户已关闭自醒；待执行计划保留' : '角色已交班，保留自醒计划等待接任' }
     try { writeFileSync(temporary, JSON.stringify(request), { mode: 0o600 }); renameSync(temporary, filename) }
     finally { rmSync(temporary, { force: true }) }
   }

@@ -38,12 +38,12 @@ for (const publisher of [true, false]) test(`authenticated ${publisher ? 'publis
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   })
   core.listen(0, '127.0.0.1'); await once(core, 'listening')
-  const config = { ...loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_PORT: '0',
+  // Exercise the standalone Agent-owned transport. The portable workflow
+  // delegates these operations to the independently verified Core worker.
+  const { monWorkspaceRoot: _monWorkspaceRoot, ...standalone } = loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_PORT: '0',
     MON_WORKSPACE_ROOT: directory,
-    EDEN_AGENT_DATA_ROOT: path.join(directory, 'data'), EDEN_AGENT_TERMINAL_SETTINGS_PATH: path.join(directory, 'terminal.json') }),
-    // Exercise the standalone Agent-owned transport. The portable workflow
-    // delegates these operations to the independently verified Core worker.
-    monWorkspaceRoot: undefined, coreBaseUrl: `http://127.0.0.1:${(core.address() as AddressInfo).port}` }
+    EDEN_AGENT_DATA_ROOT: path.join(directory, 'data'), EDEN_AGENT_TERMINAL_SETTINGS_PATH: path.join(directory, 'terminal.json') })
+  const config = { ...standalone, coreBaseUrl: `http://127.0.0.1:${(core.address() as AddressInfo).port}` }
   const runtimes = new AccountRuntimes(config)
   const host = createServer()
   const server = attachWebsocket(host, config, token => runtimes.resolve(token))

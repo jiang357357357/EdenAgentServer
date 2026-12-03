@@ -16,13 +16,17 @@ export function sshCommand(client: Client, command: string, stdin: string, signa
     const finish = (error?: Error) => {
       if (ended) return
       ended = true; clearTimeout(timer); signal.removeEventListener('abort', abort)
+      client.off('close', closed)
       if (error) reject(error); else resolve()
     }
     const abort = () => { client.destroy(); finish(new Error('部署已取消；若远端已启动，请检查主机状态')) }
+    const closed = () => finish(new Error('SSH 连接已关闭，请检查远端主机状态'))
     const timer = setTimeout(() => { client.destroy(); finish(new Error('SSH 部署超时，请检查远端主机状态')) }, timeout)
     signal.addEventListener('abort', abort, { once: true })
+    client.once('close', closed)
     client.exec(command, (error, channel) => {
       if (error) { finish(new Error('无法执行远端部署命令，请检查 SSH 服务')); return }
+      if (ended) { channel.close(); return }
       channel.on('data', (data: Buffer) => {
         if (ended) return
         count += data.length
@@ -37,7 +41,6 @@ export function sshCommand(client: Client, command: string, stdin: string, signa
       channel.stderr.resume()
       channel.once('error', () => finish(new Error('远端部署通道中断，请检查主机状态')))
       channel.once('close', (code: number | null) => finish(code === 0 ? undefined : new Error('远端部署命令失败，请检查主机系统兼容性及目录权限')))
-      client.once('close', () => finish(new Error('SSH 连接已关闭，请检查远端主机状态')))
       channel.end(stdin)
     })
   })

@@ -11,6 +11,7 @@ export interface SessionSummary {
   titleSource: string
   status: 'active' | 'closed'
   executionStatus: 'idle' | 'busy'
+  activeTurnId?: string | null
   runtimeOrigin: RuntimeOrigin
   purpose: SessionPurpose
   sourceChannel: SessionSourceChannel
@@ -41,7 +42,7 @@ export interface SessionTurnExtension {
   snapshot(sessionId: string, participants: JsonValue[]): JsonValue | undefined
   validateCheckpoints?(sessionId: string): void
   execute(input: SessionInput, signal: AbortSignal): Promise<void>
-  inject?(sessionId: string, text: string, kind: 'steer' | 'follow_up'): Promise<boolean>
+  inject?(sessionId: string, text: string, kind: 'steer' | 'follow_up', inputId: string, afterSentence?: boolean): Promise<boolean>
 }
 
 export interface SessionBoundary {

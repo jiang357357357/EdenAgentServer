@@ -1,5 +1,5 @@
 import { eventListSchema, sessionCreateSchema, sessionIdSchema, sessionListSchema, turnStartSchema, toJson } from '@eden/api'
-import { sessionTitleSchema, sessionParticipantsSchema, messageListSchema, sessionCompactSchema, turnQueueSchema } from '@eden/api'
+import { sessionTitleSchema, sessionParticipantsSchema, messageListSchema, sessionCompactSchema, turnQueueSchema, turnSteerSchema } from '@eden/api'
 import type { DurableEvent, JsonValue } from '@eden/api'
 import type { SessionService, SessionSummary } from '../../modules/sessions/index.ts'
 import { MessageDeletion } from '../../modules/sessions/index.ts'
@@ -19,6 +19,7 @@ export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): 
   const repository = service.repository
   const summary = (value: SessionSummary): SessionSummary => ({
     ...value, executionStatus: service.isExecutionBusy(value.id) ? 'busy' : value.executionStatus,
+    activeTurnId: service.activeTurnId(value.id) ?? null,
   })
   const handlers: Record<string, RpcRoute> = {
     ping: () => ({ pong: true }),
@@ -29,7 +30,8 @@ export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): 
     },
     'session.list': async (value, signal) => {
       const params = sessionListSchema.parse(value)
-      const sessions = await repository.listAsync(params.limit, params.includeClosed, params.includeBackground, params.purpose, params.sourceChannel, signal ?? lifetime, params.archived)
+      const sessions = await repository.listAsync(params.limit, params.includeClosed, params.includeBackground, params.purpose,
+        params.sourceChannel, signal ?? lifetime, params.archived, params.offset)
       return toJson(sessions.map(summary))
     },
     'session.read': value => toJson(summary(repository.read(sessionIdSchema.parse(value).sessionId))),
@@ -68,8 +70,20 @@ export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): 
       const { sessionId } = sessionIdSchema.parse(value)
       return { sessionId, cancellationRequested: await service.cancel(sessionId) }
     },
-    'turn.steer': async value => { const params = turnQueueSchema.parse(value); return toJson(await service.inject(params.sessionId, params.text, 'steer')) },
+    'turn.steer': async value => {
+      const params = turnSteerSchema.parse(value)
+      return toJson(await service.inject(params.sessionId, params.text, 'steer', params))
+    },
     'turn.follow_up': async value => { const params = turnQueueSchema.parse(value); return toJson(await service.inject(params.sessionId, params.text, 'follow_up')) },
+    'turn.queue.list': value => toJson(service.queuedMessages(sessionIdSchema.parse(value).sessionId)),
+    'turn.queue.send_now': async value => {
+      const { sessionId, inputId, expectedTurnId } = rpcMethods['turn.queue.send_now'].params.parse(value)
+      return toJson(await service.sendQueuedNow(sessionId, inputId, expectedTurnId))
+    },
+    'turn.queue.remove': value => {
+      const { sessionId, inputId } = rpcMethods['turn.queue.remove'].params.parse(value)
+      return { removed: service.removeQueuedMessage(sessionId, inputId) }
+    },
     'event.list': async (value, signal) => {
       const params = eventListSchema.parse(value)
       repository.read(params.sessionId)

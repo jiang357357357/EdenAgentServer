@@ -8,7 +8,7 @@ import { EdenDatabase } from '@eden/store'
 import { accountKey, withAccount } from '../../../src/modules/accounts/index.ts'
 import { SessionRepository } from '../../../src/modules/sessions/index.ts'
 import { JobRepository } from '../../../src/modules/jobs/index.ts'
-import { SelfAwakeRepository, SelfAwakeRoleSessions } from '../../../src/modules/self-awake/index.ts'
+import { SelfAwakeDuty, SelfAwakeRepository, SelfAwakeRoleSessions } from '../../../src/modules/self-awake/index.ts'
 import { SelfAwakeBridgeRepository } from '../../../src/modules/self-awake/bridge-repository.ts'
 import { SelfAwakeBridge } from '../../../src/modules/self-awake/bridge.ts'
 import { selfAwakePromptContext } from '../../../src/modules/self-awake/prompt.ts'
@@ -196,6 +196,64 @@ test('raw scheduling cannot revive a retired scope or forge another role clock',
   assert.throws(() => f.jobs.schedule({ kind: 'self_awake', sessionId: other.id, dueAt: 1, payload: f.repo.roles.payload(target),
     key: 'forged', causationId: '', depth: 0 }), /ownership mismatch/)
   assert.equal(f.jobs.read(clock.id).state, 'queued')
+})
+
+test('duty handover preserves old plans and permits only the selected role, including after restart', async t => {
+  const f = fixture(t)
+  let characterId = 4
+  const core = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify(req.url === '/api/internal/service-token/' ? { user_id: '2', token: 'fixture-only' }
+      : { id: characterId, name: 'fixture', character: { id: characterId, name: 'fixture' } }))
+  })
+  core.listen(0, '127.0.0.1'); await once(core, 'listening')
+  t.after(async () => { core.closeAllConnections(); await new Promise<void>(resolve => core.close(() => resolve())) })
+  const base = `http://127.0.0.1:${(core.address() as { port: number }).port}`
+  const identity = { coreBaseUrl: base, userId: '2', secret: 'fixture-only' }
+  const owner = { ...identity, key: accountKey(base, '2') }
+  f.db.connection.prepare("UPDATE realm_meta SET value=? WHERE key='account_key'").run(owner.key)
+  const open = () => {
+    const duty = new SelfAwakeDuty(f.db, identity), scope = () => duty.scope()
+    const repo = new SelfAwakeRepository(f.db, f.state, true, scope)
+    const jobs = new JobRepository(f.db, true, () => repo.control.read().enabled, scope)
+    const bridge = new SelfAwakeBridge(identity, new SelfAwakeBridgeRepository(f.db, jobs),
+      { repository: f.sessions } as never, { async catalog() {} } as never, duty)
+    return { duty, repo, jobs, bridge }
+  }
+  let active = open()
+  t.after(() => active.bridge.close())
+  const select = async (id: number) => {
+    characterId = id
+    const session = await active.bridge.prepareDutySession()
+    assert.ok(session)
+    withAccount(owner, () => active.repo.timerPublication.publish())
+    return session
+  }
+  const submission = (session: string, job: string) => ({ schema_version: 'self-awake.v2', user_id: '2',
+    session_id: session, scheduled_job_id: job, event_id: randomUUID(), idempotency_key: randomUUID(), context: { type: 'scheduled' } })
+  const first = await select(4)
+  const firstPlan = withAccount(owner, () => f.plan(first, Date.now() - 1000))
+  const second = await select(5)
+  const secondPlan = withAccount(owner, () => f.plan(second, Date.now() - 1000))
+  const third = await select(6)
+  assert.equal(await active.duty.allowsInput(first), false)
+  assert.equal(await active.duty.allowsInput(third), true)
+  assert.equal((await active.bridge.submit(submission(first, firstPlan.id)) as { paused?: boolean }).paused, true)
+  assert.equal(active.jobs.claim(), undefined)
+  assert.equal(active.jobs.read(firstPlan.id).state, 'queued')
+  assert.equal(active.jobs.read(secondPlan.id).state, 'queued')
+  assert.equal(f.requests(first).sort((a, b) => a.revision - b.revision).at(-1)?.action, 'cancel')
+  assert.equal(f.requests(third).sort((a, b) => a.revision - b.revision).at(-1)?.action, 'watchdog')
+  await active.bridge.close()
+  active = open()
+  assert.equal(await select(4), first)
+  assert.equal(active.jobs.list({ state: 'queued' }).length, 2)
+  await active.bridge.submit(submission(first, firstPlan.id))
+  await active.bridge.submit(submission(first, firstPlan.id))
+  assert.equal(active.jobs.claim()?.id, firstPlan.id)
+  assert.equal(active.jobs.claim(), undefined)
+  assert.equal(active.jobs.read(secondPlan.id).dueAt, secondPlan.dueAt)
+  assert.equal(f.db.connection.prepare('SELECT COUNT(*) AS n FROM self_awake_role_scopes').get()?.n, 3)
 })
 
 test('closing the canonical context publishes retirement rather than silently enabling its watchdog', t => {

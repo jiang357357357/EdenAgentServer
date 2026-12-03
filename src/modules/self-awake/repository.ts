@@ -20,8 +20,9 @@ export class SelfAwakeRepository {
   readonly timerPublication: SelfAwakeTimerPublication
   readonly roles: SelfAwakeRoleRepository
   readonly control: SelfAwakeControlRepository
-  constructor(readonly database: EdenDatabase, private readonly scheduleStateFile?: string, private readonly externalScheduler = Boolean(scheduleStateFile)) {
-    this.timerPublication = new SelfAwakeTimerPublication(database, scheduleStateFile, externalScheduler)
+  constructor(readonly database: EdenDatabase, private readonly scheduleStateFile?: string, private readonly externalScheduler = Boolean(scheduleStateFile),
+    private readonly dutyRole?: () => string | null) {
+    this.timerPublication = new SelfAwakeTimerPublication(database, scheduleStateFile, externalScheduler, dutyRole)
     this.roles = new SelfAwakeRoleRepository(database)
     this.control = new SelfAwakeControlRepository(database)
   }
@@ -167,6 +168,9 @@ export class SelfAwakeRepository {
   wakeSchedule(sessionId?: string) {
     sessionId = this.scheduleTarget(sessionId)
     if (!this.control.read().enabled) return { status: 'disabled' as const, nextWakeAt: null, reason: '当前世界的自醒已关闭，待执行计划保留；已提交的回合继续完成' }
+    if (this.dutyRole && !sessionId) return { status: 'unscheduled' as const, nextWakeAt: null, reason: '当前值日生的自醒计划尚未就绪' }
+    if (this.dutyRole && sessionId && this.roles.schedulerKind(sessionId) === 'role' && this.roles.payload(sessionId).roleScope !== this.dutyRole())
+      return { status: 'disabled' as const, nextWakeAt: null, reason: '角色已交班，原自醒计划保留' }
     const next = this.database.connection.prepare(`SELECT due_at,payload_json FROM jobs WHERE ${accountFilter(this.database, "session_id")} AND (? IS NULL OR session_id=?) AND kind='self_awake' AND state='queued' ORDER BY due_at LIMIT 1`).get(sessionId ?? null, sessionId ?? null)
     const external = this.externalScheduler ? this.externalSchedule(sessionId) : null
     const local = next ? { status: 'scheduled', source: 'tool', nextWakeAt: new Date(Number(next.due_at)).toISOString(), reason: String(object(JSON.parse(String(next.payload_json))).prompt ?? '') } : null
@@ -179,7 +183,8 @@ export class SelfAwakeRepository {
     if (sessionId) return this.roles.target(sessionId)
     const role = this.database.connection.prepare(`SELECT r.session_id FROM self_awake_role_scopes r JOIN sessions s ON s.id=r.session_id
       LEFT JOIN jobs j ON j.session_id=r.session_id AND j.kind='self_awake' AND j.state='queued'
-      WHERE s.status='active' AND ${accountFilter(this.database, 'r.session_id')} ORDER BY j.due_at IS NULL,j.due_at,r.scope_key LIMIT 1`).get()
+      WHERE s.status='active' AND ${accountFilter(this.database, 'r.session_id')} AND (?=0 OR r.scope_key=?)
+      ORDER BY j.due_at IS NULL,j.due_at,r.scope_key LIMIT 1`).get(Number(Boolean(this.dutyRole)), this.dutyRole?.() ?? null)
     return role ? this.roles.target(String(role.session_id)) : undefined
   }
 

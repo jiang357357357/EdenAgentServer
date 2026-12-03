@@ -35,11 +35,12 @@ export class WakeSession {
       rmSync(filename)
     }
   }
-  async tick(now = Date.now()): Promise<void> {
+  async tick(now = Date.now(), dutySession?: string | null): Promise<void> {
     const state = readState(path.join(this.directory, 'state.json'), { session_id: this.sessionId, enabled: false, revision: 0,
       next_wake_at: null, scheduled_job_id: null, pending_submission: null, last_agent_async_status: null })
     if (state.session_id !== this.sessionId) throw new Error('自醒状态属于其他会话')
     this.requests(state)
+    if (state.scope_kind === 'role' && dutySession !== undefined && this.sessionId !== dutySession) return
     if (state.enabled !== true) return
     const planned = state.scheduled_job_id ? { next_wake_at: state.next_wake_at, next_wake_reason: state.next_wake_reason,
       next_wake_source: state.next_wake_source, next_wake_after_minutes: state.next_wake_after_minutes } : undefined
@@ -64,6 +65,10 @@ export class WakeSession {
     try {
       const result = await this.target.run(state.pending_submission)
       if (result.accepted !== true) throw new Error('Agent 未接受自醒计划')
+      if (result.paused === true) {
+        Object.assign(state, { enabled: false, pending_submission: null, next_wake_at: null, scheduled_job_id: null })
+        return
+      }
       if (result.retired === true) Object.assign(state, { enabled: false, scope_kind: 'retired', pending_submission: null,
         scheduled_job_id: null, next_wake_at: null, last_agent_async_status: 'cancelled' })
       else Object.assign(state, { last_agent_job_id: result.job_id, last_agent_async_status: 'pending',

@@ -12,7 +12,7 @@ import { PluginHookRepository, PluginHookService } from '../modules/plugin-hooks
 import { connectorPluginTools, pluginGrantTools, connectorBuildTool, packageTools, PackageRecoveryRepository, PackageAssets, MarketRepository, MarketService, PackagePreviewRepository, InstalledPackageRepository } from '../modules/plugin-market/index.ts'
 import { SkillRepository, SkillService, SystemSkillCatalog, skillTools, builtinSkillSnapshots } from '../modules/skills/index.ts'
 import { DesktopReminderRepository, desktopReminderTools } from '../modules/notifications/index.ts'
-import { SelfAwakeRepository, SelfAwakeContext, SelfAwakeBridgeRepository, SelfAwakeBridge, SelfAwakeService, SelfAwakeActions, SelfAwakeRoleSessions, selfAwakeTools } from '../modules/self-awake/index.ts'
+import { SelfAwakeRepository, SelfAwakeContext, SelfAwakeBridgeRepository, SelfAwakeBridge, SelfAwakeService, SelfAwakeActions, SelfAwakeRoleSessions, SelfAwakeDuty, selfAwakeTools } from '../modules/self-awake/index.ts'
 import { JobRepository, JobScheduler } from '../modules/jobs/index.ts'
 import { MemoRepository, memoTools, MemoNotifications, memoDispatcher, MemoJobRecovery,
   MemoDeliveryRepository, MemoDeliveryService, MemoDeliveryEffects } from '../modules/memos/index.ts'
@@ -96,10 +96,12 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
   const video = new VideoService(videoStorage.root,
     new VideoContextBackend(config.videoRuntimeRoot ?? defaultVideoRuntimeRoot()), new VideoSources(attachmentRepository, attachments), videoStorage.namespace)
   const scheduled = acceptsScheduledWork(config)
-  const selfAwakeRepository = new SelfAwakeRepository(database, config.selfAwakeScheduleFile, scheduled)
+  const wakeDuty = config.origin === 'mon' && config.monIdentity ? new SelfAwakeDuty(database, config.monIdentity) : undefined
+  const dutyRole = wakeDuty && (() => wakeDuty.scope())
+  const selfAwakeRepository = new SelfAwakeRepository(database, config.selfAwakeScheduleFile, scheduled, dutyRole)
   selfAwakeRepository.control.initialize(config.os?.selfAwakeEnabled, Boolean(config.monIdentity))
   const selfAwakeContext = new SelfAwakeContext(selfAwakeRepository, repository, config.monIdentity)
-  const jobs = new JobRepository(database, scheduled, () => selfAwakeRepository.control.read().enabled)
+  const jobs = new JobRepository(database, scheduled, () => selfAwakeRepository.control.read().enabled, dutyRole)
   const connectorEvents = new ConnectorEventRepository(repository, connectors, connectorCatalog, jobs)
   const connectorLifecycle = new ConnectorLifecycle(config.dataRoot, connectors, connectorCatalog, connectorPermissions, connectorEvents, connectorCredentials)
   const memos = new MemoRepository(database, jobs)
@@ -195,7 +197,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     const scope = capabilitySession(sessionId, turnId, actorId)
     if (sessionId !== '00000000-0000-4000-8000-000000000000') return scope.registeredTools()
     return new ToolRegistry(scope.registry().tools).tools.map(tool => ({ ...tool,
-      exposure: defaultTool(tool, 'user_chat', Boolean(workspace.availableRoot())) ? 'direct' : 'deferred' }))
+      exposure: defaultTool(tool, 'user_chat', Boolean(workspace.availableRoot()), 'app') ? 'direct' : 'deferred' }))
   }
   const companion = new CompanionTurnCoordinator(repository, directors, attachments, memoryRecall)
   const handoffs = new HandoffDispatcher(repository, models, (sessionId, assistantId, signal) => mon.prepareHandoff(sessionId, assistantId, signal), modelBindings)
@@ -203,10 +205,14 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     sessionId => models.invalidateSession(sessionId), new CompanionSessionExtension(companion, models, tools), handoffs, attachments, memoryRecall)
   const voiceCalls = new VoiceCallService(sessions, models)
   sessions.setAdmissionGuard(() => !maintenanceActive(config.monWorkspaceRoot))
+  if (wakeDuty) {
+    sessions.setSelfAwakeInputGuard(sessionId => wakeDuty.allowsInput(sessionId))
+    wakeDuty.onDutyReady(() => sessions.resumePending())
+  }
   const mon: MonBindingService = new MonBindingService(models, sessions, config.monIdentity, config.account)
   const memoDelivery = new MemoDeliveryService(memoDeliveries, sessions, memoEffects)
-  const selfAwakeRoleSessions = new SelfAwakeRoleSessions(sessions, mon)
-  const selfAwakeBridge = config.monIdentity && config.origin === 'mon' ? new SelfAwakeBridge(config.monIdentity, new SelfAwakeBridgeRepository(database, jobs), sessions, mon) : undefined
+  const selfAwakeRoleSessions = new SelfAwakeRoleSessions(sessions, mon, wakeDuty)
+  const selfAwakeBridge = config.monIdentity && config.origin === 'mon' ? new SelfAwakeBridge(config.monIdentity, new SelfAwakeBridgeRepository(database, jobs), sessions, mon, wakeDuty) : undefined
   const qqChannelBridge = config.monIdentity && config.origin === 'mon'
     ? new QqChannelBridge(config.monIdentity, database, sessions, mon, permissions, blobs, attachments) : undefined
   const douyinChannelBridge = createDouyinBridge(config, database, sessions, mon, blobs, permissions, questions)
@@ -227,7 +233,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     }, (action, input, context) => new ExtensionDocuments(workspace, permissions).access(action, input, context))
   const pluginHooks = new PluginHookService(new PluginHookRepository(database, jobs), pluginMarket.installed, sessions, jobs)
   const memoJobRecovery = new MemoJobRecovery(database, memos, memoNotifications, jobs, sessions, memoDeliveries)
-  const scheduler = new JobScheduler(jobs, { 'subagent.turn': job => subagents.dispatch(job), 'plugin.hook': job => pluginHooks.dispatch(job), self_awake: job => selfAwake.dispatch(job), 'connector.event': job => selfAwake.dispatch(job), 'memo.reminder': memoDispatcher(database, memos, memoNotifications, jobs, sessions, memoDeliveries), 'memo.reminder.redelivery': job => memoJobRecovery.dispatch(job) }, () => !maintenanceActive(config.monWorkspaceRoot))
+  const scheduler = new JobScheduler(jobs, { 'subagent.turn': job => subagents.dispatch(job), 'plugin.hook': job => pluginHooks.dispatch(job), self_awake: job => selfAwake.dispatch(job), 'connector.event': job => selfAwake.dispatch(job), 'memo.reminder': memoDispatcher(database, memos, memoNotifications, jobs, sessions, memoDeliveries), 'memo.reminder.redelivery': job => memoJobRecovery.dispatch(job) }, () => !maintenanceActive(config.monWorkspaceRoot), wakeDuty && (now => wakeDuty.refreshForClaim(now)))
   return { pluginUi, memoryModel, localMemory, video, desktop, browser, sharedWorkspace, memoJobRecovery, memoDelivery, commands, repository, mcpResults, mcp, connectorCredentials, connectorLifecycle, connectorPermissions, connectorEvents, connectors, connectorCatalog, media, realtimeVoice, speech, voice, voiceConfig, voiceCalls, subagentLifecycle, subagents, packageAssets, pluginHooks, pluginMarket, skills, plugins, permissions, sessions, workspace, models, mon, directors, companion, questions, handoffs, blobs, attachments, memories, memos, memoNotifications, jobs, scheduler, selfAwake, selfAwakeActions, selfAwakeBridge, qqChannelBridge, douyinChannelBridge, desktopReminders, memoryExtractions }
 }
 

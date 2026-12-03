@@ -7,11 +7,21 @@ import { SessionEvents } from '../session-events.ts'
 import { sessionStorage } from '../session-storage.ts'
 import { inputCompletion } from './input-completion.ts'
 
+const conversationalQueue = `i.session_id=? AND i.kind='prompt'
+  AND json_type(i.metadata_json,'$.job') IS NULL AND json_type(i.metadata_json,'$.sourceChannel') IS NULL`
+const textOnly = `length(trim(i.text))>0 AND COALESCE(json_array_length(i.metadata_json,'$.attachments'),0)=0`
+
 export class InputRepository {
   constructor(private readonly database: EdenDatabase, private readonly events: SessionEvents) {}
 
   pendingSessions(): string[] {
     return this.database.connection.prepare("SELECT DISTINCT session_id FROM inputs WHERE state='queued'").all().map(row => String(row.session_id))
+  }
+
+  pendingJob(sessionId: string): { id: string; kind: string } | undefined {
+    const row = this.database.connection.prepare(`SELECT id,json_extract(metadata_json,'$.job.kind') AS job_kind
+      FROM inputs WHERE session_id=? AND state='queued' ORDER BY created_at,rowid LIMIT 1`).get(sessionId)
+    return typeof row?.job_kind === 'string' ? { id: String(row.id), kind: row.job_kind } : undefined
   }
 
   interruptedSessions(): string[] {
@@ -22,15 +32,38 @@ export class InputRepository {
     return Boolean(this.database.connection.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state='queued' LIMIT 1").get(sessionId))
   }
 
+  isRunningPrompt(sessionId: string, turnId: string): boolean {
+    return Boolean(this.database.connection.prepare("SELECT 1 FROM inputs WHERE session_id=? AND turn_id=? AND state='running' AND kind='prompt'").get(sessionId, turnId))
+  }
+
+  queuedMessages(sessionId: string) {
+    return this.database.connection.prepare(`SELECT i.id,substr(i.text,1,240) AS text,${textOnly} AS can_send_now,
+      COALESCE(s.state IN ('accepted','injected'),0) AS scheduled FROM inputs i
+      LEFT JOIN input_signals s ON s.id=i.id AND s.kind='queued_steer'
+      WHERE ${conversationalQueue} AND i.state='queued' ORDER BY i.created_at,i.rowid`).all(sessionId)
+      .map(row => ({ inputId: String(row.id), text: String(row.text), immediate: row.can_send_now === 1, scheduled: row.scheduled === 1 }))
+  }
+
+  queuedText(sessionId: string, inputId: string): string | undefined {
+    const row = this.database.connection.prepare(`SELECT i.text FROM inputs i WHERE ${conversationalQueue} AND i.id=? AND ${textOnly}
+      AND (i.state='queued' OR (i.state='completed' AND EXISTS (SELECT 1 FROM input_signals s
+        WHERE s.id=i.id AND s.kind='queued_steer' AND s.state='consumed')))`).get(sessionId, inputId)
+    return row && String(row.text)
+  }
+
   stateForInput(sessionId: string, inputId: string): { turnId: string; state: string } | undefined {
     const row = this.database.connection.prepare('SELECT turn_id,state FROM inputs WHERE session_id=? AND id=?')
       .get(sessionId, inputId)
     return row && { turnId: String(row.turn_id), state: String(row.state) }
   }
 
-  cancelInput(sessionId: string, inputId: string): string | undefined {
+  cancelInput(sessionId: string, inputId: string, scope: 'any' | 'queued-chat' = 'any'): string | undefined {
     const result = this.database.transaction(() => {
-      const row = this.database.connection.prepare("SELECT turn_id FROM inputs WHERE session_id=? AND id=? AND state IN ('queued','running')").get(sessionId, inputId)
+      const where = scope === 'queued-chat'
+        ? `${conversationalQueue} AND i.state='queued' AND NOT EXISTS (SELECT 1 FROM input_signals s
+          WHERE s.id=i.id AND s.kind='queued_steer' AND s.state IN ('accepted','injected'))`
+        : "i.session_id=? AND i.state IN ('queued','running')"
+      const row = this.database.connection.prepare(`SELECT i.turn_id FROM inputs i WHERE ${where} AND i.id=?`).get(sessionId, inputId)
       if (!row) return undefined
       this.database.connection.prepare("UPDATE inputs SET state='cancelled' WHERE id=?").run(inputId)
       return { turn: String(row.turn_id), event: this.events.insert(sessionId, String(row.turn_id), 'input.cancelled', { inputId, reason: 'Cancelled by sender' }) }
@@ -79,10 +112,10 @@ export class InputRepository {
     return result.accepted
   }
 
-  claim(sessionId: string): SessionInput | undefined {
+  claim(sessionId: string, expectedInputId?: string): SessionInput | undefined {
     const result = sessionStorage('待执行输入读取失败', () => this.database.transaction(() => {
       const row = this.database.connection.prepare("SELECT * FROM inputs WHERE session_id=? AND state='queued' ORDER BY created_at, rowid LIMIT 1").get(sessionId)
-      if (!row) return undefined
+      if (!row || (expectedInputId !== undefined && row.id !== expectedInputId)) return undefined
       const input: SessionInput = { id: String(row.id), sessionId, turnId: String(row.turn_id), text: String(row.text), state: 'running',
         metadata: jsonValue.parse(JSON.parse(String(row.metadata_json))), kind: row.kind === 'compact' ? 'compact' : 'prompt' }
       const now = Date.now()

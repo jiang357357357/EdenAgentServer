@@ -25,7 +25,7 @@ const failures: Record<string, string> = {
   deployment_recovery_required: '上次部署尚有未完成的恢复材料，请先检查云端 .deployment-backup 与服务状态',
   host_not_ready: 'MonPM 已尝试启动，但共享主机尚未就绪，请检查远端日志和端口',
 }
-interface Job { value: SharedHostDeploymentJob; controller: AbortController; host?: HostAdministrator & { name: string }; registrationId?: string }
+interface Job { value: SharedHostDeploymentJob; controller: AbortController; host?: HostAdministrator & { name: string }; registrationId?: string; bootServiceFailure?: string }
 function deploymentFailure(job: SharedHostDeploymentJob, error: unknown): string {
   const message = error instanceof Error ? error.message : '主机部署失败'
   return job.phase === 'pairing' ? `共享主机已登记本机为管理员，但连接验证失败：${message}。请检查访问地址、共享端口和云防火墙，再到已连接的云主机刷新状态` : message
@@ -84,11 +84,13 @@ export class HostDeploymentJobs {
   private update(job: Job, change: Partial<SharedHostDeploymentJob>) { Object.assign(job.value, change, { updatedAt: Date.now() }) }
   private uploadProgress(job: Job) {
     let lastProgress = 0
-    return (name: string, done: number, total: number) => {
-      if (Date.now() - lastProgress < 250 && done !== total) return
+    return (name: string, ...bytes: [] | [done: number, total: number]) => {
+      if (bytes.length && Date.now() - lastProgress < 250 && bytes[0] !== bytes[1]) return
       this.assertActive()
       lastProgress = Date.now()
-      this.update(job, { message: `正在上传 ${name}：${Math.ceil(done / 1048576)} / ${Math.ceil(total / 1048576)} MiB` })
+      this.update(job, { message: bytes.length
+        ? `正在上传 ${name}：${Math.ceil(bytes[0] / 1048576)} / ${Math.ceil(bytes[1] / 1048576)} MiB`
+        : `${name} 已上传，正在云端校验 SHA-256` })
     }
   }
   private receive(job: Job, line: string): string {
@@ -97,6 +99,10 @@ export class HostDeploymentJobs {
     if (event.phase === 'dependencies' || event.phase === 'preflight' || event.phase === 'uploading' || event.phase === 'starting')
       this.update(job, { phase: event.phase, message: messages[event.phase] })
     if (event.event === 'started') this.update(job, { hostStarted: true, bootService: event.bootService === true })
+    if (event.event === 'boot_service_unavailable' && typeof event.reason === 'string') {
+      job.bootServiceFailure = event.reason.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 600)
+      this.update(job, { bootService: false, message: `开机服务启动失败：${job.bootServiceFailure}` })
+    }
     if (event.event === 'ready' || event.event === 'prepared') this.receiveReady(job, event)
     return event.event === 'error' ? failures[String(event.code)] ?? '云端安装失败，请检查系统兼容性、目录权限和 MonPM 日志' : ''
   }
@@ -142,7 +148,8 @@ export class HostDeploymentJobs {
       this.update(job, { phase: 'pairing', message: messages.pairing })
       const paired = await runtime.connectDeployedHost(job.host, registration.key, input.publicAddress)
       signal.throwIfAborted(); this.assertActive()
-      this.update(job, { state: 'succeeded', phase: 'done', message: messages.done, deviceId: paired.deviceId })
+      const message = job.bootServiceFailure ? `${messages.done}。开机服务启动失败：${job.bootServiceFailure}` : messages.done
+      this.update(job, { state: 'succeeded', phase: 'done', message, deviceId: paired.deviceId })
     } catch (error) {
       if (!signal.aborted) this.update(job, { state: 'failed', message: remoteFailure || deploymentFailure(job.value, error) })
     } finally { await uploaded?.cleanup().catch(() => undefined); client?.destroy() }

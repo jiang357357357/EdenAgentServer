@@ -122,9 +122,9 @@ export class SessionRepository {
 
   /** Snapshot ordered IDs, then recheck each summary's ownership while allowing other connections to run. */
   async listAsync(limit = 100, includeClosed = false, includeBackground = true, purpose?: SessionPurpose,
-    sourceChannel?: SessionSourceChannel, signal?: AbortSignal, archived?: boolean): Promise<SessionSummary[]> {
+    sourceChannel?: SessionSourceChannel, signal?: AbortSignal, archived?: boolean, offset = 0): Promise<SessionSummary[]> {
     await yieldToEventLoop(undefined, { signal })
-    const ids = this.listIds(limit, includeClosed, includeBackground, purpose, sourceChannel, archived)
+    const ids = this.listIds(limit, includeClosed, includeBackground, purpose, sourceChannel, archived, offset)
     const sessions: SessionSummary[] = []
     let count = 0, started = performance.now()
     for (const id of ids) {
@@ -142,7 +142,7 @@ export class SessionRepository {
   }
 
   private listIds(limit: number, includeClosed: boolean, includeBackground: boolean,
-    purpose?: SessionPurpose, sourceChannel?: SessionSourceChannel, archived?: boolean): string[] {
+    purpose?: SessionPurpose, sourceChannel?: SessionSourceChannel, archived?: boolean, offset = 0): string[] {
     const defaultApp = !includeBackground && !purpose && !sourceChannel
     return this.database.connection.prepare(`SELECT s.id FROM sessions s JOIN session_classification c ON c.session_id=s.id
       LEFT JOIN session_archives a ON a.session_id=s.id
@@ -151,10 +151,10 @@ export class SessionRepository {
       AND (? IS NULL OR c.purpose=?) AND (? IS NULL OR c.source_channel=?)
       AND (?=0 OR (c.purpose='user_chat' AND c.source_channel='app'))
       AND (? IS NULL OR (a.session_id IS NOT NULL)=?)
-      ORDER BY COALESCE(p.pinned,0) DESC,CASE WHEN p.pinned=1 THEN p.updated_at ELSE 0 END DESC,s.updated_at DESC,s.id LIMIT ?`)
+      ORDER BY COALESCE(p.pinned,0) DESC,CASE WHEN p.pinned=1 THEN p.updated_at ELSE 0 END DESC,s.updated_at DESC,s.id LIMIT ? OFFSET ?`)
       .all(this.origin, Number(includeClosed), purpose ?? null, purpose ?? null, sourceChannel ?? null, sourceChannel ?? null,
         Number(defaultApp), archived === undefined ? null : Number(archived), archived === undefined ? null : Number(archived),
-        Math.min(limit, 1000)).map(row => String(row.id))
+        Math.min(limit, 1000), offset).map(row => String(row.id))
   }
 
   rename(id: string, title: string): SessionSummary {

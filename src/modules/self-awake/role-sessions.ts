@@ -4,13 +4,14 @@ import type { MonBindingService } from '../mon/index.ts'
 import { SelfAwakeRoleRepository } from './role-repository.ts'
 import { wakeRoleIdentity } from './role-identity.ts'
 import { SelfAwakeControlRepository } from './control-repository.ts'
+import type { SelfAwakeDuty } from './duty.ts'
 
 /** A dedicated execution context is reused for a role; ordinary chat timers cannot grow new owners. */
 export class SelfAwakeRoleSessions {
   private readonly pending = new Map<string, Promise<string>>()
   private closed = false
   readonly roles: SelfAwakeRoleRepository
-  constructor(private readonly sessions: SessionService, private readonly mon: MonBindingService) {
+  constructor(private readonly sessions: SessionService, private readonly mon: MonBindingService, private readonly duty?: SelfAwakeDuty) {
     this.roles = new SelfAwakeRoleRepository(sessions.repository.database)
   }
 
@@ -18,9 +19,13 @@ export class SelfAwakeRoleSessions {
     signal?.throwIfAborted()
     new SelfAwakeControlRepository(this.sessions.repository.database).assertEnabled()
     const identity = wakeRoleIdentity(this.sessions.repository, sourceId, turnId, actorId)
-    if (!identity) return sourceId // Unbound local contexts have no global role identity.
+    if (!identity) {
+      if (this.duty) throw new Error('只有当前值日生可以安排下一次自醒')
+      return sourceId // Unbound local contexts have no global role identity.
+    }
     const work = async () => {
       if (this.closed) throw new Error('角色自醒调度正在关闭')
+      await this.confirmDuty(identity.key)
       const existing = this.roles.find(identity)
       if (existing) return existing
       const source = this.sessions.repository.read(sourceId)
@@ -33,6 +38,7 @@ export class SelfAwakeRoleSessions {
       const target = owner ? withAccount(owner, create) : create()
       try {
         if (this.sessions.repository.origin === 'mon') await this.mon.backgroundCatalog(sourceId, target.id)
+        await this.confirmDuty(identity.key)
         signal?.throwIfAborted()
         new SelfAwakeControlRepository(this.sessions.repository.database).assertEnabled()
         if (this.closed) throw new Error('角色自醒调度正在关闭')
@@ -46,6 +52,10 @@ export class SelfAwakeRoleSessions {
     this.pending.set(identity.key, next)
     try { return await next }
     finally { if (this.pending.get(identity.key) === next) this.pending.delete(identity.key) }
+  }
+
+  private async confirmDuty(key: string): Promise<void> {
+    if (this.duty && (await this.duty.refresh()).role.key !== key) throw new Error('角色已交班，只有当前值日生可以安排下一次自醒')
   }
 
   async close(): Promise<void> { this.closed = true; await Promise.allSettled(this.pending.values()) }

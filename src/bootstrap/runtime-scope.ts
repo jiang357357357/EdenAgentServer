@@ -207,11 +207,11 @@ export async function openRuntime(config: ServerConfig) {
           event: 'memory.history_recovery.failed', message: '历史记忆任务补扫失败。', origin: config.origin, error,
         }, 'error'))
         await services.subagentLifecycle.start()
+        services.selfAwake.start()
         sessions.resumePending()
         services.memos.recoverSchedules()
         services.memoDelivery.start()
         services.selfAwakeActions.start()
-        services.selfAwake.start()
         services.pluginHooks.start()
         services.scheduler.start()
         services.mon.startSync()

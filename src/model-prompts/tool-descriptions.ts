@@ -21,7 +21,7 @@ const descriptions = {
   list_connectors: '发现当前会话可用的自定义连接器。不传 connectorId 返回实例摘要；传入事件或列表中的 connectorId 可查看该实例声明的 queries、actions 和各能力的输入结构。使用返回的能力名和参数，不要猜测。QQ 发文件属于独立内置工具 send_qq_file；空列表不代表其他内置能力不可用。',
   read_connector_events: '列出当前会话可访问的近期连接器事件；使用 before 或 after 数字游标与 limit 分页，after:0 从最早事件向后补读，nextCursor 可保存供下次使用。按 eventId 读取单个事件需审批。wake 表示触发及任务状态，状态不是端到端成功证明。',
   list_assistants: '按稳定 ID 和简称列出可用助手。',
-  switch_assistant: '从下一次根会话回合起切换助手，并保留公开历史。',
+  switch_assistant: '用户要求切换助手，或叫指定角色来回答时，按准确的助手名、角色名或 ID 安排交接。当前回复结束后，由选中的助手承接这段聊天并继续回答，保留公开历史。scheduled 表示交接已安排，当前仍由原助手发言。',
   list_mcp_servers: '列出活动的 MCP 插件运行时及其初始化错误。空列表表示没有已启用实例；只有实例报告的错误才证明启动失败。',
   list_mcp_capabilities: '发现指定 MCP 实例的远端工具、资源和资源模板；runtimeId 使用 list_mcp_servers 返回的真实实例 ID。',
   call_mcp_tool: '调用 MCP 工具；name 是工具名称。',

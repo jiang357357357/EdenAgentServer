@@ -41,6 +41,16 @@ function associateContextEntry(kind: string, value: Record<string, JsonValue>, e
   if (kind === 'message_end' && messageRole(value) === 'assistant' && entryId) value.contextEntryId = entryId
 }
 
+function runtimeEventPayload(payload: JsonValue): Record<string, JsonValue> {
+  return payload && typeof payload === 'object' && !Array.isArray(payload) ? { ...payload } : { value: payload }
+}
+
+function signalIdentity(value: Record<string, JsonValue>): string | undefined {
+  const id = value.inputSignalId
+  delete value.inputSignalId
+  return typeof id === 'string' ? id : undefined
+}
+
 export function runtimeCallbacks(repository: SessionRepository, input: SessionInput, scope: RuntimeCallbackScope = {}): RuntimeCallbacks {
   let messageId: string | undefined
   let contextEntryId: string | undefined
@@ -65,10 +75,11 @@ export function runtimeCallbacks(repository: SessionRepository, input: SessionIn
     },
     async event(kind, payload, delivery) {
       if (kind !== 'message_update') stream.flush()
-      const consumed = kind === 'message_end' && signals.consume(input.sessionId, input.turnId, payload)
-      const value: Record<string, JsonValue> = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? { ...payload } : { value: payload }
-      if (kind === 'message_start') messageId = randomUUID()
-      if (kind.startsWith('message_') && messageId) value.messageId = messageId
+      const value = runtimeEventPayload(payload)
+      const signalId = signalIdentity(value)
+      const consumed = kind === 'message_end' && signalId !== undefined && signals.consume(input.sessionId, input.turnId, signalId)
+      if (kind === 'message_start') messageId = signalId === undefined ? randomUUID() : `signal:${signalId}`
+      if ((kind.startsWith('message_') || kind === 'stream_reset') && messageId) value.messageId = messageId
       associateContextEntry(kind, value, contextEntryId)
       const namespace = messageNamespace(kind, value, scope, consumed)
       const projected = namespace === 'agent' && !initialUserEnded && !consumed && kind.startsWith('message_') ? attachmentMessage(value, input.metadata) : value

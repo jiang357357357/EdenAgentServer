@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { EdenDatabase } from '@eden/store'
 import { recordedModel } from '@eden/runtime-pi/testing'
 import { SessionRepository, SessionService } from '../src/modules/sessions/index.ts'
@@ -36,6 +38,36 @@ for (const kind of ['steer', 'follow_up'] as const) {
   })
 }
 
+test('steer targets one running turn, identifies repeat submissions and replaces an unfinished sampling request', { timeout: 15_000 }, async () => {
+  const database = new EdenDatabase(':memory:', 'local')
+  const repository = new SessionRepository(database, 'local')
+  const model = await recordedModel([{ wait: true, tool: 'stale' }, { text: 'Changed direction' }])
+  let staleCalls = 0
+  const sessions = new SessionService(repository, model.config, () => [{ name: 'stale', description: 'Unexpected call', revision: '1',
+    parameters: { type: 'object' }, async execute() { staleCalls++; return null } }])
+  try {
+    const session = repository.create('Steering')
+    const original = sessions.start(session.id, 'Same words')
+    for (let attempt = 0; attempt < 200 && model.requests.length === 0; attempt++) await delay(10)
+    assert.equal(model.requests.length, 1)
+    await assert.rejects(sessions.inject(session.id, 'Wrong turn', 'steer', { expectedTurnId: randomUUID() }), /目标回合/)
+    const clientUserMessageId = randomUUID()
+    const target = { expectedTurnId: original.turnId, clientUserMessageId }
+    const accepted = await sessions.inject(session.id, 'Same words', 'steer', target)
+    assert.equal(accepted.inputId, clientUserMessageId)
+    assert.deepEqual(await sessions.inject(session.id, 'Same words', 'steer', target), accepted)
+    await sessions.waitForIdle(session.id)
+    assert.equal(model.requests.length, 2)
+    assert.equal(staleCalls, 0)
+    const userMessages = model.requests[1]?.messages as Array<{ role: string; content: unknown }>
+    assert.equal(userMessages.filter(message => message.role === 'user' && JSON.stringify(message.content).includes('Same words')).length, 2)
+    const events = repository.events.list(session.id, '0', 1000)
+    assert.ok(events.some(event => event.kind === 'agent.message_end' && JSON.stringify(event.payload).includes(`signal:${clientUserMessageId}`)))
+    await assert.rejects(sessions.inject(session.id, 'Ended', 'steer', target), /消息 ID/)
+    assert.equal(database.connection.prepare('SELECT COUNT(*) AS count FROM inputs').get()?.count, 1)
+  } finally { model.releaseWaiting(); await sessions.close(); await model.close(); database.close() }
+})
+
 test('restart interrupts outstanding signals and holds future inputs behind an uncertain turn across repeated recovery', async () => {
   const database = new EdenDatabase(':memory:', 'local')
   const repository = new SessionRepository(database, 'local')
@@ -46,7 +78,7 @@ test('restart interrupts outstanding signals and holds future inputs behind an u
   const running = inputs.claim(session.id)!
   inputs.enqueue(session.id, 'Later', 'two')
   const signalId = signals.create(session.id, running.turnId, 'steer', 'Uncertain')
-  signals.setState(signalId, 'injected')
+  signals.setState(signalId, running.turnId, 'injected')
   const first = new SessionService(repository, undefined)
   await first.close()
   const second = new SessionService(repository, undefined)

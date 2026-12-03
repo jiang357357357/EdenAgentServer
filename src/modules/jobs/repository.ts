@@ -11,7 +11,7 @@ import { normalizeWakeOwnership } from './wake-ownership.ts'
 /** Jobs dispatch durable inputs/notifications; external effects require a separate durable receipt ledger. */
 export class JobRepository {
   constructor(private readonly database: EdenDatabase, private readonly externalSelfAwake = false,
-    private readonly selfAwakeEnabled: () => boolean = () => true) {}
+    private readonly selfAwakeEnabled: () => boolean = () => true, private readonly dutyRole?: () => string | null) {}
 
   canSelfAwake(): boolean { return this.selfAwakeEnabled() }
   runningCount(): number { return Number(this.database.connection.prepare("SELECT count(*) AS count FROM jobs WHERE state='running'").get()?.count ?? 0) }
@@ -105,12 +105,15 @@ export class JobRepository {
       const row = this.database.connection.prepare(`SELECT candidate.id FROM jobs candidate WHERE candidate.state='queued' AND candidate.due_at<=?
         AND (candidate.session_id IS NULL OR candidate.kind IN ('memo.reminder','memo.reminder.redelivery')
           OR EXISTS(SELECT 1 FROM sessions s WHERE s.id=candidate.session_id AND s.status='active'))
+        AND (candidate.kind<>'self_awake' OR ?=0 OR NOT EXISTS(SELECT 1 FROM self_awake_role_members m WHERE m.session_id=candidate.session_id)
+          OR EXISTS(SELECT 1 FROM self_awake_role_scopes r WHERE r.scope_key=? AND r.session_id=candidate.session_id))
         AND (candidate.kind NOT IN ('self_awake','connector.event') OR (?=1 AND (candidate.kind='connector.event' OR ?=0 OR json_extract(candidate.payload_json,'$.scheduler')='monos')
           AND NOT EXISTS(SELECT 1 FROM jobs busy LEFT JOIN self_awake_runs r ON r.job_id=busy.id
             WHERE COALESCE(json_extract(busy.payload_json,'$.roleScope'),busy.session_id)
               =COALESCE(json_extract(candidate.payload_json,'$.roleScope'),candidate.session_id) AND busy.kind IN ('self_awake','connector.event')
               AND (busy.state IN ('running','dispatched','unknown') OR r.state IN ('running','awaiting_action','action_running','action_interrupted')))))
-        ORDER BY candidate.due_at,candidate.id LIMIT 1`).get(now, Number(this.canSelfAwake()), Number(this.externalSelfAwake))
+        ORDER BY candidate.due_at,candidate.id LIMIT 1`).get(now, Number(Boolean(this.dutyRole)), this.dutyRole?.() ?? null,
+          Number(this.canSelfAwake()), Number(this.externalSelfAwake))
       if (!row) return undefined
       this.database.connection.prepare("UPDATE jobs SET state='running',attempts=attempts+1,updated_at=? WHERE id=?").run(now, row.id!)
       return this.read(String(row.id))

@@ -51,7 +51,7 @@ export class CompanionSessionExtension implements SessionTurnExtension {
       tools: actorId => this.tools(input.sessionId, input.turnId, actorId), signal })
   }
 
-  inject(sessionId: string, text: string, kind: 'steer' | 'follow_up'): Promise<boolean> {
-    return this.coordinator.inject(sessionId, text, kind)
+  inject(sessionId: string, text: string, kind: 'steer' | 'follow_up', inputId: string, afterSentence?: boolean): Promise<boolean> {
+    return this.coordinator.inject(sessionId, text, kind, inputId, afterSentence)
   }
 }

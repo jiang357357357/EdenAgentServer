@@ -4,13 +4,9 @@ import type { ServerConfig } from "../../bootstrap/config.ts"
 import type { AccountRuntimes } from "../../bootstrap/account-runtimes.ts"
 import { douyinChannelPaths } from './douyin-channel.ts'
 import { MobileSessionsHttp, mobileSessionsPath } from './mobile-sessions.ts'
+import { qqChannelPaths } from './qq-channel.ts'
 
 const selfAwakePaths = new Set(["/internal/self-awake/run", "/internal/self-awake/status"])
-const qqChannelPaths = new Set([
-  "/internal/channels/qq/turns", "/internal/channels/qq/status", "/internal/channels/qq/availability",
-  "/internal/channels/qq/permissions", "/internal/channels/qq/permission-mode", "/internal/channels/qq/upload",
-  "/internal/channels/qq/file", "/internal/channels/qq/stage",
-])
 
 export class AccountHttp {
   private readonly tasks = new Set<Promise<void>>()

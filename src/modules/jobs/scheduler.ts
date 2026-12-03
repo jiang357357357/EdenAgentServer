@@ -10,7 +10,8 @@ export class JobScheduler {
   private closed = false
   private started = false
   private failure: string | undefined
-  constructor(private readonly repository: JobRepository, private readonly handlers: Record<string, JobHandler>, private readonly admitted: () => boolean = () => true) {}
+  constructor(private readonly repository: JobRepository, private readonly handlers: Record<string, JobHandler>,
+    private readonly admitted: () => boolean = () => true, private readonly refreshWakeDuty?: (now: number) => Promise<void>) {}
   get fault(): string | undefined { return this.failure }
 
   start(): void {
@@ -27,13 +28,17 @@ export class JobScheduler {
     this.timer.unref()
   }
 
-  private pump(): void {
+  private async pump(): Promise<void> {
     if (this.closed) return
     if (!this.admitted()) { this.schedule(1000); return }
     try {
+      const claimTime = this.refreshWakeDuty ? Date.now() : undefined
+      if (claimTime !== undefined) await this.refreshWakeDuty?.(claimTime)
+      if (this.closed) return
+      if (!this.admitted()) { this.schedule(1000); return }
       this.repository.settleInputs()
       for (let index = 0; index < 32 && !this.closed; index++) {
-        const job = this.repository.claim()
+        const job = this.repository.claim(claimTime)
         if (!job) break
         try {
           const handler = Object.hasOwn(this.handlers, job.kind) ? this.handlers[job.kind] : undefined

@@ -43,6 +43,7 @@ export interface ReminderTarget {
 }
 export type OsTarget = WakeTarget & ReminderTarget & {
   control(): Promise<{ enabled: boolean; updatedAt: number }>
+  dutySession?(): Promise<string | null>
 }
 
 export function time(value: unknown): number | undefined {

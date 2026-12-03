@@ -1,12 +1,13 @@
-import { randomUUID, createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Client, SFTPWrapper } from 'ssh2'
 import { hostRuntimeBundle, unpackHostRuntime, hostRuntimeFiles, type HostRuntimeAsset } from './host-runtime-bundle.ts'
+import { shellArgument, sshCommand } from './host-ssh-command.ts'
 
 const labels = { node: 'Node.js', monpm: 'MonPM', libstdcpp: 'C++ 运行库', libgcc: '基础运行库' }
+type UploadProgress = (name: string, ...bytes: [] | [done: number, total: number]) => void
 
 function openSftp(client: Client): Promise<SFTPWrapper> {
   return new Promise((resolve, reject) => client.sftp((error, sftp) => {
@@ -29,13 +30,15 @@ async function remoteStage(sftp: SFTPWrapper): Promise<string> {
   await new Promise<void>((resolve, reject) => sftp.mkdir(stage, { mode: 0o700 }, error => error ? reject(error) : resolve()))
   return stage
 }
-async function verifyUploaded(sftp: SFTPWrapper, remote: string, local: string, asset: HostRuntimeAsset): Promise<void> {
-  await new Promise<void>((resolve, reject) => sftp.fastGet(remote, local, { concurrency: 16, chunkSize: 32 * 1024 },
-    error => error ? reject(new Error('无法读取远端运行环境进行校验')) : resolve()))
-  const hash = createHash('sha256')
-  let size = 0
-  for await (const bytes of createReadStream(local)) { size += bytes.length; hash.update(bytes) }
-  if (size !== asset.rawSize || hash.digest('hex') !== asset.rawSha256) throw new Error('远端运行环境上传 SHA-256 校验失败')
+async function verifyUploaded(client: Client, remote: string, asset: HostRuntimeAsset, signal: AbortSignal): Promise<void> {
+  const lines: string[] = []
+  try {
+    await sshCommand(client, `LC_ALL=C sha256sum < ${shellArgument(remote)}`, '', signal, line => lines.push(line), 60_000)
+  } catch (error) {
+    signal.throwIfAborted()
+    throw new Error('无法在云主机完成 SHA-256 校验，请检查 sha256sum、文件权限和 SSH 连接', { cause: error })
+  }
+  if (lines.length !== 1 || lines[0] !== `${asset.rawSha256}  -`) throw new Error('远端运行环境上传 SHA-256 校验失败')
 }
 async function cleanStage(sftp: SFTPWrapper, stage: string): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -48,27 +51,35 @@ async function cleanStage(sftp: SFTPWrapper, stage: string): Promise<void> {
 }
 
 export async function uploadHostRuntimes(client: Client, root: string | undefined, architecture: 'x64' | 'arm64',
-  signal: AbortSignal, progress: (name: string, done: number, total: number) => void) {
+  signal: AbortSignal, progress: UploadProgress) {
   signal.throwIfAborted()
   const bundle = await hostRuntimeBundle(root, architecture)
   const names = ['node', 'monpm', 'libstdcpp', 'libgcc'] as const
   const local = await mkdtemp(path.join(tmpdir(), 'eden-host-runtime-'))
-  let sftp: SFTPWrapper | undefined, stage: string | undefined
+  let sftp: SFTPWrapper | undefined, stage: string | undefined, idle: ReturnType<typeof setTimeout> | undefined
+  let stalled = false
   const abort = () => client.destroy()
   signal.addEventListener('abort', abort, { once: true })
-  const timeout = setTimeout(() => client.destroy(), 20 * 60_000)
+  const trackActivity = () => {
+    clearTimeout(idle)
+    idle = setTimeout(() => { stalled = true; client.destroy() }, 90_000)
+  }
   try {
     for (const name of names) await unpackHostRuntime(bundle, bundle[name], path.join(local, name), signal)
+    trackActivity()
     sftp = await openSftp(client); signal.throwIfAborted()
     stage = await remoteStage(sftp)
     for (const name of names) {
-      await transfer(sftp, path.join(local, name), path.posix.join(stage, hostRuntimeFiles[name]), bundle[name], (done, total) => {
-        signal.throwIfAborted(); progress(labels[name], done, total)
+      const remote = path.posix.join(stage, hostRuntimeFiles[name])
+      trackActivity()
+      await transfer(sftp, path.join(local, name), remote, bundle[name], (done, total) => {
+        signal.throwIfAborted(); trackActivity(); progress(labels[name], done, total)
       })
-      const info = await new Promise<{ size: number }>((resolve, reject) => sftp!.stat(path.posix.join(stage!, hostRuntimeFiles[name]), (error, value) => error ? reject(error) : resolve(value)))
+      const info = await new Promise<{ size: number }>((resolve, reject) => sftp!.stat(remote, (error, value) => error ? reject(error) : resolve(value)))
       if (info.size !== bundle[name].rawSize) throw new Error('远端运行环境上传大小不符')
-      progress(`${labels[name]} 远端校验`, bundle[name].rawSize, bundle[name].rawSize)
-      await verifyUploaded(sftp, path.posix.join(stage, hostRuntimeFiles[name]), path.join(local, `${name}.verified`), bundle[name])
+      clearTimeout(idle)
+      progress(labels[name])
+      await verifyUploaded(client, remote, bundle[name], signal)
     }
     const remote = stage, connection = sftp
     const asset = (name: typeof names[number]) => ({ path: path.posix.join(remote, hostRuntimeFiles[name]), size: bundle[name].rawSize, sha256: bundle[name].rawSha256 })
@@ -76,7 +87,10 @@ export async function uploadHostRuntimes(client: Client, root: string | undefine
       node: asset('node'), monpm: asset('monpm'), libstdcpp: asset('libstdcpp'), libgcc: asset('libgcc'),
       async cleanup() { await cleanStage(connection, remote); connection.end() } }
   } catch (error) {
-    if (stage && sftp && !signal.aborted) await cleanStage(sftp, stage)
-    sftp?.end(); throw error
-  } finally { clearTimeout(timeout); signal.removeEventListener('abort', abort); await rm(local, { recursive: true, force: true }) }
+    clearTimeout(idle)
+    if (stage && sftp && !signal.aborted && !stalled) await cleanStage(sftp, stage)
+    sftp?.end()
+    if (stalled) throw new Error('SFTP 上传超过 90 秒无响应，请检查 SSH 连接和云主机磁盘空间', { cause: error })
+    throw error
+  } finally { clearTimeout(idle); signal.removeEventListener('abort', abort); await rm(local, { recursive: true, force: true }) }
 }

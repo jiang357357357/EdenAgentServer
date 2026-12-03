@@ -131,12 +131,16 @@ test('session.list RPC awaits the async repository, preserves its schema and for
     return original(...args)
   })
   t.mock.method(repository, 'list', () => { throw new Error('The RPC must not run the synchronous list path') })
-  const service = { repository, isExecutionBusy: (id: string) => id === ids[2] } as SessionService
-  const routes = sessionRoutes(service, controller.signal)
+  const service: Pick<SessionService, 'repository' | 'isExecutionBusy' | 'activeTurnId'> = {
+    repository, isExecutionBusy: id => id === ids[2], activeTurnId: () => undefined,
+  }
+  const routes = sessionRoutes(service as SessionService, controller.signal)
   const result = rpcMethods['session.list'].result.parse(await routes['session.list']!({ limit: 2 }))
   assert.deepEqual(result.map(session => session.id), ids.toReversed().slice(0, 2))
   assert.deepEqual(result.map(session => session.executionStatus), ['busy', 'idle'])
-  assert.deepEqual(parameters, [2, false, false, undefined, undefined, controller.signal, undefined])
+  assert.deepEqual(parameters, [2, false, false, undefined, undefined, controller.signal, undefined, undefined])
+  const second = rpcMethods['session.list'].result.parse(await routes['session.list']!({ limit: 2, offset: 2 }))
+  assert.deepEqual(second.map(session => session.id), ids.slice(0, 1))
   await assert.rejects(Promise.resolve(routes['session.list']!({ limit: 1001 })))
   controller.abort()
   await assert.rejects(Promise.resolve(routes['session.list']!({ limit: 2 })), { name: 'AbortError' })
