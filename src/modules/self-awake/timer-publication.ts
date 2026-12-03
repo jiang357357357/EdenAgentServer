@@ -85,17 +85,22 @@ export class SelfAwakeTimerPublication {
     const payload = row.payload_json ? JSON.parse(String(row.payload_json)) : {}
     const onDuty = !this.dutyRole || kind !== 'role' || roles.payload(sessionId).roleScope === this.dutyRole()
     const enabled = new SelfAwakeControlRepository(this.database).read().enabled && onDuty
+    const reason = enabled ? payload.trigger?.reason ?? payload.prompt ?? 'Agent session self-awake timer'
+      : onDuty ? '用户已关闭自醒；待执行计划保留' : '角色已交班，保留自醒计划等待接任'
+    const request = this.request(row, kind, enabled, reason)
+    try { writeFileSync(temporary, JSON.stringify(request), { mode: 0o600 }); renameSync(temporary, filename) }
+    finally { rmSync(temporary, { force: true }) }
+  }
+
+  private request(row: Record<string, SQLOutputValue>, kind: ReturnType<SelfAwakeRoleRepository['schedulerKind']>, enabled: boolean, reason: unknown) {
     const scheduled = enabled && row.job_state === 'queued' && kind !== 'retired'
-    const request = { schema_version: 'self-awake.schedule.v2', scope_kind: kind, session_id: row.session_id, revision: row.revision,
+    return { schema_version: 'self-awake.schedule.v2', scope_kind: kind, session_id: row.session_id, revision: row.revision,
       legacy_request_id: row.legacy_request_id,
       action: scheduled ? 'schedule' : enabled && kind === 'role' ? 'watchdog' : 'cancel', request_id: scheduled ? row.job_id : `control:${row.session_id}:${row.revision}`, job_id: scheduled ? row.job_id : null,
       requested_by: 'eden-agent', requested_at: new Date(Number(row.revision)).toISOString(),
       next_wake_at: scheduled ? new Date(Number(row.due_at)).toISOString() : null,
       after_minutes: scheduled ? Math.max(1, Math.ceil((Number(row.due_at) - Date.now()) / 60000)) : null,
-      reason: enabled ? payload.trigger?.reason ?? payload.prompt ?? 'Agent session self-awake timer'
-        : onDuty ? '用户已关闭自醒；待执行计划保留' : '角色已交班，保留自醒计划等待接任' }
-    try { writeFileSync(temporary, JSON.stringify(request), { mode: 0o600 }); renameSync(temporary, filename) }
-    finally { rmSync(temporary, { force: true }) }
+      reason }
   }
   private activations(): void {
     const rows = this.database.connection.prepare(`SELECT session_id FROM self_awake_session_schedules

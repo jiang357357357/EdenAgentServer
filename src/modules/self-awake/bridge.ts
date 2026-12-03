@@ -77,11 +77,7 @@ export class SelfAwakeBridge {
       const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
       let job = selfAwakeStage('idempotency', () => this.repository.existing(input.user_id, input.idempotency_key, hash))
       if (!job) {
-        const duty = this.duty && await selfAwakeStageAsync('assistant_fetch', () => this.duty!.refresh())
-        const token = duty?.token ?? await selfAwakeStageAsync('service_token', () => acquireMonServiceToken(this.identity, this.abort.signal))
-        const detail = duty ? undefined : await selfAwakeStageAsync('assistant_fetch',
-          () => new MonClient(this.identity.coreBaseUrl, token).get('/api/assistants/current/', this.abort.signal))
-        const author = duty?.role.author ?? selfAwakeStage('assistant_profile', () => assistantParticipant(detail))
+        const { duty, token, author } = await this.submissionAssistant()
         const account = { key: accountKey(this.identity.coreBaseUrl, input.user_id), userId: input.user_id, coreBaseUrl: this.identity.coreBaseUrl }
         const roles = new SelfAwakeRoleRepository(this.sessions.repository.database)
         const role = selfAwakeStage('assistant_profile', () => wakeRoleFromAuthor('mon', account.key, author))
@@ -119,6 +115,15 @@ export class SelfAwakeBridge {
     this.tail = task.catch(() => {})
     return task
   }
+  private async submissionAssistant() {
+    const duty = this.duty && await selfAwakeStageAsync('assistant_fetch', () => this.duty!.refresh())
+    const token = duty?.token ?? await selfAwakeStageAsync('service_token', () => acquireMonServiceToken(this.identity, this.abort.signal))
+    const detail = duty ? undefined : await selfAwakeStageAsync('assistant_fetch',
+      () => new MonClient(this.identity.coreBaseUrl, token).get('/api/assistants/current/', this.abort.signal))
+    const author = duty?.role.author ?? selfAwakeStage('assistant_profile', () => assistantParticipant(detail))
+    return { duty, token, author }
+  }
+
   private response(input: z.output<typeof submission>, job: import('@eden/api').JobInfo) {
     const payload = job.payload && typeof job.payload === 'object' && !Array.isArray(job.payload) ? job.payload : {}
     return selfAwakeStage('response_serialization', () => toJson({ accepted: true, async_run_id: job.id, job_id: job.id,

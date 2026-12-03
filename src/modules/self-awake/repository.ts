@@ -169,14 +169,24 @@ export class SelfAwakeRepository {
     sessionId = this.scheduleTarget(sessionId)
     if (!this.control.read().enabled) return { status: 'disabled' as const, nextWakeAt: null, reason: '当前世界的自醒已关闭，待执行计划保留；已提交的回合继续完成' }
     if (this.dutyRole && !sessionId) return { status: 'unscheduled' as const, nextWakeAt: null, reason: '当前值日生的自醒计划尚未就绪' }
-    if (this.dutyRole && sessionId && this.roles.schedulerKind(sessionId) === 'role' && this.roles.payload(sessionId).roleScope !== this.dutyRole())
+    if (this.isInactiveDutySession(sessionId))
       return { status: 'disabled' as const, nextWakeAt: null, reason: '角色已交班，原自醒计划保留' }
     const next = this.database.connection.prepare(`SELECT due_at,payload_json FROM jobs WHERE ${accountFilter(this.database, "session_id")} AND (? IS NULL OR session_id=?) AND kind='self_awake' AND state='queued' ORDER BY due_at LIMIT 1`).get(sessionId ?? null, sessionId ?? null)
     const external = this.externalScheduler ? this.externalSchedule(sessionId) : null
     const local = next ? { status: 'scheduled', source: 'tool', nextWakeAt: new Date(Number(next.due_at)).toISOString(), reason: String(object(JSON.parse(String(next.payload_json))).prompt ?? '') } : null
-    const ownsSchedule = Boolean(sessionId) || !currentAccount() || Boolean(this.database.connection.prepare(`SELECT 1 FROM self_awake_submissions s JOIN jobs j ON j.id=s.job_id WHERE ${accountFilter(this.database, 'j.session_id')} LIMIT 1`).get())
+    const ownsSchedule = this.ownsSchedule(sessionId)
     const plan = this.externalScheduler ? (ownsSchedule || external?.status === 'unavailable' ? external : null) : local
     return executionSchedule(this.database, sessionId, plan)
+  }
+
+  private isInactiveDutySession(sessionId?: string): boolean {
+    return Boolean(this.dutyRole && sessionId && this.roles.schedulerKind(sessionId) === 'role'
+      && this.roles.payload(sessionId).roleScope !== this.dutyRole())
+  }
+
+  private ownsSchedule(sessionId?: string): boolean {
+    return Boolean(sessionId) || !currentAccount() || Boolean(this.database.connection.prepare(
+      `SELECT 1 FROM self_awake_submissions s JOIN jobs j ON j.id=s.job_id WHERE ${accountFilter(this.database, 'j.session_id')} LIMIT 1`).get())
   }
 
   private scheduleTarget(sessionId?: string): string | undefined {

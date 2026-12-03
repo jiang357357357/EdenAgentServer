@@ -61,6 +61,15 @@ function reportWorkspaceAvailability(workspace: WorkspaceService, origin: Server
   }, 'warn')
 }
 
+function sharedWorkspaceDiscovery(config: ServerConfig) {
+  const root = config.monWorkspaceRoot
+  if (!root) return {}
+  return {
+    discover: () => discoverSharedWorkspace([root], '', root),
+    ...(config.origin === 'mon' ? { delegate: new CoreSharedWorkspaceClient(root) } : {}),
+  }
+}
+
 export function createServices(database: EdenDatabase, config: ServerConfig, providers: { memoryRetrieval?: MemoryRetriever } = {}) {
   const privateDataRoots = config.privateDataRoots ?? [config.dataRoot, path.resolve('Data')]
   database.connection.prepare("UPDATE connector_operations SET state='unknown',error='Host restarted before connector result confirmation' WHERE state='running'").run()
@@ -122,8 +131,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
   const workspace = new WorkspaceService(database, privateDataRoots, config.defaultWorkspaceRoot)
   const sharedWorkspace = new SharedWorkspaceService({ dataRoot: config.dataRoot, account: config.account, workspace,
     assertSession: sessionId => { repository.readMetadata(sessionId) },
-    ...(config.monWorkspaceRoot ? { discover: () => discoverSharedWorkspace([config.monWorkspaceRoot!], '', config.monWorkspaceRoot),
-      ...(config.origin === 'mon' ? { delegate: new CoreSharedWorkspaceClient(config.monWorkspaceRoot) } : {}) } : {}) })
+    ...sharedWorkspaceDiscovery(config) })
   reportWorkspaceAvailability(workspace, config.origin)
   const systemSkills = new SystemSkillCatalog(config.systemSkillRoots ?? [])
   const projectSkills = new SystemSkillCatalog(() => {

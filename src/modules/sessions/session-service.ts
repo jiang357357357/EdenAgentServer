@@ -15,6 +15,7 @@ import { SessionRepository } from './session-repository.ts'
 import { InputRepository } from './input/input-repository.ts'
 import { runtimeCallbacks } from './turn/runtime-callbacks.ts'
 import { sessionPromptContent } from './turn/session-prompt.ts'
+import { describeTools } from './turn/tool-catalog.ts'
 import { channelTaskState } from './turn/channel-task-state.ts'
 import { SignalRepository } from './input/signal-repository.ts'
 import { injectInputSignal, type InputSignalTarget } from './input/inject-signal.ts'
@@ -478,14 +479,7 @@ export class SessionService {
   runningCount(): number { return this.tasks.size + this.idleActions.size + this.cancellations.size }
   faultCount(): number { return this.faults.size }
   toolCatalog(sessionId = '00000000-0000-4000-8000-000000000000') {
-    return this.tools(sessionId, '00000000-0000-4000-8000-000000000000').map(tool => {
-      if (tool.parameters.type !== 'object') throw new Error(`Tool "${tool.name}" parameters must have an object root`)
-      return {
-        name: tool.name, label: tool.name, description: tool.description, parameters: tool.parameters,
-        source: tool.source ?? 'builtin', version: tool.revision,
-        namespace: tool.source ?? 'builtin', executionMode: tool.executionMode ?? 'sequential', exposure: tool.exposure ?? 'direct',
-      }
-    })
+    return describeTools(this.tools(sessionId, '00000000-0000-4000-8000-000000000000'))
   }
   async close(): Promise<void> {
     this.closed = true

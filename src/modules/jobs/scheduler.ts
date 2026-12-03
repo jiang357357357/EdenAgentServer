@@ -28,6 +28,18 @@ export class JobScheduler {
     this.timer.unref()
   }
 
+  private dispatch(job: JobInfo): void {
+    try {
+      const handler = Object.hasOwn(this.handlers, job.kind) ? this.handlers[job.kind] : undefined
+      if (!handler) throw new Error(`No dispatcher registered for job kind: ${job.kind}`)
+      handler(job)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (error instanceof DeferredJob) this.repository.defer(job.id, message)
+      else this.repository.fail(job.id, message)
+    }
+  }
+
   private async pump(): Promise<void> {
     if (this.closed) return
     if (!this.admitted()) { this.schedule(1000); return }
@@ -40,15 +52,7 @@ export class JobScheduler {
       for (let index = 0; index < 32 && !this.closed; index++) {
         const job = this.repository.claim(claimTime)
         if (!job) break
-        try {
-          const handler = Object.hasOwn(this.handlers, job.kind) ? this.handlers[job.kind] : undefined
-          if (!handler) throw new Error(`No dispatcher registered for job kind: ${job.kind}`)
-          handler(job)
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          if (error instanceof DeferredJob) this.repository.defer(job.id, message)
-          else this.repository.fail(job.id, message)
-        }
+        this.dispatch(job)
       }
       this.schedule(1000)
     } catch (error) {

@@ -47,11 +47,7 @@ export class SessionWakeSubmissions {
       this.repository.control.assertEnabled()
     }
     const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
-    let job = this.repository.existing(input.user_id, input.idempotency_key, hash)
-    if (job && job.sessionId !== input.session_id) throw new Error('Self-awake request belongs to another session')
-    if (!job && input.scheduled_job_id) job = this.repository.activate(input.user_id, input.idempotency_key, hash, input.session_id, input.scheduled_job_id)
-    if (!job) job = this.repository.coalesce(input.user_id, input.idempotency_key, hash, input.session_id)
-    if (!job) job = this.repository.submit(input.user_id, input.idempotency_key, hash, {
+    const job = this.scheduledJob(input, hash) ?? this.repository.submit(input.user_id, input.idempotency_key, hash, {
       kind: 'self_awake', sessionId: input.session_id, dueAt: Date.now(),
       payload: { schemaVersion: 'self-awake.v2', scheduler: 'monos', ...roles.payload(input.session_id), userId: input.user_id,
         eventId: input.event_id, trigger: input.context, prompt: '' },
@@ -59,6 +55,16 @@ export class SessionWakeSubmissions {
     })
     return toJson({ accepted: true, async_run_id: job.id, job_id: job.id, session_id: input.session_id,
       event_id: input.event_id, idempotency_key: input.idempotency_key, status: job.state })
+  }
+
+  private scheduledJob(input: z.output<typeof sessionWakeSubmission>, hash: string) {
+    const existing = this.repository.existing(input.user_id, input.idempotency_key, hash)
+    if (existing && existing.sessionId !== input.session_id) throw new Error('Self-awake request belongs to another session')
+    if (existing) return existing
+    const activated = input.scheduled_job_id
+      ? this.repository.activate(input.user_id, input.idempotency_key, hash, input.session_id, input.scheduled_job_id)
+      : undefined
+    return activated ?? this.repository.coalesce(input.user_id, input.idempotency_key, hash, input.session_id)
   }
 
   async close() { this.closed = true; await Promise.allSettled(this.pending.values()) }
