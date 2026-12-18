@@ -27,11 +27,11 @@ test('history is scoped to author, channel audience and acting character rather 
   const f = await attachmentFixture(t), session = f.repository.create('role history')
   const info = await f.blobs.put(Buffer.from('private author data'), 'text/plain')
   const snapshots = await f.attachments.snapshot([{ blobId: info.id, mime: info.mime }])
-  const base = { sourceChannel: 'douyin', channelContext: { kind: 'group', senderId: 'alice' }, participants: [{ assistantId: 1, characterId: 2 }] }
+  const base = { sourceChannel: 'douyin', channelContext: { kind: 'group', senderId: 'alice' }, participants: [{ actorId: 1, characterId: 2 }] }
   const accept = (metadata: unknown) => { f.inputs.enqueue(session.id, 'input', randomUUID(), toJson(metadata)); return f.inputs.claim(session.id)! }
   const original = accept({ ...base, attachments: snapshots }); f.inputs.finish(original)
   for (const metadata of [base, { ...base, channelContext: { kind: 'group', senderId: 'bob' } },
-    { ...base, participants: [{ assistantId: 1, characterId: 3 }] }]) {
+    { ...base, participants: [{ actorId: 1, characterId: 3 }] }]) {
     const current = accept(metadata), page = f.catalog.history(session.id, current.turnId, 1)
     assert.equal(page.attachments.length, metadata === base ? 1 : 0)
     f.inputs.finish(current)

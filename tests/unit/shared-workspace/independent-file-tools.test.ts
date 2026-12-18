@@ -150,9 +150,10 @@ test('independent selection persists, validates revisions and account ownership,
   assert.equal(new SharedDirectorySelection(path.join(f.directory, 'unused', 'selection.json'), f.account.key).read().status, 'unselected')
 })
 
-test('the separate bundled shared skill declares its own tools and read-only subagents never receive shared writes', () => {
+test('the shared guide describes operations without requiring writes for read-only subagents', () => {
   const guide = builtinSkillSnapshots().find(item => item.name === 'eden-shared-library')!
   assert.ok(guide)
+  assert.deepEqual(guide.tools, [])
   const content = Buffer.from(guide.files['SKILL.md']!, 'base64').toString('utf8')
   for (const tool of ['query_shared_workspace', 'read_shared_file', 'write_shared_file', 'edit_shared_file']) assert.ok(content.includes(tool))
   assert.match(content, /与会话工作区分开/)

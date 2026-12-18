@@ -54,7 +54,7 @@ test('message, actor, delta type and content index boundaries never merge incomp
   await stream.event('agent.message_update', update('thinking more', ' more', 'thinking_delta'))
   await stream.event('agent.message_update', update('next block', 'next', 'text_delta', 1))
   await stream.event('agent.message_update', { ...update('new message'), messageId: 'second' })
-  await stream.event('agent.message_update', { ...update('actor'), messageId: 'second', actor: { assistantID: 2 } })
+  await stream.event('agent.message_update', { ...update('actor'), messageId: 'second', actor: { actorId: 2 } })
   assert.equal(sent.length, 7)
   assert.deepEqual(sent[1], update('ab'))
   assert.deepEqual(sent[3], update('thinking more', ' more', 'thinking_delta'))

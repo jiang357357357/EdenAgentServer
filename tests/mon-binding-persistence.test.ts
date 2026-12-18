@@ -25,7 +25,7 @@ test('production Mon catalogue commits durable single/vision/actor/director bind
     assert.equal(request.headers.authorization, `Token ${expectedToken}`)
     const url = request.url ?? ''
     const id = url.includes('/current/') ? 1 : Number(url.split('/').filter(Boolean).at(-1))
-    const value = url.startsWith('/api/assistants/') ? { id, name: `Actor ${id}`, character: { id: id * 11, name: `Character ${id}`, ai_talk_entity_id: id, vision_ai_entity_id: 3 } } :
+    const value = url.startsWith('/api/agent/characters/') ? { id, name: `Actor ${id}`, character: { id, name: `Character ${id}`, ai_talk_entity_id: id, vision_ai_entity_id: 3 } } :
       url === '/api/agent/settings/my/' ? { default_model: '1' } : url === '/api/core/vendors/ai/' ? { vendors: {} } :
       url === '/api/ai/entities/' ? [entity(1), entity(2), entity(3)] : entity(id)
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
@@ -43,8 +43,8 @@ test('production Mon catalogue commits durable single/vision/actor/director bind
   context.after(async () => { await close(); await model.close(); core.closeAllConnections(); await new Promise<void>(resolve => core.close(() => resolve())); await rm(root, { recursive: true, force: true }) })
   const params = { coreBaseUrl: `http://127.0.0.1:${(core.address() as AddressInfo).port}`, coreToken: 'private-core-token' }
   const owner = { key: accountKey(params.coreBaseUrl, 'fixture-owner'), userId: 'fixture-owner', coreBaseUrl: params.coreBaseUrl }
-  const single = withAccount(owner, () => services.repository.create('Single', [{ assistantId: 1 }]))
-  const multi = withAccount(owner, () => services.repository.create('Multiple', [{ assistantId: 1 }, { assistantId: 2 }]))
+  const single = withAccount(owner, () => services.repository.create('Single', [{ actorId: 1, characterId: 1 }]))
+  const multi = withAccount(owner, () => services.repository.create('Multiple', [{ actorId: 1, characterId: 1 }, { actorId: 2, characterId: 2 }]))
   let observed = ''
   services.repository.events.subscribe(event => { if (event.kind === 'model.bound') observed = services.models.resolve(single.id)?.id ?? '' })
   const catalogue = await services.mon.catalog({ ...params, sessionId: single.id })

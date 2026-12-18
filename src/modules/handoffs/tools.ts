@@ -19,7 +19,7 @@ export function handoffTools(mon: MonBindingService, handoffs: HandoffRepository
       return toJson({ assistants: await mon.listAssistants(sessionId, context.signal) })
     },
   }, {
-    name: 'switch_assistant', revision: 'eden.assistant-handoff.v1', executionMode: 'sequential',
+    name: 'switch_assistant', revision: 'eden.assistant-handoff.v2', executionMode: 'sequential',
     description: toolDescription('switch_assistant'),
     parameters: toJson(z.toJSONSchema(assistantTargetSchema, { io: 'input' })) as Record<string, JsonValue>,
     async execute(input, context) {
@@ -31,10 +31,10 @@ export function handoffTools(mon: MonBindingService, handoffs: HandoffRepository
       const participant = assistantParticipant(resolved.detail)
       const revision = createHash('sha256').update(JSON.stringify(participant)).digest('hex')
       await permissions.request(permissionContext, 'assistant.handoff', `assistant:${resolved.summary.id}`,
-        { assistantId: resolved.summary.id, assistantName: resolved.summary.name, targetRevision: revision })
+        { characterId: resolved.summary.id, actorName: resolved.summary.name, targetRevision: revision })
       context.signal.throwIfAborted()
       const job = handoffs.schedule(sessionId, turnId, participant)
-      return toJson({ assistant: resolved.summary, participant: { assistantId: resolved.summary.id, assistantName: resolved.summary.name,
+      return toJson({ assistant: resolved.summary, participant: { actorId: job.participant.actorId, actorName: resolved.summary.name,
         characterId: resolved.summary.character?.id ?? null, characterName: resolved.summary.character?.name ?? '' },
       jobId: job.id, historyPreserved: true, effectiveFrom: 'next_root_run', status: 'scheduled' })
     },

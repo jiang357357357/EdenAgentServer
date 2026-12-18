@@ -8,7 +8,7 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 function speaker(item: Record<string, unknown>, identities: Map<string, string | number>) {
-  const reference = item.assistantID ?? item.assistantId ?? item.assistant_id ?? item.assistant ?? item.name
+  const reference = item.actorId ?? item.actor_id ?? item.assistant ?? item.name
   return typeof reference === 'string' || typeof reference === 'number' ? identities.get(String(reference).trim().toLowerCase()) : undefined
 }
 
@@ -16,7 +16,7 @@ function addressTo(address: unknown, identities: Map<string, string | number>, p
   if (address === 'user') return 'user'
   const recipient = typeof address === 'string' && address.startsWith('assistant:') ? identities.get(address.slice(10).toLowerCase()) : undefined
   if (recipient !== undefined) return `assistant:${recipient}`
-  return previous ? `assistant:${previous.assistantID}` : 'user'
+  return previous ? `assistant:${previous.actorId}` : 'user'
 }
 
 function beatContent(item: Record<string, unknown>, previous: DirectorBeat | undefined) {
@@ -35,11 +35,11 @@ export function normalizeBeats(raw: unknown[], roster: DirectorParticipant[]): D
     const id = speaker(item, identities)
     if (id === undefined) continue
     const previous = beats.at(-1)
-    if (previous && String(previous.assistantID) === String(id)) continue
+    if (previous && String(previous.actorId) === String(id)) continue
     const reply = item.replyToBeat ?? item.reply_to_beat
     const replyToBeat = typeof reply === 'number' && reply < index ? retained.get(reply) : undefined
     retained.set(index, beats.length)
-    beats.push({ assistantID: id, ...beatContent(item, previous),
+    beats.push({ actorId: id, ...beatContent(item, previous),
       addressTo: addressTo(item.addressTo ?? item.address_to, identities, previous),
       ...(replyToBeat === undefined ? {} : { replyToBeat }) })
   }

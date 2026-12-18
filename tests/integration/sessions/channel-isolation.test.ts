@@ -59,7 +59,7 @@ test('independent real session sockets preserve FIFO, prioritize cancellation, r
       const id = randomUUID(); pending.set(id, { resolve, reject })
       socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
     })
-    await request('initialize', { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'isolation-test', clientVersion: '1', capabilities: [], ...channel })
+    await request('initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'isolation-test', clientVersion: '1', capabilities: [], ...channel })
     return { socket, request, notifications }
   }
   try {

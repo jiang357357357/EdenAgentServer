@@ -28,6 +28,7 @@ test('a running session exposes its bound model without allowing catalog reconfi
         assert.equal(sessions.isRunning(session.id), true)
         const params = { sessionId: session.id, coreBaseUrl: 'http://127.0.0.1:1', coreToken: 'fixture-token' }
         await assert.rejects(Promise.resolve(routes['model.catalog']!(params)), /become idle/)
+        await assert.rejects(Promise.resolve(routes['model.options']!(params)), /become idle/)
         await assert.rejects(Promise.resolve(routes['model.select']!({ ...params, aiEntityId: 43 })), /become idle/)
         const current = await routes['model.read']!({ sessionId: session.id }) as Record<string, unknown>
         assert.equal(current.label, 'Recorded current model')

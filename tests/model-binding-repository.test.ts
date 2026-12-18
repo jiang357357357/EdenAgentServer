@@ -24,7 +24,7 @@ async function fixture(context: test.TestContext) {
 
 test('single and multi bindings survive disk reopen in private realm storage without credential events', async context => {
   const f = await fixture(context)
-  const session = f.sessions.create('Bound', [{ assistantId: 1, characterId: 11 }])
+  const session = f.sessions.create('Bound', [{ actorId: 1, characterId: 11 }])
   f.bindings.save(session.id, single)
   f.bindings.save('default', single)
   assert.ok(!JSON.stringify(f.sessions.events.list(session.id)).includes('private-model-key'))
@@ -32,11 +32,11 @@ test('single and multi bindings survive disk reopen in private realm storage wit
   assert.deepEqual(f.bindings.read(session.id), single)
   if (process.platform !== 'win32') assert.equal((await stat(f.filename)).mode & 0o777, 0o600)
   const multi: ModelBindingSnapshot = { mode: 'multi', director: model, actors: [
-    { assistantId: 1, characterId: 11, main: { model, entityId: 1, label: 'First' }, vision: null },
-    { assistantId: 2, characterId: 22, main: { model, entityId: 2, label: 'Second' }, vision: { model, entityId: 3, label: 'Vision' } },
+    { actorId: 1, characterId: 11, main: { model, entityId: 1, label: 'First' }, vision: null },
+    { actorId: 2, characterId: 22, main: { model, entityId: 2, label: 'Second' }, vision: { model, entityId: 3, label: 'Vision' } },
   ] }
   assert.throws(() => f.bindings.save(session.id, multi), /roster mismatch/)
-  const multiSession = new SessionRepository(f.db, 'mon').create('Multiple', [{ assistantId: 1, characterId: 11 }, { assistantId: 2, characterId: 22 }])
+  const multiSession = new SessionRepository(f.db, 'mon').create('Multiple', [{ actorId: 1, characterId: 11 }, { actorId: 2, characterId: 22 }])
   f.bindings.save(multiSession.id, multi)
   f.reopen()
   assert.deepEqual(f.bindings.read(multiSession.id), multi)
@@ -45,11 +45,11 @@ test('single and multi bindings survive disk reopen in private realm storage wit
 
 test('participant changes and session closure prevent restoring old bindings while environment changes preserve them', async context => {
   const f = await fixture(context)
-  const session = f.sessions.create('Bound', [{ assistantId: 1, characterId: 11 }])
+  const session = f.sessions.create('Bound', [{ actorId: 1, characterId: 11 }])
   f.bindings.save(session.id, single)
   f.sessions.setMetadata(session.id, undefined, { place: 'New place' })
   assert.deepEqual(f.bindings.read(session.id), single)
-  f.sessions.setMetadata(session.id, [{ assistantId: 2, characterId: 22 }])
+  f.sessions.setMetadata(session.id, [{ actorId: 2, characterId: 22 }])
   assert.equal(f.bindings.read(session.id), undefined)
   f.bindings.save(session.id, single)
   f.sessions.setStatus(session.id, 'closed')

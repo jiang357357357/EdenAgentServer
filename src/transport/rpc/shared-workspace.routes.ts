@@ -1,5 +1,5 @@
 import { rpcMethods } from '@eden/api'
-import type { SharedWorkspaceService } from '../../modules/shared-workspace/index.ts'
+import { sharedFileView, type SharedWorkspaceService } from '../../modules/shared-workspace/index.ts'
 import { contractHandler } from './contract-handler.ts'
 
 export function sharedWorkspaceRoutes(service: SharedWorkspaceService) {
@@ -56,6 +56,7 @@ export function sharedWorkspaceRoutes(service: SharedWorkspaceService) {
     }),
     'sharedWorkspace.files': contractHandler(rpcMethods['sharedWorkspace.files'], input =>
       service.forSession(input.sessionId).perform(input.expectedWorkspacePath, client => ({ files: client.files() }))),
+    'sharedWorkspace.fileView': contractHandler(rpcMethods['sharedWorkspace.fileView'], input => sharedFileView(service, input)),
     'sharedWorkspace.conflicts': contractHandler(rpcMethods['sharedWorkspace.conflicts'], input =>
       service.forSession(input.sessionId).perform(input.expectedWorkspacePath, client => ({ conflicts: client.conflicts() }))),
     'sharedWorkspace.resolve': contractHandler(rpcMethods['sharedWorkspace.resolve'], async input => {

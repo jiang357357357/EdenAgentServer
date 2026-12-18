@@ -21,7 +21,7 @@ export function selfAwakeHistoryFixture(t: TestContext) {
   const alice: Account = { key: accountKey('http://127.0.0.1:1', 'alice'), coreBaseUrl: 'http://127.0.0.1:1', userId: 'alice' }
   const bob: Account = { ...alice, key: accountKey(alice.coreBaseUrl, 'bob'), userId: 'bob' }
   db.connection.prepare("INSERT INTO realm_meta(key,value) VALUES('account_key',?)").run(alice.key)
-  const actor = { assistantId: 4, characterId: 4, name: '普拉娜' }
+  const actor = { actorId: 4, characterId: 4, name: '普拉娜' }
   writeFileSync(stateFile, JSON.stringify({ enabled: true, next_wake_at: null }))
   writeFileSync(join(root, 'session-protocol.json'), JSON.stringify({ protocolVersion: 2, sessionScopes: true, expiresAt: Date.now() + 60000 }))
   t.after(() => {

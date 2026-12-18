@@ -10,8 +10,9 @@ import { WorkspaceService, workspaceTools } from '../../../src/modules/workspace
 import { WorkspaceMutationQueue } from '../../../src/modules/workspace/mutation-queue.ts'
 import { withAccount, accountKey } from '../../../src/modules/accounts/index.ts'
 import { CommandService } from '../../../src/modules/commands/index.ts'
-import type { PermissionService } from '../../../src/modules/permissions/index.ts'
+import { PermissionService } from '../../../src/modules/permissions/index.ts'
 import { workspaceRoutes } from '../../../src/transport/rpc/workspace.routes.ts'
+import { ProjectRepository } from '../../../src/modules/projects/index.ts'
 import type { SessionService } from '../../../src/modules/sessions/index.ts'
 
 function fixture(t: TestContext) {
@@ -56,6 +57,22 @@ test('target session revision rejects stale approvals, including switch away and
   assert.deepEqual(new WorkspaceService(f.database, [], f.first).forSession(f.b.id).snapshot(), oldB)
 })
 
+test('project moves reject running sessions and invalidate snapshots even for identical paths', async t => {
+  const f = fixture(t), a = f.workspace.forSession(f.a.id), b = f.workspace.forSession(f.b.id)
+  const project = new ProjectRepository(f.database).create('Same directory', a.root())
+  const service = { repository: f.sessions, isRunning: (id: string) => id === f.b.id } as unknown as SessionService
+  const move = workspaceRoutes(f.workspace, service, new PermissionService(f.database, f.sessions.events))['project.move_session']!
+  const before = a.snapshot(), busy = b.snapshot()
+  await assert.rejects(move({ sessionId: f.b.id, expectedProjectId: null, projectId: project.id }), /会话正在运行/)
+  assert.deepEqual(b.snapshot(), busy)
+  await move({ sessionId: f.a.id, expectedProjectId: null, projectId: project.id })
+  assert.throws(() => a.assertSnapshot(before), /Session workspace changed/)
+  const inside = a.snapshot()
+  await move({ sessionId: f.a.id, expectedProjectId: project.id, projectId: null })
+  assert.equal(a.root(), before.root)
+  assert.throws(() => a.assertSnapshot(inside), /Session workspace changed/)
+})
+
 test('workspace facade rejects foreign and deleted sessions before reading or changing selection', t => {
   const f = fixture(t), origin = 'http://fixture.invalid'
   const account = (userId: string) => ({ userId, coreBaseUrl: origin, key: accountKey(origin, userId) })
@@ -72,12 +89,80 @@ test('workspace facade rejects foreign and deleted sessions before reading or ch
 test('workspace RPC switches idle A while B is active and requires explicit session scope', async t => {
   const f = fixture(t)
   const service = { repository: f.sessions, isRunning: (id: string) => id === f.b.id } as unknown as SessionService
-  const routes = workspaceRoutes(f.workspace, service)
+  const permissions = { request: async () => assert.fail('Switching does not request file write access') } as unknown as PermissionService
+  const routes = workspaceRoutes(f.workspace, service, permissions)
   await routes['workspace.switch']!({ sessionId: f.a.id, path: f.second })
   assert.equal(f.workspace.forSession(f.a.id).root(), f.second)
   assert.equal(f.workspace.forSession(f.b.id).root(), f.first)
   await assert.rejects(routes['workspace.switch']!({ sessionId: f.b.id, path: f.second }) as Promise<unknown>, /this session/)
   await assert.rejects(routes['workspace.info']!({}) as Promise<unknown>)
+})
+
+test('workspace editor RPC requests write access and rejects stale disk revisions while preserving UTF-8 BOM', async t => {
+  const f = fixture(t), filename = path.join(f.first, 'workbench.ts')
+  const original = '\uFEFFconst value = 1\r\n'
+  const updated = '\uFEFFconst value = 2\r\n'
+  writeFileSync(filename, original)
+  const service = { repository: f.sessions } as unknown as SessionService
+  const permissions = new PermissionService(f.database, f.sessions.events)
+  permissions.setMode('restricted')
+  const pending = () => permissions.list(f.a.id).find(item => item.state === 'pending')!
+  const routes = workspaceRoutes(f.workspace, service, permissions)
+  const input = { sessionId: f.a.id, path: filename }
+  const before = await routes['workspace.read']!(input) as { sha256: string; utf8Bom: boolean; content: string }
+  assert.equal(before.content, original.slice(1))
+  assert.equal(before.utf8Bom, true)
+  const save = { ...input, content: updated, revision: before.sha256 }
+  const denied = assert.rejects(routes['workspace.save'](save), /Permission denied: workspace.write/)
+  assert.equal(pending().capability, 'workspace.write')
+  assert.equal(pending().resource, filename)
+  permissions.resolve(pending().id, false)
+  await denied
+  assert.equal(readFileSync(filename, 'utf8'), original)
+
+  const saveApproved = routes['workspace.save'](save)
+  permissions.resolve(pending().id, true)
+  const result = await saveApproved as { revision: string }
+  assert.notEqual(result.revision, before.sha256)
+  assert.equal(readFileSync(filename, 'utf8'), updated)
+  const stale = assert.rejects(routes['workspace.save']({ ...save, content: original }), /File changed since it was read/)
+  permissions.resolve(pending().id, true)
+  await stale
+  assert.equal(readFileSync(filename, 'utf8'), updated)
+})
+
+test('workspace editor returns metadata before opening a large file and reads UTF-8 pages from one revision', async t => {
+  const f = fixture(t)
+  const file = 'large.txt', filename = path.join(f.first, file)
+  const pageSize = 256 * 1024
+  const source = 'a'.repeat(pageSize - 1) + '界' + '\r\n第二行\n'.repeat(160_000)
+  writeFileSync(filename, source)
+  const permissions = new PermissionService(f.database, f.sessions.events)
+  const service = { repository: f.sessions } as unknown as SessionService
+  const routes = workspaceRoutes(f.workspace, service, permissions)
+  const request = { sessionId: f.a.id, path: file }
+  const info = await routes['workspace.read']({ ...request, promptIfLarge: true }) as {
+    size: number; requiresConfirmation: boolean; content: string; sha256: string | null
+  }
+  assert.equal(info.requiresConfirmation, true)
+  assert.equal(info.size, Buffer.byteLength(source))
+  assert.equal(info.content, '')
+  assert.equal(info.sha256, null)
+
+  const read = async (offset: number, revision?: string) => await routes['workspace.read.page']({ ...request, offset,
+    ...(revision ? { revision } : {}) }) as { content: string; nextOffset: number | null; revision: string }
+  const first = await read(0)
+  assert.equal(first.nextOffset, pageSize - 1)
+  await assert.rejects(read(pageSize - 1), /original revision/)
+  const chunks = [first.content]
+  for (let offset: number | null = first.nextOffset; offset !== null;) {
+    const page = await read(offset, first.revision)
+    chunks.push(page.content)
+    offset = page.nextOffset
+  }
+  assert.equal(chunks.join(''), source)
+  writeFileSync(filename, source + 'changed')
+  await assert.rejects(read(pageSize - 1, first.revision), /文件已变化/)
 })
 
 test('path mutation queue allows disjoint files and roots while preserving overlap order after cancellation', async () => {

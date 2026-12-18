@@ -22,7 +22,7 @@ function account(userId: string): Account {
 function populate(repository: SessionRepository, count: number) {
   const ids: string[] = []
   for (let index = 0; index < count; index++) {
-    const session = repository.create(`Synthetic ${index}`, [{ assistantId: 1 }])
+    const session = repository.create(`Synthetic ${index}`, [{ actorId: 1 }])
     repository.database.connection.prepare('UPDATE sessions SET updated_at=? WHERE id=?').run(index, session.id)
     ids.push(session.id)
   }
@@ -36,7 +36,7 @@ test('async listing preserves synchronous classification filters, status, origin
     ['self_awake', 'internal', 'active'], ['subagent', 'internal', 'closed'], ['user_chat', 'app', 'deleted'],
   ]
   for (const [index, [purpose, sourceChannel, status]] of variants.entries()) {
-    const session = repository.create(`Kind ${index}`, [{ assistantId: 1 }], null, { purpose, sourceChannel })
+    const session = repository.create(`Kind ${index}`, [{ actorId: 1 }], null, { purpose, sourceChannel })
     database.connection.prepare('UPDATE sessions SET updated_at=?,status=? WHERE id=?').run(index + 1, status, session.id)
   }
   const otherRealm = repository.create('Other realm')

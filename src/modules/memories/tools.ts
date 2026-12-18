@@ -17,7 +17,7 @@ const schemas = {
   forget_memory: z.object({ id }).strict(),
 }
 type Name = keyof typeof schemas
-interface Owner { sessionId: string; turnId: string; actorId?: string | number; agentPath?: string }
+interface Owner { sessionId: string; turnId: string; actorId: string | number | undefined; agentPath?: string }
 
 export function memoryTools(repository: MemoryRepository, scopes: MemoryScopes, permissions: PermissionService, owner: Owner): RuntimeTool[] {
   return (Object.keys(schemas) as Name[]).map(name => ({

@@ -19,7 +19,7 @@ function seed(source: DatabaseSync, owner: string) {
   const event = source.prepare('INSERT INTO events VALUES(?,?,?,?,?,?,?)')
   event.run(randomUUID(), sessionId, null, 1, 'session.created', '{}', 1)
   for (const seq of [2, 3]) event.run(randomUUID(), sessionId, turnId, seq, 'model.request',
-    JSON.stringify({ actor: { assistantID: 'actor' }, requestId: `${owner}-${seq}`, contextEstimate: { revision: seq } }), seq)
+    JSON.stringify({ actor: { actorId: 'actor' }, requestId: `${owner}-${seq}`, contextEstimate: { revision: seq } }), seq)
   event.run(randomUUID(), sessionId, turnId, 4, 'model.response', '{"usage":{"input":10,"output":2}}', 4)
   event.run(randomUUID(), sessionId, turnId, 5, 'model.response', '{"usage":{"input":20,"output":3}}', 5)
   event.run(randomUUID(), sessionId, turnId, 6, 'agent.agent_start', '{}', 50)

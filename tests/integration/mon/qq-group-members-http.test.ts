@@ -47,7 +47,7 @@ test('signed group tools share private execution policy through real Core HTTP a
     const groupTools = (contact: string, group = '300001') => {
       let sessionId = shared.room('100001', group)
       if (!sessionId) {
-        sessionId = repository.create('Group', [{ assistantId: 1, characterId: 2 }],
+        sessionId = repository.create('Group', [{ actorId: 1, characterId: 2 }],
           { channelAudience: 'qq_group' }, { purpose: 'user_chat', sourceChannel: 'qq' }).id
         shared.bind(sessionId, '100001', group)
       }
@@ -81,7 +81,7 @@ test('signed group tools share private execution policy through real Core HTTP a
       const result = await rejected.tool('list_qq_capabilities').execute({}, context) as { status: string; code: string }
       assert.equal(result.status, 'failed'); assert.equal(result.code, 'HTTP_403')
     }
-    const privateSession = repository.create('Private', [{ assistantId: 1, characterId: 2 }], {},
+    const privateSession = repository.create('Private', [{ actorId: 1, characterId: 2 }], {},
       { purpose: 'user_chat', sourceChannel: 'qq' })
     database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)')
       .run('100001', '200002', privateSession.id, Date.now())

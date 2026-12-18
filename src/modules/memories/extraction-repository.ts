@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { EdenDatabase } from '@eden/store'
@@ -35,9 +36,9 @@ export class MemoryExtractionRepository {
       const row = this.database.connection.prepare('SELECT metadata_json,session_id,turn_id FROM inputs WHERE id=?').get(inputId)
       if (!row) throw new Error('Memory extraction source input missing')
       if (owner && (row.session_id !== owner.sessionId || row.turn_id !== owner.turnId)) throw new Error('Memory extraction event ownership mismatch')
-      const metadata = z.object({ participants: z.array(z.record(z.string(), jsonValue)).default([]) }).parse(JSON.parse(String(row.metadata_json)))
+      const metadata = z.object({ participants: z.array(z.record(z.string(), jsonValue)).default([]) }).parse(parseStoredIdentity(String(row.metadata_json)))
       const actors = metadata.participants.length > 1 ? [...new Set(metadata.participants.map(participant =>
-        String(z.union([z.string().min(1), z.number().int().safe()]).parse(participant.assistantId))))] : [undefined]
+        String(z.union([z.string().min(1), z.number().int().safe()]).parse(participant.actorId))))] : [undefined]
       return actors.flatMap(actor => {
         const job = this.scheduleSource(extractionSource(this.database, inputId, actor))
         return job ? [job] : []
@@ -99,8 +100,8 @@ export class MemoryExtractionRepository {
     const row = this.database.connection.prepare('SELECT * FROM memory_extractions WHERE id=?').get(id)
     if (!row) throw new Error('Memory extraction not found')
     return jobSchema.parse({ id: row.id, inputId: row.input_id, sessionId: row.session_id, turnId: row.turn_id, actorId: row.actor_id, scopeKey: row.scope_key,
-      userText: row.user_text, assistantText: row.assistant_text, state: row.state, candidates: JSON.parse(String(row.candidates_json)),
-      savedIds: JSON.parse(String(row.saved_ids_json)), error: row.error, createdAt: row.created_at, updatedAt: row.updated_at })
+      userText: row.user_text, assistantText: row.assistant_text, state: row.state, candidates: parseStoredIdentity(String(row.candidates_json)),
+      savedIds: parseStoredIdentity(String(row.saved_ids_json)), error: row.error, createdAt: row.created_at, updatedAt: row.updated_at })
   }
 
   actionEvidence(job: MemoryExtractionJob) { return extractionActionEvidence(this.database, job) }
@@ -114,10 +115,10 @@ export class MemoryExtractionRepository {
       .get(job.inputId, job.sessionId, job.turnId)
     if (!row) throw new Error('Memory extraction source input missing')
     const metadata = z.object({ participants: z.array(jsonValue), model: jsonValue.optional(),
-      companion: z.object({ actors: z.array(z.object({ assistantId: z.string(), model: jsonValue })) }).optional(),
-    }).parse(JSON.parse(String(row.metadata_json)))
+      companion: z.object({ actors: z.array(z.object({ actorId: z.string(), model: jsonValue })) }).optional(),
+    }).parse(parseStoredIdentity(String(row.metadata_json)))
     const multi = metadata.participants.length > 1
-    const actors = metadata.companion?.actors.filter(actor => actor.assistantId === job.actorId) ?? []
+    const actors = metadata.companion?.actors.filter(actor => actor.actorId === job.actorId) ?? []
     const model = multi ? (actors.length === 1 ? actors[0]!.model : undefined) : metadata.model
     if (!model) throw new Error('Memory extraction source model snapshot missing or ambiguous')
     return { multi, model }

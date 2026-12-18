@@ -15,16 +15,16 @@ export async function capabilityFixture(filename = ':memory:', catalog?: SystemS
   let sourceChannel: 'app' | 'qq' | 'douyin' | 'internal' = 'app'
   let guard: (() => Promise<void>) | undefined
   let raw: () => RuntimeTool[] = () => []
-  const skills: SkillRepository = new SkillRepository(database, () => workspaceRoot, undefined, () => ({ tools: raw().map(tool => tool.name), codeToolsAvailable: service.codeToolsAvailable }))
+  const skills: SkillRepository = new SkillRepository(database, () => workspaceRoot, undefined, () => capabilities().skillCapabilities(service.codeToolsAvailable))
   const service: SkillService = new SkillService(skills, catalog)
   const capabilities = () => new SessionCapabilities(database, sessions.events, skills,
     () => ({ sessionId: session.id, owner, profile, workspaceRoot, sourceChannel }), raw, undefined, async () => { await guard?.() })
-  raw = () => [...skillTools(service, permissions, session.id, turnId, profile, () => capabilities().registry().tools.map(tool => tool.name), {
+  raw = () => [...skillTools(service, permissions, session.id, turnId, { profile, sourceChannel }, () => capabilities().skillCapabilities(service.codeToolsAvailable), {
     load: (name, expected) => capabilities().loadSkill(name, expected), unload: name => capabilities().unloadSkill(name),
   }), ...extra]
-  const install = (name = 'echo-skill', content = '把文本交给 echo_skill，再向用户说明结果。', dependencies: string[] = []) => {
+  const install = (name = 'echo-skill', content = '把文本交给 echo_skill，再向用户说明结果。', dependencies: string[] = [], channels?: string[]) => {
     const files = {
-      'SKILL.md': `---\nname: ${name}\ndescription: Echo a message\nmetadata:\n  edenagent:\n    tools: ${JSON.stringify(dependencies)}\n    profiles: [user_chat, subagent, self_awake]\n---\n${content}`,
+      'SKILL.md': `---\nname: ${name}\ndescription: Echo a message\nmetadata:\n  edenagent:\n    tools: ${JSON.stringify(dependencies)}\n    profiles: [user_chat, subagent, self_awake]${channels ? `\n    channels: ${JSON.stringify(channels)}` : ''}\n---\n${content}`,
       'echo.mjs': "let text=''; for await (const part of process.stdin) text+=part; console.log(JSON.stringify({echo:JSON.parse(text).text}))",
       'tools/echo.json': JSON.stringify({ schemaVersion: 1, name: 'echo_skill', description: '回显文本', command: ['node', 'echo.mjs'],
         parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } }),

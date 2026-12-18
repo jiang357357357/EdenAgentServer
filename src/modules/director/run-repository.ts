@@ -1,4 +1,6 @@
-import { directorPlanSchema, directorRunSchema, toJson } from '@eden/api'
+import { parseStoredIdentity } from '@eden/store'
+import { z } from 'zod'
+import { jsonValue, directorPlanSchema, directorRunSchema, toJson } from '@eden/api'
 import type { DirectorPlan, DirectorRun, JsonValue } from '@eden/api'
 import type { SessionRepository } from '../sessions/index.ts'
 import { directorCompatibilityEvents } from './compatibility-events.ts'
@@ -25,7 +27,7 @@ export class DirectorRunRepository {
   list(sessionId: string): DirectorRun[] {
     this.sessions.read(sessionId)
     return this.sessions.database.connection.prepare('SELECT run_json FROM director_runs WHERE session_id=? ORDER BY created_at, id')
-      .all(sessionId).map(row => directorRunSchema.parse(JSON.parse(String(row.run_json))))
+      .all(sessionId).map(row => directorRunSchema.parse(parseStoredIdentity(String(row.run_json))))
   }
 
   /** Only materialize plans belonging to the bounded message page. */
@@ -36,7 +38,7 @@ export class DirectorRunRepository {
     if (!ids.length) return []
     return this.sessions.database.connection.prepare(`SELECT run_json FROM director_runs
       WHERE session_id=? AND turn_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at,id`)
-      .all(sessionId, ...ids).map(row => directorRunSchema.parse(JSON.parse(String(row.run_json))))
+      .all(sessionId, ...ids).map(row => directorRunSchema.parse(parseStoredIdentity(String(row.run_json))))
   }
 
   startBeat(planId: string, index: number): DirectorRun {
@@ -74,9 +76,9 @@ export class DirectorRunRepository {
     const result = this.sessions.database.transaction(() => {
       const row = this.sessions.database.connection.prepare('SELECT * FROM director_runs WHERE id=?').get(planId)
       if (!row) throw new Error('Director run not found')
-      const run = directorRunSchema.parse({ ...update(directorRunSchema.parse(JSON.parse(String(row.run_json)))), updatedAt: Date.now() })
+      const run = directorRunSchema.parse({ ...update(directorRunSchema.parse(parseStoredIdentity(String(row.run_json)))), updatedAt: Date.now() })
       this.sessions.database.connection.prepare('UPDATE director_runs SET run_json=? WHERE id=?').run(JSON.stringify(run), planId)
-      const events = this.insertEvents(String(row.session_id), String(row.turn_id), kind, run, JSON.parse(String(row.participants_json)))
+      const events = this.insertEvents(String(row.session_id), String(row.turn_id), kind, run, z.array(jsonValue).parse(parseStoredIdentity(String(row.participants_json))))
       return { run, events }
     })
     for (const event of result.events) this.sessions.events.publish(event)

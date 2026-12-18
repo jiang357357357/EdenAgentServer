@@ -50,7 +50,7 @@ test('authenticated WebSocket candidate denial, explicit resume, approval and re
     sockets.push(socket)
     await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })
     assert.ok((await rpc(socket, 'memory.extraction.candidates', { sessionId: randomUUID() })).error)
-    assert.equal((await rpc(socket, 'initialize', { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'memory-test', clientVersion: '1', capabilities: [] })).error, null)
+    assert.equal((await rpc(socket, 'initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'memory-test', clientVersion: '1', capabilities: [] })).error, null)
     return socket
   }
   const socket = await connect()
@@ -63,7 +63,7 @@ test('authenticated WebSocket candidate denial, explicit resume, approval and re
   })
   assert.equal(denied, 401)
   foreign.terminate()
-  const created = await rpc(socket, 'session.create', { title: 'Memory RPC', participants: [{ assistantId: 1, characterId: 11 }] })
+  const created = await rpc(socket, 'session.create', { title: 'Memory RPC', participants: [{ actorId: 1, characterId: 11 }] })
   assert.equal(created.error, null)
   const sessionId = (created.result as { id: string }).id
   assert.equal((await rpc(socket, 'turn.start', { sessionId, text: 'I prefer tea' })).error, null)

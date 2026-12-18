@@ -1,6 +1,6 @@
 import type { JsonValue } from '@eden/api'
 
-const fields = { assistantID: 'assistantId', assistantName: 'assistantName', characterID: 'characterId', characterName: 'characterName',
+const fields = { actorId: 'actorId', actorName: 'actorName', characterID: 'characterId', characterName: 'characterName',
   signature: 'signature', avatarUrl: 'avatarUrl', standingImageUrl: 'standingImageUrl', ttsConfigID: 'ttsConfigId', sttConfigID: 'sttConfigId', position: 'position' }
 
 export function publicParticipants(participants: JsonValue[]): JsonValue[] {
@@ -10,7 +10,10 @@ export function publicParticipants(participants: JsonValue[]): JsonValue[] {
   })
 }
 
-export function publicSpeaker(participant: JsonValue, beatIndex: number): JsonValue {
+export function publicSpeaker(participant: JsonValue, beatIndex?: number): JsonValue {
   const value = publicParticipants([participant])[0] as Record<string, JsonValue>
-  return { ...Object.fromEntries(Object.entries(fields).map(([target, source]) => [target, value[source] ?? null])), turnIndex: beatIndex, beatIndex }
+  return {
+    ...Object.fromEntries(Object.entries(fields).map(([target, source]) => [target, value[source] ?? null])),
+    ...(beatIndex === undefined ? {} : { turnIndex: beatIndex, beatIndex }),
+  }
 }

@@ -18,8 +18,8 @@ const sessionManagementSchema = z.discriminatedUnion('action', [
 ])
 export const mobileControlsSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('assistants') }).strict(),
-  z.object({ action: z.literal('set_duty'), assistant_id: entityId }).strict(),
-  z.object({ action: z.literal('create'), request_id: z.uuid(), assistant_id: entityId.optional() }).strict(),
+  z.object({ action: z.literal('set_duty'), character_id: entityId }).strict(),
+  z.object({ action: z.literal('create'), request_id: z.uuid(), character_id: entityId.optional() }).strict(),
   z.object({ action: z.literal('permission'), mode: permissionModeSchema.optional() }).strict(),
   z.object({ action: z.literal('models') }).strict(),
   z.object({ action: z.literal('select_model'), entity_id: entityId, target: modelSelectionTargetSchema.optional() }).strict(),
@@ -77,7 +77,7 @@ function creationId(userId: string, requestId: string) {
 }
 
 async function currentDuty(client: MonClient, signal: AbortSignal) {
-  try { return parseCoreAssistant(await client.get('/api/assistants/current/', signal)) }
+  try { return parseCoreAssistant(await client.get('/api/agent/characters/current/', signal)) }
   catch (error) {
     if (error instanceof MonHttpError && error.status === 404) return null
     throw error
@@ -89,9 +89,9 @@ async function dutyRoster(client: MonClient, signal: AbortSignal) {
   return { assistants: list.map(assistantSummary).filter(item => item.character), duty_id: current?.id ?? null }
 }
 
-async function setDuty(client: MonClient, assistantId: string, signal: AbortSignal) {
-  const { detail } = await resolveAssistantTarget(client, { assistantId }, signal)
-  await client.patch('/api/agent/settings/my/', { current_assistant: detail.id }, signal)
+async function setDuty(client: MonClient, characterId: string, signal: AbortSignal) {
+  const { detail } = await resolveAssistantTarget(client, { characterId }, signal)
+  await client.patch('/api/agent/settings/my/', { current_character: detail.id }, signal)
   const roster = await dutyRoster(client, signal)
   if (String(roster.duty_id) !== String(detail.id)) throw new BodyError(409, '值日生设置已更新，请重新打开名单确认')
   return roster
@@ -110,7 +110,7 @@ function modelControl({ sessions, mon }: Runtime['services'], id: string,
 
 export class MobileControls {
   private readonly credentials: MonServiceCredentials
-  private readonly creations = new Map<string, { assistantId: string | undefined; task: Promise<ReturnType<typeof mobileSessionSummary>> }>()
+  private readonly creations = new Map<string, { characterId: string | undefined; task: Promise<ReturnType<typeof mobileSessionSummary>> }>()
   constructor(private readonly identity: MonServiceIdentity) {
     this.credentials = new MonServiceCredentials(identity, new AbortController().signal)
   }
@@ -133,7 +133,7 @@ export class MobileControls {
       case 'assistants':
         return dutyRoster(client, signal)
       case 'set_duty':
-        return setDuty(client, request.assistant_id, signal)
+        return setDuty(client, request.character_id, signal)
       case 'create':
         return this.create(runtime, client, connection, request, creationId(userId, request.request_id), signal)
       case 'models':
@@ -146,17 +146,17 @@ export class MobileControls {
     request: Extract<Control, { action: 'create' }>, id: string, signal: AbortSignal) {
     const pending = this.creations.get(id)
     if (pending) {
-      if (pending.assistantId !== request.assistant_id) throw new BodyError(409, '这次新建请求已用于另一位助手')
+      if (pending.characterId !== request.character_id) throw new BodyError(409, '这次新建请求已用于另一位角色')
       return pending.task
     }
-    const task = this.prepareSession(runtime, client, connection, request.assistant_id, id, signal)
-    this.creations.set(id, { assistantId: request.assistant_id, task })
+    const task = this.prepareSession(runtime, client, connection, request.character_id, id, signal)
+    this.creations.set(id, { characterId: request.character_id, task })
     void task.finally(() => this.creations.delete(id)).catch(() => {})
     return task
   }
 
   private async prepareSession(runtime: Runtime, client: MonClient,
-    connection: { coreBaseUrl: string; coreToken: string; serviceCredential: true }, assistantId: string | undefined,
+    connection: { coreBaseUrl: string; coreToken: string; serviceCredential: true }, characterId: string | undefined,
     id: string, signal: AbortSignal) {
     const { sessions, mon, models } = runtime.services
     const repo = sessions.repository
@@ -167,13 +167,13 @@ export class MobileControls {
       catch { throw new BodyError(409, '这次新建请求已结束，请再点一次「新建会话」') }
       if (previous.status !== 'active' || previous.archived)
         throw new BodyError(409, '这次新建的会话已关闭或归档')
-      if (assistantId !== undefined && String(record(previous.participants[0]).assistantId) !== assistantId)
-        throw new BodyError(409, '这次新建请求已用于另一位助手')
+      if (characterId !== undefined && String(record(previous.participants[0]).characterId) !== characterId)
+        throw new BodyError(409, '这次新建请求已用于另一位角色')
       if (models.read(id, previous.participants).available) return mobileSessionSummary(previous)
     } else {
       const assistant = await currentDuty(client, signal)
       if (!assistant) throw new BodyError(409, '请先从右上角「更多」菜单设置值日生')
-      if (assistantId !== undefined && String(assistant.id) !== assistantId)
+      if (characterId !== undefined && String(assistant.id) !== characterId)
         throw new BodyError(409, '桌面值日生已变化，请确认后新建')
       signal.throwIfAborted()
       repo.create('', [assistantParticipant(assistant)], null, undefined, id)

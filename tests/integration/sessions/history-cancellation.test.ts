@@ -56,7 +56,7 @@ test('disconnecting an actual WebSocket cancels its batched history read while a
       const socket = new WebSocket(`ws://127.0.0.1:${server.port}/rpc`, [websocketProtocol, tokenProtocolPrefix + config.token])
       sockets.push(socket)
       await once(socket, 'open')
-      await rpc(socket, 'initialize', { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'history-cancel',
+      await rpc(socket, 'initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'history-cancel',
         clientVersion: 'test', capabilities: ['session-events'] })
       return socket
     }

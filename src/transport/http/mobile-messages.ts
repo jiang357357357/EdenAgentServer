@@ -60,14 +60,14 @@ export interface MobileMessage {
   outgoing: boolean
   turn_id?: string | null
   sender_name?: string | null
-  sender_assistant_id?: string | null
+  sender_actor_id?: string | null
   sender_character_id?: number | null
   sender_event_id?: string | null
   created_at: number
   parts: MobilePart[]
 }
 
-function assistantId(value: unknown): string | null {
+function actorId(value: unknown): string | null {
   if (typeof value === 'string') return value || null
   return typeof value === 'number' && Number.isFinite(value) ? String(value) : null
 }
@@ -87,7 +87,7 @@ function stickerMessage(event: DurableEvent, payload: Record<string, unknown>): 
     : typeof part.name === 'string' && part.name.trim() ? part.name : '角色表情'
   const speaker = record(payload.speaker)
   return { id: event.id, text: '[表情]', outgoing: false, created_at: event.createdAt,
-    turn_id: event.turnId, sender_assistant_id: assistantId(speaker.assistantID ?? record(payload.actor).assistantID),
+    turn_id: event.turnId, sender_actor_id: actorId(speaker.actorId ?? record(payload.actor).actorId),
     sender_character_id: sticker?.character_id ?? null, sender_event_id: event.id,
     parts: [{ type: 'sticker', name, ...(sticker ? { asset: event.id, event_id: event.id } : {}) }] }
 }
@@ -144,7 +144,7 @@ export function mobileMessage(event: DurableEvent): MobileMessage[] {
 function projectMessage(event: DurableEvent, payload: Record<string, unknown>,
   message: Record<string, unknown>, parts: MobilePart[], outgoing: boolean): MobileMessage {
   const speaker = record(message.speaker ?? payload.speaker)
-  const name = speaker.characterName ?? speaker.assistantName
+  const name = speaker.characterName ?? speaker.actorName
   const id = payload.messageId ?? payload.messageID
   return {
     id: typeof id === 'string' && id ? id : event.id,
@@ -153,7 +153,7 @@ function projectMessage(event: DurableEvent, payload: Record<string, unknown>,
     outgoing,
     turn_id: event.turnId,
     sender_name: !outgoing && typeof name === 'string' ? name : null,
-    sender_assistant_id: outgoing ? null : assistantId(speaker.assistantID ?? record(payload.actor).assistantID),
+    sender_actor_id: outgoing ? null : actorId(speaker.actorId ?? record(payload.actor).actorId),
     sender_character_id: outgoing ? null : mobileCharacterId(speaker.characterID ?? speaker.characterId),
     sender_event_id: !outgoing && event.kind === 'agent.message_end' ? event.id : null,
     created_at: event.createdAt, parts,

@@ -64,7 +64,7 @@ export class SubagentService {
     const parent = this.sessions.repository.read(input.sessionId)
     if (parent.status !== 'active') throw new Error('Parent session is not active')
     const participants = input.actorId === undefined ? parent.participants : parent.participants.filter(value =>
-      value && typeof value === 'object' && !Array.isArray(value) && String(value.assistantId) === String(input.actorId))
+      value && typeof value === 'object' && !Array.isArray(value) && String(value.actorId) === String(input.actorId))
     if (participants.length > 1 || input.actorId !== undefined && participants.length !== 1) throw new Error('Select one current parent participant before spawning')
     this.repository.capacity(this.repository.parent(parent.id)?.rootSessionId ?? parent.id)
     const child = this.sessions.repository.create(input.taskName, participants,

@@ -13,22 +13,22 @@ import { InputRepository } from '../src/modules/sessions/input/input-repository.
 const modelConfig = { id: 'model', provider: 'test', baseUrl: 'https://model.invalid/v1', contextWindow: 32000, maxTokens: 1024 }
 
 test('multi-actor handoff carries public speaker history into the new actor and later restored turns', { timeout: 60000 }, async t => {
-  const first = await recordedModel([{ text: '{"beats":[{"assistantId":1},{"assistantId":2}]}' },
+  const first = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' },
     { tool: 'schedule_switch', input: { secret: 'PRIVATE_TOOL_ARGUMENT' } }, { text: 'Actor one public reply' }])
   const second = await recordedModel([{ text: 'Actor two public reply' }])
   const next = await recordedModel([{ text: 'New actor greeting' }, { text: 'Continued answer' }])
   t.after(async () => { await Promise.all([first.close(), second.close(), next.close()]) })
   const db = new EdenDatabase(':memory:', 'mon')
   const repository = new SessionRepository(db, 'mon')
-  const session = repository.create('Multi handoff', [{ assistantId: 1 }, { assistantId: 2 }])
+  const session = repository.create('Multi handoff', [{ actorId: 1 }, { actorId: 2 }])
   repository.saveCheckpoint(publicHistoryCheckpoint(session.id, [{ text: 'STALE_SINGLE_CONTEXT' }]), randomUUID())
   const models = new ModelService('mon')
-  models.bindActors(session.id, [first, second].map((model, i) => ({ assistantId: i + 1, characterId: i + 1,
+  models.bindActors(session.id, [first, second].map((model, i) => ({ actorId: i + 1, characterId: i + 1,
     main: { model: model.config, entityId: i + 1, label: 'Actor' } })), first.config)
   const dispatcher = new HandoffDispatcher(repository, models, async () => ({ binding: { model: next.config, entityId: 3, label: 'New' } }))
   const tools = (sessionId: string, turnId: string) => [{ name: 'schedule_switch', revision: 'test', description: 'Schedule',
     parameters: { type: 'object', properties: { secret: { type: 'string' } } }, async execute() {
-      dispatcher.repository.schedule(sessionId, turnId, { assistantId: 3 }); return { privateResult: 'PRIVATE_TOOL_RESULT' }
+      dispatcher.repository.schedule(sessionId, turnId, { actorId: 3, characterId: 3 }); return { privateResult: 'PRIVATE_TOOL_RESULT' }
     } }]
   const coordinator = new CompanionTurnCoordinator(repository, new DirectorRunRepository(repository))
   let sessions = new SessionService(repository, id => models.resolve(id), tools, undefined, new CompanionSessionExtension(coordinator, models, tools), dispatcher)
@@ -41,8 +41,8 @@ test('multi-actor handoff carries public speaker history into the new actor and 
     assert.match(request, /Public user question/)
     assert.match(request, /Actor one public reply/)
     assert.match(request, /Actor two public reply/)
-    assert.match(request, /assistantID.*1/)
-    assert.match(request, /assistantID.*2/)
+    assert.match(request, /actorId.*1/)
+    assert.match(request, /actorId.*2/)
     assert.doesNotMatch(request, /STALE_SINGLE_CONTEXT|PRIVATE_TOOL_ARGUMENT|PRIVATE_TOOL_RESULT/)
     assert.match(JSON.stringify(repository.checkpoint(session.id)), /STALE_SINGLE_CONTEXT/)
     await sessions.close()
@@ -59,7 +59,7 @@ test('multi-actor handoff carries public speaker history into the new actor and 
 test('failed multi-actor handoff commit restores the previous checkpoint and participants', () => {
   const db = new EdenDatabase(':memory:', 'mon')
   const repository = new SessionRepository(db, 'mon')
-  const participants = [{ assistantId: 1 }, { assistantId: 2 }]
+  const participants = [{ actorId: 1 }, { actorId: 2 }]
   const session = repository.create('Rollback history', participants)
   const checkpoint = publicHistoryCheckpoint(session.id, [{ text: 'Original branch' }])
   repository.saveCheckpoint(checkpoint, randomUUID())
@@ -67,7 +67,7 @@ test('failed multi-actor handoff commit restores the previous checkpoint and par
   const handoffs = new HandoffRepository(repository)
   try {
     inputs.enqueue(session.id, 'Switch', 'source'); const source = inputs.claim(session.id)!
-    const job = handoffs.schedule(session.id, source.turnId, { assistantId: 3 })
+    const job = handoffs.schedule(session.id, source.turnId, { actorId: 3, characterId: 3 })
     inputs.finish(source); handoffs.claim(session.id)
     db.connection.exec("CREATE TRIGGER reject_history_commit BEFORE INSERT ON events WHEN NEW.kind='session.assistant_handoff.completed' BEGIN SELECT RAISE(ABORT, 'history commit failure'); END")
     assert.throws(() => new HandoffCommitRepository(repository, handoffs).commit(job.id, modelConfig, 'Internal instruction'), /history commit failure/)

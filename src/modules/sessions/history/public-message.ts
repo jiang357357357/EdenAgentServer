@@ -13,6 +13,6 @@ export function publicMessage(payload: JsonValue): JsonValue {
     const value = object(block)
     return value.type === 'text' && typeof value.text === 'string' ? [value.text] : []
   }).join('\n')
-  const actor = object(wrapper.actor).assistantID ?? wrapper.assistantID
-  return { role: message.role, text, ...(typeof actor === 'string' || typeof actor === 'number' ? { assistantID: actor } : {}) }
+  const actor = object(wrapper.actor).actorId ?? wrapper.actorId
+  return { role: message.role, text, ...(typeof actor === 'string' || typeof actor === 'number' ? { actorId: actor } : {}) }
 }

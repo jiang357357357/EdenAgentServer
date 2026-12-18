@@ -108,7 +108,7 @@ export class CommandService {
     return this.info()
   }
 
-  async execute(snapshot: ReturnType<CommandService['snapshot']>, root: string, command: string, signal: AbortSignal, timeoutMs = 30000) {
+  async execute(snapshot: ReturnType<CommandService['snapshot']>, root: string, command: string, signal: AbortSignal, timeoutMs = 30000, wslLogin = false) {
     signal.throwIfAborted()
     const current = this.snapshot(snapshot.sessionId)
     if (snapshot.generation !== this.generation || snapshot.sessionGeneration !== current.sessionGeneration
@@ -118,7 +118,7 @@ export class CommandService {
     if (snapshot.sessionId) this.activeSessions.set(snapshot.sessionId, (this.activeSessions.get(snapshot.sessionId) ?? 0) + 1)
     try {
       return snapshot.terminal.kind === 'wsl'
-        ? await runWslCommand(root, command, snapshot.terminal.distribution, signal, timeoutMs)
+        ? await runWslCommand(root, command, snapshot.terminal.distribution, signal, timeoutMs, wslLogin)
         : await runHostCommand(root, command, signal, timeoutMs)
     } finally {
       this.active--

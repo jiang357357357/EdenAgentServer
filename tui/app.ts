@@ -267,7 +267,7 @@ export class TuiApp {
     if (!this.connected) return
     void this.models.refresh().catch(() => { /* A missing model is shown when sending or opening /models. */ })
     if (this.config.origin === 'mon') void this.monParticipant().then(participant => {
-      if (!this.current) this.terminal.setAgent(String(participant.assistantName ?? '伊甸园'))
+      if (!this.current) this.terminal.setAgent(String(participant.actorName ?? '伊甸园'))
     }).catch(() => { /* The user can choose an assistant in Core before sending. */ })
   }
 
@@ -276,7 +276,10 @@ export class TuiApp {
   }
 
   private async createSession(title: string): Promise<void> {
-    const participants = this.current?.participants?.length ? this.current.participants
+    const participants = this.current?.participants?.length ? this.current.participants.map(value => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("会话角色资料无效")
+      return value
+    })
       : this.config.origin === 'mon' ? [await this.monParticipant()] : []
     const created = await this.rpc.request('session.create', { title: title || '终端会话', participants })
     await this.listSessions(false)

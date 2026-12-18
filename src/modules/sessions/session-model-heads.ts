@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import type { EdenDatabase } from '@eden/store'
 import type { JsonValue } from '@eden/api'
 
@@ -25,13 +26,13 @@ export class SessionModelHeads {
       FROM session_model_request_heads AS h CROSS JOIN events AS e
       WHERE h.session_id=? AND h.actor_key=? AND h.malformed=0
         AND e.session_id=h.session_id AND e.seq=h.seq`).get(sessionId, String(actorId ?? ''))
-    return row?.context_json == null ? undefined : JSON.parse(String(row.context_json)) as JsonValue
+    return row?.context_json == null ? undefined : parseStoredIdentity(String(row.context_json)) as JsonValue
   }
 
   usagePayload(sessionId: string): JsonValue | undefined {
     const row = this.database.connection.prepare(`SELECT e.payload_json FROM session_model_usage_heads AS h
       CROSS JOIN events AS e WHERE h.session_id=? AND e.session_id=h.session_id AND e.seq=h.seq`).get(sessionId)
-    return row ? JSON.parse(String(row.payload_json)) as JsonValue : undefined
+    return row ? parseStoredIdentity(String(row.payload_json)) as JsonValue : undefined
   }
 
   private assertRequestPayloads(sessionId: string): void {

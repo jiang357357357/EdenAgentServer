@@ -13,9 +13,10 @@ export function captureRoleSkills(names: string[], repository?: SkillRepository)
   if (new Set(names).size !== names.length) throw new Error('Role skill names must be distinct')
   let total = 0
   return names.map(name => {
-    const skill = repository!.read(name)
+    const skill = repository!.read(name, true, { scope: { profile: 'subagent', sourceChannel: 'internal' } })
+    if (skill.standalone || !skill.profiles.includes('subagent')) throw new Error(`Role skill does not declare the subagent profile: ${name}`)
+    if (skill.scopeMismatch) throw new Error(`Role skill is unavailable in internal sessions: ${name}`)
     if (!skill.enabled || !skill.modelInvocable || !skill.available || typeof skill.content !== 'string') throw new Error(`Role skill is unavailable: ${name}; missing tools: ${skill.missingTools.join(', ') || 'none'}`)
-    if (!skill.profiles.includes('subagent')) throw new Error(`Role skill does not declare the subagent profile: ${name}`)
     total += Buffer.byteLength(skill.content)
     if (total > 256 * 1024) throw new Error('Role skill instructions exceed 256 KiB; narrow the skill selection')
     return { name, contentHash: skill.contentHash, workspaceRoot: skill.workspaceRoot, content: skill.content,

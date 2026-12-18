@@ -42,7 +42,7 @@ test('agent authors, tests, activates, and invokes its plugin through durable us
   let pluginLoaded = false
   const router = new RpcRouter('local', { ...pluginRoutes(server.plugins), ...permissionRoutes(server.permissions) })
   const failures: unknown[] = []
-  await router.dispatch({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'test-user', clientVersion: '1', capabilities: [] } })
+  await router.dispatch({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'test-user', clientVersion: '1', capabilities: [] } })
   let first = true
   const unsubscribe = server.sessions.repository.events.subscribe(event => {
     if (event.kind === 'operation.completed' && !pluginLoaded && server.plugins.activations.list().length) {

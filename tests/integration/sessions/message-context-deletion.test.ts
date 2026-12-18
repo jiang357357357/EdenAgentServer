@@ -150,11 +150,11 @@ test('all actor checkpoints and cached public conversation are projected without
   const database = new EdenDatabase(':memory:', 'local'), repository = new SessionRepository(database, 'local')
   const session = repository.create('Actors'), actors = new ActorExecutionService(repository), checkpoints = new ActorCheckpointRepository(repository)
   t.after(async () => { await actors.close(); database.close(); await Promise.all([one.close(), two.close()]) })
-  const plan = parseDirectorPlan(JSON.stringify({ beats: [{ assistantID: 1 }, { assistantID: 2 }] }),
-    [{ assistantId: 1 }, { assistantId: 2 }], 'fixture')
-  const execute = (assistantId: number, text: string, conversation: JsonValue[]) => actors.execute({
+  const plan = parseDirectorPlan(JSON.stringify({ beats: [{ actorId: 1 }, { actorId: 2 }] }),
+    [{ actorId: 1 }, { actorId: 2 }], 'fixture')
+  const execute = (actorId: number, text: string, conversation: JsonValue[]) => actors.execute({
     input: { id: randomUUID(), sessionId: session.id, turnId: randomUUID(), text, state: 'running' }, plan,
-    beatIndex: assistantId - 1, participant: { assistantId }, model: assistantId === 1 ? one.config : two.config,
+    beatIndex: actorId - 1, participant: { actorId }, model: actorId === 1 ? one.config : two.config,
     tools: [], conversation, signal: new AbortController().signal,
   })
   await execute(1, 'USER_FOR_ONE', [])
@@ -255,7 +255,7 @@ test('an explicit runtime entry link distinguishes separate assistant messages w
 })
 
 test('new shared-topic and memory-extraction sources omit deleted replies while keeping the human input and audit', async t => {
-  const f = await fixture(t, [{ text: 'TOPIC_REMOVED' }]), participant = { assistantId: 1, characterId: 10 }
+  const f = await fixture(t, [{ text: 'TOPIC_REMOVED' }]), participant = { actorId: 1, characterId: 10 }
   f.repository.setMetadata(f.session.id, [participant])
   const inputs = new InputRepository(f.database, f.repository.events)
   const accepted = inputs.enqueue(f.session.id, 'TOPIC_USER', randomUUID(), { participants: [participant] })

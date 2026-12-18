@@ -21,7 +21,7 @@ async function fixture(context: test.TestContext) {
   const logger = configureLogging(options), database = new EdenDatabase(':memory:', 'mon')
   context.after(async () => { logger.close(); database.close(); await rm(root, { recursive: true, force: true }) })
   const sessions = new SessionRepository(database, 'mon'), memories = new MemoryRepository(database)
-  const session = sessions.create('memory fixture', [{ assistantId: 1, characterId: 11 }])
+  const session = sessions.create('memory fixture', [{ actorId: 1, characterId: 11 }])
   const inputs = new InputRepository(database, sessions.events)
   inputs.enqueue(session.id, 'PRIVATE_QUERY_CONTENT', 'fixture', { participants: session.participants })
   const input = inputs.claim(session.id)!

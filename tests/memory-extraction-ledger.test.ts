@@ -16,12 +16,12 @@ async function fixture(context: test.TestContext) {
   const sessions = new SessionRepository(db, 'local')
   const inputs = new InputRepository(db, sessions.events)
   let ledger = new MemoryExtractionRepository(db)
-  const participants = [{ assistantId: 1, characterId: 11 }, { assistantId: 2, characterId: 22 }]
+  const participants = [{ actorId: 1, characterId: 11 }, { actorId: 2, characterId: 22 }]
   const session = sessions.create('Extraction source', participants)
   inputs.enqueue(session.id, 'User fact', 'source', { participants })
   const input = inputs.claim(session.id)!
-  for (const assistantID of [1, 2]) sessions.events.append(session.id, input.turnId, 'agent.message_end', {
-    actor: { assistantID }, message: { role: 'assistant', content: [{ type: 'text', text: `Actor ${assistantID} reply` }] },
+  for (const actorId of [1, 2]) sessions.events.append(session.id, input.turnId, 'agent.message_end', {
+    actor: { actorId }, message: { role: 'assistant', content: [{ type: 'text', text: `Actor ${actorId} reply` }] },
   })
   return { sessions, inputs, input, session, get db() { return db }, get ledger() { return ledger },
     reopen() { db.close(); db = new EdenDatabase(filename, 'local'); ledger = new MemoryExtractionRepository(db) } }
@@ -97,7 +97,7 @@ test('whole-input scheduling is atomic, idempotent and skips actors with no publ
   assert.deepEqual(f.ledger.scheduleInput(f.input.id).map(job => job.id), jobs.map(job => job.id))
   const silent = await fixture(context)
   silent.inputs.finish(silent.input)
-  silent.db.connection.prepare("DELETE FROM events WHERE kind='agent.message_end' AND json_extract(payload_json,'$.actor.assistantID')=2").run()
+  silent.db.connection.prepare("DELETE FROM events WHERE kind='agent.message_end' AND json_extract(payload_json,'$.actor.actorId')=2").run()
   assert.deepEqual(silent.ledger.scheduleInput(silent.input.id).map(job => job.actorId), ['1'])
 })
 

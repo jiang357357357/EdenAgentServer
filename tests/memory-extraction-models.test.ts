@@ -18,15 +18,15 @@ async function fixture(context: test.TestContext) {
   const models = new ModelService('mon')
   const resolver = new MemoryExtractionModels(jobs, models)
   const create = (multi: boolean, snapshot?: JsonValue) => {
-    const participants = multi ? [{ assistantId: 1, characterId: 11 }, { assistantId: 2, characterId: 22 }] : [{ assistantId: 1, characterId: 11 }]
+    const participants = multi ? [{ actorId: 1, characterId: 11 }, { actorId: 2, characterId: 22 }] : [{ actorId: 1, characterId: 11 }]
     const session = sessions.create('Extraction models', participants)
     const descriptor = snapshot ?? modelDescriptor(model.config)
     inputs.enqueue(session.id, 'Source user', 'source', { participants, ...(multi ? {
-      companion: { actors: [{ assistantId: '1', model: descriptor }, { assistantId: '2', model: { ...modelDescriptor(model.config), id: 'other' } }] },
+      companion: { actors: [{ actorId: '1', model: descriptor }, { actorId: '2', model: { ...modelDescriptor(model.config), id: 'other' } }] },
     } : { model: descriptor }) })
     const input = inputs.claim(session.id)!
     sessions.events.append(session.id, input.turnId, 'agent.message_end', {
-      actor: { assistantID: 1 }, message: { role: 'assistant', content: [{ type: 'text', text: 'Final reply' }] },
+      actor: { actorId: 1 }, message: { role: 'assistant', content: [{ type: 'text', text: 'Final reply' }] },
     })
     inputs.finish(input)
     return jobs.schedule(input.id, 1)!
@@ -55,12 +55,12 @@ test('multi source resolves its actor rather than the single or director model a
   const job = f.create(true)
   f.models.bind(job.sessionId, { model: f.model.config, entityId: 1, label: 'wrong slot' })
   await assert.rejects(f.resolver.resolve(job, f.signal), /not restored/)
-  f.models.bindActors(job.sessionId, [1, 2].map(assistantId => ({ assistantId, characterId: assistantId * 11,
-    main: { model: { ...f.model.config, id: assistantId === 1 ? f.model.config.id : 'other' }, entityId: assistantId, label: 'actor' },
+  f.models.bindActors(job.sessionId, [1, 2].map(actorId => ({ actorId, characterId: actorId * 11,
+    main: { model: { ...f.model.config, id: actorId === 1 ? f.model.config.id : 'other' }, entityId: actorId, label: 'actor' },
   })), { ...f.model.config, id: 'director-only' })
   assert.equal((await f.resolver.resolve(job, f.signal)).id, f.model.config.id)
-  f.db.connection.prepare('UPDATE inputs SET metadata_json=? WHERE id=?').run(JSON.stringify({ participants: [{ assistantId: 1, characterId: 11 }, { assistantId: 2, characterId: 22 }],
-    companion: { actors: [{ assistantId: '2', model: modelDescriptor(f.model.config) }] },
+  f.db.connection.prepare('UPDATE inputs SET metadata_json=? WHERE id=?').run(JSON.stringify({ participants: [{ actorId: 1, characterId: 11 }, { actorId: 2, characterId: 22 }],
+    companion: { actors: [{ actorId: '2', model: modelDescriptor(f.model.config) }] },
   }), job.inputId)
   await assert.rejects(f.resolver.resolve(job, f.signal), /missing or ambiguous/)
 })

@@ -81,7 +81,7 @@ const knownFailures: Record<string, string> = {
     'Self-awake job owner mismatch': 'job_owner_mismatch',
     'Idempotency key was used with a different request': 'idempotency_conflict',
     'Selected Mon model is inactive': 'model_inactive',
-    'Mon Core 当前没有可用的默认助手，请先在助手管理中设置。': 'assistant_not_configured',
+    'Mon Core 当前没有可用的默认角色，请先在 Web 设置中选择角色。': 'assistant_not_configured',
     'Core 模型目录数据格式不兼容，请检查 Core 的模型配置。': 'model_catalog_schema',
     'Core service token response is empty': 'core_service_token_empty',
     'Core service token response is too large': 'core_service_token_too_large',

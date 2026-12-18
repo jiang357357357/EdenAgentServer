@@ -27,7 +27,7 @@ async function fixture(t: test.TestContext) {
     repository.install(preview.previewID)
   }
   await install(['user_chat', 'subagent']); await service.start()
-  const tools = (profile = 'user_chat') => skillTools(service, permissions, session.id, session.id, profile)
+  const tools = (profile = 'user_chat') => skillTools(service, permissions, session.id, session.id, { profile, sourceChannel: profile === 'user_chat' ? 'app' : 'internal' })
   return { service, repository, permissions, install, tools, context: { callId: 'skill-call', signal: new AbortController().signal } }
 }
 

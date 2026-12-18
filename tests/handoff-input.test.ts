@@ -14,14 +14,14 @@ test('internal handoff input executes without becoming a public or future model 
   const repository = new SessionRepository(db, 'mon')
   const coreBaseUrl = 'http://127.0.0.1:1', userId = 'handoff-test-account'
   const session = withAccount({ coreBaseUrl, userId, key: accountKey(coreBaseUrl, userId) },
-    () => repository.create('Internal handoff', [{ assistantId: 1 }]))
+    () => repository.create('Internal handoff', [{ actorId: 1 }]))
   const inputs = new InputRepository(db, repository.events)
   const handoffs = new HandoffRepository(repository)
   let service = new SessionService(repository, model.config)
   try {
     inputs.enqueue(session.id, 'Switch assistant', 'source')
     const source = inputs.claim(session.id)!
-    const handoff = handoffs.schedule(session.id, source.turnId, { assistantId: 2 })
+    const handoff = handoffs.schedule(session.id, source.turnId, { actorId: 2, characterId: 2 })
     inputs.finish(source); handoffs.claim(session.id)
     const committed = new HandoffCommitRepository(repository, handoffs).commit(handoff.id, model.config, 'PRIVATE_INTERNAL_GREETING')
     for (const event of committed.events) repository.events.publish(event)

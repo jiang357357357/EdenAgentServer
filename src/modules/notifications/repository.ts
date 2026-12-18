@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { accountFilter } from '../accounts/index.ts'
 import { randomUUID } from 'node:crypto'
 import { desktopReminderCreateSchema, desktopReminderSchema, desktopReminderIdSchema, desktopReminderListSchema, toJson } from '@eden/api'
@@ -17,8 +18,8 @@ export class DesktopReminderRepository {
       const id = randomUUID(), now = Date.now()
       const participant = session.participants[0]
       const author = participant && typeof participant === 'object' && !Array.isArray(participant)
-        ? { assistantId: participant.assistantId ?? null, characterId: participant.characterId ?? null,
-          assistantName: participant.assistantName ?? '', characterName: participant.characterName ?? '' } : {}
+        ? { actorId: participant.actorId ?? null, characterId: participant.characterId ?? null,
+          actorName: participant.actorName ?? '', characterName: participant.characterName ?? '' } : {}
       this.sessions.database.connection.prepare(`INSERT INTO desktop_reminders(id,session_id,turn_id,title,message,state,author_json,operation_key,created_at)
         VALUES(?,?,?,?,?,'pending',?,?,?)`).run(id, sessionId, turnId, input.title, input.message, JSON.stringify(author), operationKey, now)
       const reminder = this.read(id)
@@ -34,7 +35,7 @@ export class DesktopReminderRepository {
     if (!row) throw new Error('Desktop reminder not found')
     this.sessions.ownership.assert(String(row.session_id))
     return desktopReminderSchema.parse({ id: row.id, sessionId: row.session_id, turnId: row.turn_id, title: row.title, message: row.message,
-      state: row.state, author: JSON.parse(String(row.author_json)), createdAt: row.created_at, displayedAt: row.displayed_at, closedAt: row.closed_at })
+      state: row.state, author: parseStoredIdentity(String(row.author_json)), createdAt: row.created_at, displayedAt: row.displayed_at, closedAt: row.closed_at })
   }
 
   list(raw: unknown) {

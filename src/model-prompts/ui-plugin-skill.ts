@@ -2,10 +2,10 @@ export const UI_PLUGIN_SKILL_GUIDE = {
   name: 'eden-ui-development',
   displayName: '前端插件开发',
   description: '开发 Eden 应用插件：按需组合交互 UI、连接器或 MCP 后端，完成编写、安装、会话绑定和业务验证。',
-  tools: ['manage_ui_plugins', 'manage_plugin_packages', 'manage_connector_plugins', 'build_connector_plugin', 'manage_plugin_grants', 'manage_connector_instances', 'list_connectors', 'query_connector', 'execute_connector',
-    'read_connector_events', 'call_mcp_tool', 'read_file', 'write_file', 'edit_file', 'exec_command'],
   profiles: ['user_chat'],
   content: `# 插件开发：界面、连接器和业务后端
+
+按任务需要选择当前会话的工具。阅读现有代码用 read_file，修改用 edit_file，新建文件用 write_file。需要执行构建或测试时再用 exec_command。
 
 用于开发当前 Eden 应用的插件，包括单独的 UI、单独的连接器以及 UI 与业务后端的组合。保留原技能名 eden-ui-development，便于已有配置和调用继续使用。若用户要的是独立网页、已有站点或源码工程，按所选工作区完成对应交付；不要自行改成应用内插件。
 
@@ -15,6 +15,8 @@ export const UI_PLUGIN_SKILL_GUIDE = {
 统一插件包可以包含多个组件；技能只是操作说明，不创建组件或自动接通数据。UI、连接器与 MCP 的职责和权限各自独立。单独开发连接器时跳过界面设计和 UI 文件；组合开发时让界面和智能体访问同一个真实业务实例，不用前端局部状态代替服务端状态。
 
 ## 确定界面和交互
+
+为扩展自主选择与用途匹配的图标，遵循用户指定的风格。先用 manage_ui_plugins 的 describe 查看 extensions.icons。通常直接在 plugin.json 写 "icon":"lucide:calendar" 这样的包默认值。需要原创图标时，用 write_file 制作包内静态 SVG，彩色图标可用 PNG。ui.json 的视图、命令和菜单可分别指定 icon。活动栏菜单写明对应 view，以便图标和选中状态与视图一致。安装后检查活动栏、工具栏及标签页的实际显示。
 
 根据用户要完成的操作选择位置：随聊天使用的小工具适合侧边面板，需要完整空间的流程适合独立页面，展示或操作某次工具结果适合工具卡片。沿用用户明确指定的位置；只有影响实现的关键条件缺失时才询问。
 先确定界面要展示的数据、用户可以执行的操作，以及成功、加载中、空状态和失败时的反馈。布局、颜色和交互可以自主设计，默认与当前主题协调，保留返回或关闭入口，提供清楚的控件标签和键盘操作。

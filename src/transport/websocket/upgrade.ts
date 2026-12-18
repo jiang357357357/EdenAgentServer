@@ -15,6 +15,7 @@ import { reminderEventNotifier } from "./reminder-event-notifier.ts"
 import { sendWebsocketEvent } from "./event-sender.ts"
 import { assertSessionChannel } from "./session-channel.ts"
 import { RpcRequestQueue } from "./request-queue.ts"
+import { browserHostRoutes } from "../rpc/browser-host.routes.ts"
 
 function assertAdmission(config: ServerConfig): void {
   if (maintenanceActive(config.monWorkspaceRoot)) throw new Error('当前安装正在维护')
@@ -52,7 +53,7 @@ export function attachWebsocket(
       return
     }
     if (!voice) {
-      websocket.handleUpgrade(request, socket, head, (client) => websocket.emit("connection", client))
+      websocket.handleUpgrade(request, socket, head, (client) => websocket.emit("connection", client, request))
       return
     }
     const encoded = (request.headers["sec-websocket-protocol"] ?? "")
@@ -75,11 +76,15 @@ export function attachWebsocket(
       })
   })
   const capacity = { active: 0 }
-  websocket.on("connection", (client) => connectRpc(client, config, resolve, capacity))
+  websocket.on("connection", (client, request) => {
+    const remote = request.socket.remoteAddress
+    const desktop = !request.headers.origin && Boolean(remote && /^(::1|(?:::ffff:)?127\.0\.0\.1)$/i.test(remote))
+    connectRpc(client, config, resolve, capacity, desktop)
+  })
   return websocket
 }
 
-function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: string) => Promise<RuntimeScope>, capacity: { active: number }) {
+function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: string) => Promise<RuntimeScope>, capacity: { active: number }, desktop: boolean) {
   const lifetime = new AbortController()
   let router: RpcRouter | undefined,
     initialized = false
@@ -87,6 +92,7 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
   let releaseSharedWorkspace: (() => void) | undefined
   let eventDelivery: AccountEventDelivery | undefined
   let beginEvents: (() => void) | undefined
+  let closeBrowserHost: (() => void) | undefined
   const sendSerialized = (serialized: string) => {
     if (client.readyState !== WebSocket.OPEN) return
     if (client.bufferedAmount > 4 * 1024 * 1024) {
@@ -98,6 +104,8 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
   }
   const send = (value: unknown) => sendSerialized(JSON.stringify(value))
   const bind = async (token: string, input: ReturnType<typeof initializeSchema.parse>, signal: AbortSignal) => {
+    const browserMode = input.eventMode === 'browser'
+    if (browserMode && !desktop) throw new Error('工作台浏览器需要本机桌面连接')
     const runtime = await resolve(token)
     signal.throwIfAborted()
     if (client.readyState !== WebSocket.OPEN) throw new Error("Connection closed during account initialization")
@@ -122,8 +130,16 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
       if (input.afterSeq !== undefined && BigInt(input.afterSeq) > latest) throw new Error("Session cursor is ahead of the durable history")
       return input.afterSeq ?? String(latest)
     }) : undefined
-    const handlers: Record<string, RpcRoute> = { ...sessionRoutes(runtime.services.sessions, lifetime.signal), ...runtime.routes,
-      ...pluginUiRoutes(runtime.services.pluginUi, lifetime.signal) }
+    const browserHost = browserMode ? runtime.services.desktopBrowser.attach(
+      message => send({ jsonrpc: '2.0', ...message }),
+      id => {
+        try { runtime.services.repository.readMetadata(id); return true }
+        catch { return false }
+      }) : undefined
+    closeBrowserHost = browserHost?.close
+    const handlers: Record<string, RpcRoute> = browserHost ? browserHostRoutes(browserHost) :
+      { ...sessionRoutes(runtime.services.sessions, lifetime.signal), ...runtime.routes,
+        ...pluginUiRoutes(runtime.services.pluginUi, lifetime.signal) }
     const routes = Object.fromEntries(
       Object.entries(handlers).map(([method, handler]) => [
         method,
@@ -149,7 +165,7 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
             signal?.throwIfAborted()
             if (account.account?.key !== runtime.config.account?.key) throw new Error("Account runtime mismatch")
             if (client.readyState !== WebSocket.OPEN) throw new Error("Connection closed during account initialization")
-            if (!sessionId) releaseSharedWorkspace = runtime.services.sharedWorkspace.attach(async () => {
+            if (!sessionId && !browserMode) releaseSharedWorkspace = runtime.services.sharedWorkspace.attach(async () => {
               await account.refresh()
               if (client.readyState !== WebSocket.OPEN || !account.account) throw new Error("Account connection closed")
               return { accountKey: account.account.key, coreBaseUrl: account.account.coreBaseUrl, token }
@@ -163,6 +179,7 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
         if (initialized && account.account)
           void delivery.refresh().catch(() => {}) // Delivery closes and clears queued events on failure.
       }, 30000)
+    if (browserMode) return next
     const discovered = new Set<string>()
     const notifyReminder = reminderEventNotifier(config.origin, () => delivery.refresh(),
       () => initialized && !lifetime.signal.aborted, send)
@@ -189,6 +206,8 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
     return next
   }
   const releaseBinding = () => {
+    closeBrowserHost?.()
+    closeBrowserHost = undefined
     eventDelivery?.dispose()
     eventDelivery = undefined
     unsubscribe?.()

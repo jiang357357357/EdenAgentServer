@@ -35,7 +35,7 @@ test('HTTP upload and authenticated RPC accept attachment-only input, execute fi
   const connect = async () => {
     client = new WebSocket(`ws://127.0.0.1:${server.port}/rpc`, [websocketProtocol, tokenProtocolPrefix + config.token])
     await new Promise<void>((resolve, reject) => { client!.once('open', resolve); client!.once('error', reject) })
-    const initialized = await rpc(client, 'initialize', { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'attachment-test', clientVersion: '1', capabilities: [] })
+    const initialized = await rpc(client, 'initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'attachment-test', clientVersion: '1', capabilities: [] })
     assert.equal(initialized.error, null)
     return client
   }

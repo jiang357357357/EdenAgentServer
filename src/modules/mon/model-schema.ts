@@ -16,9 +16,28 @@ export const coreAssistantSchema = z.object({ id: coreIdSchema, name: z.string()
 export const coreSettingsSchema = z.object({ default_model: z.preprocess(value => typeof value === 'string' && !value.trim() ? null : value, coreIdSchema.nullish()) }).passthrough()
 export type CoreEntity = z.infer<typeof coreEntitySchema>
 
+/** Historical Agent actor keys are session-local. Never use them to look up a different Core character. */
+const storedCharacter = z.object({
+  characterId: coreIdSchema.nullish(),
+  profile: z.object({ character: z.object({ id: coreIdSchema.nullish() }).nullish() }).nullish(),
+})
+
+export function participantCharacterId(value: unknown) {
+  const actor = storedCharacter.parse(value)
+  const profileId = actor.profile?.character?.id
+  if (actor.characterId != null && profileId != null && String(actor.characterId) !== String(profileId))
+    throw new Error('角色编号与会话资料不一致，请重新选择角色。')
+  const id = actor.characterId ?? profileId
+  if (id == null) throw new Error('此会话缺少角色编号，请重新选择角色。')
+  return id
+}
+
 export function parseCoreAssistant(raw: unknown, expectedId?: string | number) {
   const assistant = coreAssistantSchema.parse(raw)
-  if (expectedId !== undefined && String(assistant.id) !== String(expectedId)) throw new Error('Mon assistant detail identity mismatch')
+  if (String(assistant.id) !== String(assistant.character.id)
+      || (expectedId !== undefined && String(assistant.id) !== String(expectedId))) {
+    throw new Error('Mon character detail identity mismatch')
+  }
   return assistant
 }
 

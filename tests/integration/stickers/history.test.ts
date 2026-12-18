@@ -14,11 +14,11 @@ function fixture(t: TestContext) {
   const database = new EdenDatabase(':memory:', 'local'); t.after(() => database.close())
   const repository = new SessionRepository(database, 'local'), session = repository.create('Sticker history'), turn = randomUUID()
   const message = (role: string, text: string, actor?: number) => repository.events.append(session.id, turn, 'agent.message_end', {
-    messageId: randomUUID(), ...(actor ? { actor: { assistantID: actor } } : {}),
-    message: { role, content: [{ type: 'text', text }], ...(actor ? { speaker: { assistantID: actor, assistantName: `Actor ${actor}` } } : {}) },
+    messageId: randomUUID(), ...(actor ? { actor: { actorId: actor } } : {}),
+    message: { role, content: [{ type: 'text', text }], ...(actor ? { speaker: { actorId: actor, actorName: `Actor ${actor}` } } : {}) },
   })
   const sticker = (actor?: number, standalone = false) => repository.events.append(session.id, turn, 'character.sticker.sent', {
-    ...(actor ? { actor: { assistantID: actor } } : {}), ...(standalone ? { presentation: 'standalone.v1' } : {}),
+    ...(actor ? { actor: { actorId: actor } } : {}), ...(standalone ? { presentation: 'standalone.v1' } : {}),
     part: { type: 'sticker', stickerId: 7, characterId: 9, name: '历史表情', url: imageUrl, alt: '测试表情' },
   })
   return { database, repository, session, turn, message, sticker, deletion: new MessageDeletion(repository) }

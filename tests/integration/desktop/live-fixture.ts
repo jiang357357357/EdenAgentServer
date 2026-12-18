@@ -45,7 +45,7 @@ export async function liveDesktopFixture() {
       inputEvents.push({ at: Date.now(), stop, windowId, source }); callback(stop, windowId, source)
     }) })
     const sessions = new SessionRepository(database, 'local')
-    const session = sessions.create(title, [{ assistantId: 1 }], null)
+    const session = sessions.create(title, [{ actorId: 1 }], null)
     const permissions = new PermissionService(database, sessions.events); permissions.setMode('full_access')
     const blobs = new BlobService(path.join(root, 'blobs'), new BlobRepository(database))
     service = new DesktopService(database, sessions, blobs, path.join(root, 'broker'), true)

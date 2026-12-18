@@ -10,12 +10,12 @@ test('ESP contact commands bind the session assistant before contacting Core', a
   const signal = new AbortController().signal
   let resolvedClient = false
   await assert.rejects(issueEsp32Command(() => { resolvedClient = true; return client },
-    { action: 'message.send', arguments: { assistant_id: 999 } }, () => undefined, signal), /Core 助手身份/)
+    { action: 'message.send', arguments: { character_id: 999 } }, () => undefined, signal), /Core 角色身份/)
   assert.equal(resolvedClient, false)
-  const command = { action: 'message.send', arguments: { assistant_id: 999, text: 'hello' } }
+  const command = { action: 'message.send', arguments: { character_id: 999, text: 'hello' } }
   await issueEsp32Command(() => client, command, () => '123', signal)
-  assert.deepEqual(sent[0], { action: 'message.send', arguments: { assistant_id: 123, text: 'hello' } })
-  assert.equal(command.arguments.assistant_id, 999)
+  assert.deepEqual(sent[0], { action: 'message.send', arguments: { character_id: 123, text: 'hello' } })
+  assert.equal(command.arguments.character_id, 999)
   await issueEsp32Command(() => client, { action: 'volume.set', arguments: { value: 10 } },
     () => { throw new Error('Non-contact commands must not resolve an assistant') }, signal)
   assert.equal(sent.length, 2)

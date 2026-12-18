@@ -104,7 +104,7 @@ export class VoiceCallService {
     const participant = people.find(person => configId(person.ttsConfigId) !== null) ?? people[0] ?? {}
     const tts = local ? 0 : configId(participant.ttsConfigId)
     if (tts === null) throw new VoiceCallRejected(409, '接听角色尚未配置语音合成')
-    const assistant = participant.assistantId
+    const assistant = participant.actorId
     const model = people.length > 1 && (typeof assistant === 'number' || typeof assistant === 'string')
       ? this.models.resolveActorModel(sessionId, assistant) : this.models.resolve(sessionId)
     if (!model) throw new VoiceCallRejected(409, '接听角色尚未配置可用模型')

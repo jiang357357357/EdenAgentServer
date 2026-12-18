@@ -15,7 +15,7 @@ export const skillExecutionResult: ModelResult = (value, _input, hidden) => fiel
   ['skill', 'tool', 'output'], hidden, ['revision'])
 
 export const createdSkillResult: ModelResult = (value, _input, hidden) => fields(value,
-  ['name', 'description', 'content', 'tools', 'files', 'enabled', 'available', 'missingTools', 'modelInvocable', 'profiles', 'scope'],
+  ['name', 'description', 'content', 'tools', 'files', 'enabled', 'available', 'missingTools', 'modelInvocable', 'profiles', 'scope', 'kind', 'passed'],
   hidden, ['contentHash', 'previewID', 'previewId', 'revision'])
 
 export const connectorListResult: ModelResult = (value, _input, hidden) => {

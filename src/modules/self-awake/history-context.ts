@@ -23,7 +23,7 @@ export class SelfAwakeHistory {
       const full = input.includeContent && Boolean(input.query)
       return toJson({ section: input.section, source: 'agent.diaries', scope: view, count, totalCount, hasMore: count > rows.length,
         contentMode: full ? 'full' : 'directory', ...(input.includeContent && !input.query ? { contentReason: SELF_AWAKE_HISTORY_NOTES.query } : {}),
-        diaries: rows.map(row => ({ id: String(row.id), assistantId: String(row.assistant_id), characterId: String(row.character_id),
+        diaries: rows.map(row => ({ id: String(row.id), actorId: String(row.actor_id), characterId: String(row.character_id),
           title: String(row.title), createdAt: Number(row.created_at),
           ...(full ? { content: String(row.content) } : { contentAvailable: Boolean(row.content) }) })),
         ...(count === 0 ? { emptyReason: totalCount ? 'no_matching_diaries' : 'no_diaries_in_scope' } : {}),

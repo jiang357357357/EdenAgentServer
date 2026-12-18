@@ -23,7 +23,7 @@ test('real host reads the memory guide, approves a write, unloads instructions a
   })
   // Background extraction has separate fixtures; these replies cover only memory tool execution.
   await server.memoryExtractions.close()
-  const session = server.sessions.repository.create('基础技能真实链路', [{ assistantId: 1, characterId: 7 }])
+  const session = server.sessions.repository.create('基础技能真实链路', [{ actorId: 1, characterId: 7 }])
   let approvals = 0
   server.sessions.repository.events.subscribe(event => {
     if (event.kind !== 'permission.requested') return

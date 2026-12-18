@@ -1,3 +1,4 @@
+import { participantCharacterId } from '../mon/index.ts'
 import { configuredModelSchema } from '@eden/api'
 import type { SessionRepository, SessionBoundary } from '../sessions/index.ts'
 import type { ModelService, ModelBinding, ModelBindingRepository } from '../models/index.ts'
@@ -6,7 +7,7 @@ import { HandoffCommitRepository } from './commit-repository.ts'
 import { HANDOFF_CONTEXT_INSTRUCTION } from '../../model-prompts/handoff.ts'
 
 export interface PreparedHandoff { binding: ModelBinding; visionBinding?: ModelBinding | undefined }
-export type PrepareHandoff = (sessionId: string, assistantId: string | number, signal: AbortSignal) => Promise<PreparedHandoff | undefined>
+export type PrepareHandoff = (sessionId: string, characterId: string | number, signal: AbortSignal) => Promise<PreparedHandoff | undefined>
 
 export class HandoffDispatcher implements SessionBoundary {
   readonly repository: HandoffRepository
@@ -26,7 +27,8 @@ export class HandoffDispatcher implements SessionBoundary {
     let prepared: PreparedHandoff | undefined
     try {
       signal.throwIfAborted()
-      prepared = await this.prepare(sessionId, job.participant.assistantId, signal)
+      const role = participantCharacterId(job.participant)
+      prepared = await this.prepare(sessionId, role, signal)
       signal.throwIfAborted()
     } catch {
       if (signal.aborted) { this.repository.release(job.id); return false }

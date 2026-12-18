@@ -14,8 +14,10 @@ import { desktopResult } from './desktop-results.ts'
 /** These tools already construct business-only results. Their bodies remain opaque. */
 const businessTools = new Set(['manage_ui_plugins', 'manage_plugin_packages', 'manage_plugin_grants', 'manage_connector_instances', 'build_connector_plugin', 'request_user_input', 'list_tools', 'load_tools', 'unload_tools',
   'list_skills', 'read_skill', 'load_skill', 'unload_skill', 'read_skill_file',
+  'create_tool', 'update_skill', 'update_tool', 'test_tool', 'manage_capabilities',
   'list_directory', 'search_files', 'exec_command', 'web_search', 'web_fetch', 'web_find',
   'analyze_screen', 'capture_camera', 'browser_inspect', 'list_contact_channels',
+  'list_browser_tabs', 'open_browser_tab', 'read_browser_tab', 'operate_browser_tab',
   'desktop_list_windows', 'desktop_observe', 'desktop_read_text', 'desktop_click', 'desktop_type', 'desktop_key',
   'desktop_scroll', 'desktop_drag', 'desktop_window', 'desktop_launch',
   'query_connector', 'execute_connector', 'list_mcp_capabilities', 'call_mcp_tool', 'read_mcp_resource',
@@ -55,7 +57,7 @@ for (const name of [...cuaToolNames.map(name => `cua_${name}`), 'desktop_list_wi
   projections[name] = (value, input) => desktopResult(name, value, input)
 
 export function toolModelResult(name: string, source?: string): ModelResult | undefined {
-  if (source === 'skill') return skillExecutionResult
+  if (source === 'skill' || source === 'custom') return skillExecutionResult
   if (source === 'mcp') return mcpBusinessResult
   if (source === 'plugin') return businessContent
   return Object.hasOwn(projections, name) ? projections[name] : businessTools.has(name) ? businessContent : undefined
@@ -68,7 +70,7 @@ function historicalSkillEnvelope(name: string, result: JsonValue) {
 }
 
 export function historicalModelResult(name: string, result: JsonValue, source?: string): ModelResult | undefined {
-  if (source === 'skill') return skillExecutionResult
+  if (source === 'skill' || source === 'custom') return skillExecutionResult
   if (source === 'mcp') return mcpBusinessResult
   if (source === 'plugin') return businessContent
   const known = toolModelResult(name.startsWith('eden_') ? name.slice(5) : name)

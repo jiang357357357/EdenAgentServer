@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { attachmentSnapshotsSchema } from '@eden/api'
 import type { AttachmentSnapshot } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
@@ -7,10 +8,10 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 function identity(metadata: Record<string, unknown>, actorId?: string | number) {
   const actors = Array.isArray(metadata.participants) ? metadata.participants.map(object) : []
   const actor = actorId === undefined ? (actors.length === 1 ? actors[0] : undefined)
-    : actors.find(value => String(value.assistantId ?? value.assistantID) === String(actorId))
+    : actors.find(value => String(value.actorId) === String(actorId))
   const character = actor?.characterId ?? actor?.characterID
   return { audience: attachmentAudienceKey(metadata),
-    actor: actor ? JSON.stringify([actor.assistantId ?? actor.assistantID, character ?? null]) : undefined }
+    actor: actor ? JSON.stringify([actor.actorId, character ?? null]) : undefined }
 }
 
 export interface HistoricalAttachment extends AttachmentSnapshot { receivedAt: number }
@@ -21,7 +22,7 @@ export function historicalAttachments(database: EdenDatabase, sessionId: string,
     JOIN sessions s ON s.id=i.session_id JOIN session_classification c ON c.session_id=i.session_id
     WHERE i.session_id=? AND i.turn_id=? AND i.state='running' AND s.status='active'`).get(sessionId, turnId)
   if (!current) throw new Error('Attachment access requires the active input in this session')
-  const metadata = object(JSON.parse(String(current.metadata_json))), channel = object(metadata.channelContext)
+  const metadata = object(parseStoredIdentity(String(current.metadata_json))), channel = object(metadata.channelContext)
   const environment = object(metadata.environment), scope = identity(metadata, actorId)
   if (current.source_channel === 'douyin' && (metadata.sourceChannel !== 'douyin' || typeof channel.senderId !== 'string' || !channel.senderId || !scope.actor))
     throw new Error('无法确认历史附件的发送者和角色范围，请重新附上文件')
@@ -32,7 +33,7 @@ export function historicalAttachments(database: EdenDatabase, sessionId: string,
     AND state='completed' AND kind='prompt' ORDER BY rowid DESC`).iterate(sessionId, current.position!)
   return (function* () {
     for (const row of rows) {
-      const previous = object(JSON.parse(String(row.metadata_json))), candidate = identity(previous, actorId)
+      const previous = object(parseStoredIdentity(String(row.metadata_json))), candidate = identity(previous, actorId)
       if (previous.job || candidate.audience !== scope.audience || candidate.actor !== scope.actor) continue
       for (const attachment of attachmentSnapshotsSchema.parse(previous.attachments ?? []))
         yield { ...attachment, receivedAt: Number(row.created_at) }

@@ -14,8 +14,8 @@ import { sharedGroupRoleChanged } from '../../model-prompts/qq-shared-history.ts
 
 const qq = z.string().regex(/^\d{5,20}$/)
 const scope = { user_id: z.string(), bot_qq: qq, group_qq: qq, contact_qq: qq }
-const author = { assistant_id: z.number().int().positive(), character_id: z.number().int().positive() }
-const submit = z.object({ ...scope, ...author, schema_version: z.literal('qq-group-turn.v5'),
+const author = { character_id: z.number().int().positive() }
+const submit = z.object({ ...scope, ...author, schema_version: z.literal('qq-group-turn.v6'),
   message_id: z.string().min(1).max(128), text: z.string().trim().min(1).max(4000),
   context: qqSharedContextSchema, attachments: attachmentRefsSchema.max(QQ_FILE_MAX_ATTACHMENTS).default([]),
   quoted_message_id: z.string().min(1).max(128).optional(), allow_actions: z.boolean().optional(),
@@ -112,8 +112,8 @@ export class QqSharedBridge {
     if (previous) {
       const session = withAccount(account, () => this.sessions.repository.read(previous))
       if (session.status !== 'active') throw new Error('Shared group session is closed')
-      const participant = session.participants[0] as { assistantId?: unknown; characterId?: unknown }
-      if (String(participant?.assistantId) === String(input.assistant_id) && String(participant?.characterId) === String(input.character_id)) return previous
+      const participant = session.participants[0] as { characterId?: unknown }
+      if (String(participant?.characterId) === String(input.character_id)) return previous
       if (this.sessions.isRunning(previous) || this.database.connection.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running')").get(previous))
         throw new Error('Finish queued group inputs before changing its character')
       const loaded = await this.author(input)
@@ -133,12 +133,12 @@ export class QqSharedBridge {
     } catch (error) { await withAccount(account, () => this.sessions.endSession(session.id, 'closed')); throw error }
   }
 
-  private async author(input: { assistant_id: number; character_id: number }) {
+  private async author(input: { character_id: number }) {
     const token = await acquireMonServiceToken(this.identity, this.signal)
     const client = new MonClient(this.identity.coreBaseUrl, token)
-    const catalog = await loadMonCatalog(client, input.assistant_id, this.signal)
+    const catalog = await loadMonCatalog(client, input.character_id, this.signal)
     if (!catalog.binding || String(catalog.catalog.character.id) !== String(input.character_id)) throw new Error('QQ group character has no available model')
-    const participant = assistantParticipant(await client.get(`/api/assistants/${input.assistant_id}/`, this.signal))
+    const participant = assistantParticipant(await client.get(`/api/agent/characters/${input.character_id}/`, this.signal))
     if (!participant || typeof participant !== 'object' || Array.isArray(participant) || String(participant.characterId) !== String(input.character_id))
       throw new Error('QQ group character changed during binding')
     return { token, participant }

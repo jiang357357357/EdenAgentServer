@@ -35,6 +35,6 @@ export const handoffResult: ModelResult = (value, _input, hidden) => {
   const raw = resultObject(value)
   const row = fields(raw, ['historyPreserved', 'effectiveFrom', 'status'], hidden, ['jobId'])
   if (raw.assistant) row.assistant = assistantSummary(raw.assistant)
-  if (raw.participant) row.participant = fields(raw.participant, ['assistantId', 'assistantName', 'characterId', 'characterName'])
+  if (raw.participant) row.participant = fields(raw.participant, ['actorId', 'actorName', 'characterId', 'characterName'])
   return row
 }

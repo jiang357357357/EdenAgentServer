@@ -32,7 +32,7 @@ export async function sharedFixture(scripts: Parameters<typeof recordedModel>[0]
   configure?: () => Promise<unknown>) {
   const database = new EdenDatabase(':memory:', 'mon'), repository = new SessionRepository(database, 'mon')
   const model = await recordedModel(scripts)
-  const session = withAccount(account, () => repository.create('QQ 群聊', [{ assistantId: 1, characterId: 2,
+  const session = withAccount(account, () => repository.create('QQ 群聊', [{ actorId: 1, characterId: 2,
     profile: { character: { name: 'Alice', system_prompt: '你是群聊助手 Alice。根据真实发言人回答问题。' } } }], environment,
     { purpose: 'user_chat', sourceChannel: 'qq' }))
   new QqSharedRepository(database).bind(session.id, '100001', '300001')
@@ -45,8 +45,8 @@ export async function sharedFixture(scripts: Parameters<typeof recordedModel>[0]
 }
 
 export function groupInput(sequence: number, operator = '200001', previous: string | null = null) {
-  return { user_id: '7', bot_qq: '100001', group_qq: '300001', contact_qq: operator, assistant_id: 1, character_id: 2,
-    schema_version: 'qq-group-turn.v5', message_id: `native-${sequence}`, text: `第 ${sequence} 个问题`,
+  return { user_id: '7', bot_qq: '100001', group_qq: '300001', contact_qq: operator, character_id: 2,
+    schema_version: 'qq-group-turn.v6', message_id: `native-${sequence}`, text: `第 ${sequence} 个问题`,
     context: { schema_version: 'qq-group-shared.v1', bot_qq: '100001', group_qq: '300001', operator_qq: operator,
       speaker_name: operator === '200001' ? 'A' : 'B', speaker_permission: operator === '200001' ? 'super_admin' : 'allowed',
       source_key: `core-${sequence}`, sequence, previous_source_key: previous, messages: [] } }

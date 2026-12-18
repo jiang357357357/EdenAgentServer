@@ -1,9 +1,10 @@
+import { parseStoredIdentity } from '@eden/store'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { actorIdSchema, jsonValue, toJson } from '@eden/api'
 import type { SessionRepository } from '../sessions/index.ts'
 
-const participantSchema = z.object({ assistantId: actorIdSchema }).catchall(jsonValue)
+const participantSchema = z.object({ actorId: actorIdSchema }).catchall(jsonValue)
 const rowSchema = z.object({ id: z.string(), session_id: z.string(), source_turn_id: z.string(), participant_json: z.string(),
   state: z.enum(['scheduled', 'claimed', 'failed', 'completed']), error: z.string().nullable(), created_at: z.number(), updated_at: z.number() })
 
@@ -14,7 +15,8 @@ export class HandoffRepository {
     if (this.sessions.origin !== 'mon') throw new Error('Assistant handoff requires Mon')
     const session = this.sessions.read(sessionId)
     if (session.status !== 'active') throw new Error('Assistant handoff requires an active session')
-    const participant = participantSchema.parse(target)
+    const candidate = participantSchema.parse(target)
+    const participant = participantSchema.parse(this.sessions.rosterForChange(sessionId, [candidate])[0])
     const serialized = JSON.stringify(participant)
     if (Buffer.byteLength(serialized) > 65536) throw new Error('Assistant handoff participant exceeds 64 KiB')
     const result = this.sessions.database.transaction(() => {
@@ -29,7 +31,7 @@ export class HandoffRepository {
       const id = randomUUID(), now = Date.now()
       db.prepare('INSERT INTO assistant_handoffs VALUES (?, ?, ?, ?, ?, NULL, ?, ?)').run(id, sessionId, sourceTurnId, serialized, 'scheduled', now, now)
       return { id, event: this.sessions.events.insert(sessionId, sourceTurnId, 'session.assistant_handoff.requested',
-        toJson({ jobId: id, assistantId: participant.assistantId, participant, effectiveFrom: 'next_root_run', historyPreserved: true })) }
+        toJson({ jobId: id, actorId: participant.actorId, participant, effectiveFrom: 'next_root_run', historyPreserved: true })) }
     })
     if (result.event) this.sessions.events.publish(result.event)
     return this.read(result.id)
@@ -38,7 +40,7 @@ export class HandoffRepository {
   read(id: string) {
     const row = rowSchema.parse(this.sessions.database.connection.prepare('SELECT * FROM assistant_handoffs WHERE id=?').get(id))
     return { id: row.id, sessionId: row.session_id, sourceTurnId: row.source_turn_id,
-      participant: participantSchema.parse(JSON.parse(row.participant_json)), state: row.state, error: row.error,
+      participant: participantSchema.parse(parseStoredIdentity(row.participant_json)), state: row.state, error: row.error,
       createdAt: row.created_at, updatedAt: row.updated_at }
   }
 
@@ -66,7 +68,7 @@ export class HandoffRepository {
         .run(error.slice(0, 2000), Date.now(), id)
       if (changed.changes !== 1) throw new Error('Assistant handoff is already terminal')
       return this.sessions.events.insert(item.sessionId, item.sourceTurnId, 'session.assistant_handoff.failed',
-        toJson({ jobId: id, assistantId: item.participant.assistantId, participant: item.participant, error: error.slice(0, 2000) }))
+        toJson({ jobId: id, actorId: item.participant.actorId, participant: item.participant, error: error.slice(0, 2000) }))
     })
     this.sessions.events.publish(event)
   }

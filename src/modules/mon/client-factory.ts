@@ -2,7 +2,6 @@ import { MonClient, MonServiceCredentials, type MonServiceIdentity } from '@eden
 import { AccountAuthentication, accountKey, type Account } from '../accounts/index.ts'
 import type { SessionRepository } from '../sessions/index.ts'
 import type { MonConnection } from './connection-repository.ts'
-import { migrateDestination } from './destination.ts'
 
 export class MonClientFactory {
   private readonly abort = new AbortController()
@@ -41,7 +40,6 @@ export class MonClientFactory {
       DO UPDATE SET core_base_url=excluded.core_base_url,enabled=excluded.enabled`).run(sessionId, connection.coreBaseUrl, Number(service))
   }
   create(sessionId: string, connection: MonConnection, credentialUpdated?: (token: string) => void): MonClient {
-    migrateDestination(this.sessions.database, sessionId, connection)
     const db = this.sessions.database.connection
     const service = db.prepare('SELECT core_base_url FROM mon_service_credentials WHERE session_id=? AND enabled=1').get(sessionId)
     let expectedToken = connection.coreToken

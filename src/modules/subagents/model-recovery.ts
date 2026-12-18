@@ -30,7 +30,7 @@ export class SubagentModelRecovery {
       const origin = runtimeOriginSchema.parse(db.prepare("SELECT value FROM realm_meta WHERE key='origin'").get()?.value)
       const sessions = new SessionRepository(this.database, origin)
       const matches = (participants: ReturnType<SessionRepository['read']>['participants']) => participants.filter(value =>
-        value && typeof value === 'object' && !Array.isArray(value) && String(value.assistantId) === actorId)
+        value && typeof value === 'object' && !Array.isArray(value) && String(value.actorId) === actorId)
       if (matches(sessions.read(parentSessionId).participants).length !== 1) throw new Error('Selected model source is not a unique current parent participant')
       const child = sessions.read(String(thread.child_session_id))
       if (child.participants.length !== 1 || matches(child.participants).length !== 1) throw new Error('Restore the child participant context for this actor before selecting its model source')

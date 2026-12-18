@@ -54,9 +54,9 @@ for (const publisher of [true, false]) test(`authenticated ${publisher ? 'publis
     workspace: () => ({ root: peerRoot, key: 'external:peer' }), mutate: async (_root, work) => work() })
   try {
     await runtimes.start(); host.listen(0, '127.0.0.1'); await once(host, 'listening')
-    client = new WebSocket(`ws://127.0.0.1:${(host.address() as AddressInfo).port}/rpc`, ['eden-agent-rpc-v2', `eden-agent-token.${config.token}`])
+    client = new WebSocket(`ws://127.0.0.1:${(host.address() as AddressInfo).port}/rpc`, ['eden-agent-rpc-v3', `eden-agent-token.${config.token}`])
     await once(client, 'open')
-    await rpc(client, 'initialize', { protocolVersion: 2, runtimeOrigin: 'mon', clientName: 'fixture', clientVersion: '1',
+    await rpc(client, 'initialize', { protocolVersion: 3, runtimeOrigin: 'mon', clientName: 'fixture', clientVersion: '1',
       capabilities: [], coreToken: 'rpc-fixture-only' })
     const runtime = await runtimes.resolve('rpc-fixture-only')
     const session = await rpc(client, 'session.create', { title: 'Shared project' })
@@ -104,6 +104,15 @@ for (const publisher of [true, false]) test(`authenticated ${publisher ? 'publis
     assert.equal(await readFile(path.join(peerRoot, 'lan.txt'), 'utf8'), 'source LAN file')
     await writeFile(path.join(peerRoot, 'lan.txt'), 'peer edit'); await peerClient.sync(); await rpc(client, 'sharedWorkspace.sync', scope)
     assert.equal(await readFile(path.join(scope.expectedWorkspacePath, 'lan.txt'), 'utf8'), 'peer edit')
+    const { files } = await rpc(client, 'sharedWorkspace.files', scope)
+    const entry = (files as { path: string; fileId: string }[]).find(file => file.path === 'lan.txt')
+    assert.ok(entry)
+    const directoryRevision = (await rpc(client, 'sharedWorkspace.directory.read', { sessionId })).revision
+    const target = { ...scope, directoryRevision, spaceId, fileId: entry.fileId, relativePath: entry.path }
+    assert.equal((await rpc(client, 'sharedWorkspace.fileView', { ...target, preview: true })).content, 'peer edit')
+    const location = await rpc(client, 'sharedWorkspace.fileView', { ...target, preview: false })
+    assert.equal(location.path, path.join(sharedRoot, 'lan.txt'))
+    assert.equal(location.content, '')
     await exerciseSharedModelQueries(runtime.services, scope.sessionId)
     if (publisher) await exerciseCloudHostRpc((method, input) => rpc(client!, method, input), runtime.config.dataRoot, directory, scope, peer)
     else {

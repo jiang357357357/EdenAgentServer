@@ -51,10 +51,10 @@ for (const executeTimer of [false, true]) test(`real extraction runner ${execute
 })
 
 test('failed, unknown and another actor receipts do not ground the current actor execution facts', async t => {
-  const f = selfAwakeHistoryFixture(t), chat = f.chat([f.actor, { assistantId: 9, characterId: 9 }])
+  const f = selfAwakeHistoryFixture(t), chat = f.chat([f.actor, { actorId: 9, characterId: 9 }])
   const result = { delivery: 'persisted_and_published', scheduledAt: new Date(Date.now() + 60000).toISOString() }
   for (const [actor, state] of [[4, 'failed'], [4, 'unknown'], [9, 'completed']] as const) {
-    const callbacks = runtimeCallbacks(f.sessions, chat.input, { actor: { assistantID: actor } }), call = `${actor}-${state}`
+    const callbacks = runtimeCallbacks(f.sessions, chat.input, { actor: { actorId: actor } }), call = `${actor}-${state}`
     await callbacks.beforeTool!('set_self_awake_timer', call, 'fixture', {})
     await callbacks.afterTool!(call, result, state !== 'completed', state)
   }

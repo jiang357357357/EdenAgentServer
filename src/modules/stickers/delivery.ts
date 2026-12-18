@@ -22,7 +22,7 @@ export class StickerDelivery {
       presentation: 'standalone.v1',
       part: { type: 'sticker', stickerId: sticker.id, characterId: sticker.character_id,
         name: sticker.name, url: sticker.image_url, alt: sticker.description },
-      ...(this.actorId === undefined ? {} : { actor: { assistantID: this.actorId } }),
+      ...(this.actorId === undefined ? {} : { actor: { actorId: this.actorId } }),
       ...(operationId ? { delivery: { channel: 'douyin', operationId } } : {}),
     })
   }

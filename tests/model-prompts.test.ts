@@ -27,7 +27,7 @@ const toolNames = [
 ] as const
 
 test('host-owned model prose is centralized and Chinese', () => {
-  const plan: DirectorPlan = { planID: 'plan-1', source: 'model', scene: { domain: 'general', interactionType: 'conversation', confidence: 1, summary: '测试' }, execution: { mode: 'solo', leadAssistantID: '1', observationStrategy: 'none' }, beats: [{ assistantID: '1', intent: '回应', speechAct: 'respond', addressTo: 'user' }] }
+  const plan: DirectorPlan = { planID: 'plan-1', source: 'model', scene: { domain: 'general', interactionType: 'conversation', confidence: 1, summary: '测试' }, execution: { mode: 'solo', leadActorId: '1', observationStrategy: 'none' }, beats: [{ actorId: '1', intent: '回应', speechAct: 'respond', addressTo: 'user' }] }
   const guide = connectorPluginGuide()
   const values = [
     SESSION_SYSTEM_RULES, ACTOR_SYSTEM_RULES, actorTurnInstruction('你好', plan, 0, []), DIRECTOR_SYSTEM_PROMPT,

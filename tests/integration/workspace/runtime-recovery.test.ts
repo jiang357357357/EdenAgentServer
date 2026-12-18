@@ -37,7 +37,7 @@ async function connect(port: number, token: string) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`, [websocketProtocol, tokenProtocolPrefix + token])
   await once(socket, 'open')
   await request(socket, 'initialize', {
-    protocolVersion: 2, runtimeOrigin: 'local', clientName: 'workspace-recovery', clientVersion: '1', capabilities: [],
+    protocolVersion: 3, runtimeOrigin: 'local', clientName: 'workspace-recovery', clientVersion: '1', capabilities: [],
   })
   return socket
 }

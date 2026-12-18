@@ -24,8 +24,8 @@ test('explicit actor and director selection preserve target identity, durable in
       selected.set(Number(url.split('/')[3]), body.ai_talk_entity_id)
       response.end('{}'); return
     }
-    const id = url.includes('/current/') ? 3 : Number(url.split('/')[3])
-    const body = url.startsWith('/api/assistants/') ? { id, name: `Actor ${id}`, character: { id, name: `Character ${id}`, ai_talk_entity_id: selected.get(id) } } :
+    const id = url.includes('/current/') ? 3 : Number(url.split('/').filter(Boolean).at(-1))
+    const body = url.startsWith('/api/agent/characters/') ? { id, name: `Actor ${id}`, character: { id, name: `Character ${id}`, ai_talk_entity_id: selected.get(id) } } :
       url === '/api/agent/settings/my/' ? { default_model: '1' } : url === '/api/core/vendors/ai/' ? { vendors: {} } :
         url === '/api/ai/entities/' ? [entity(1), entity(2)] : entity(Number(url.split('/').filter(Boolean).at(-1)))
     response.setHeader('content-type', 'application/json'); response.end(JSON.stringify(body))
@@ -38,27 +38,28 @@ test('explicit actor and director selection preserve target identity, durable in
   const sessions = new SessionService(repository, id => models.resolve(id))
   const mon = new MonBindingService(models, sessions)
   const routes = modelRoutes(models, sessions, mon)
-  const session = repository.create('Target selection', [{ assistantId: 1 }, { assistantId: 2 }])
+  assert.equal(Object.keys(routes).some(key => key.startsWith('mon.sync.')), false)
+  const session = repository.create('Target selection', [{ actorId: 1, characterId: 1 }, { actorId: 22, characterId: 2 }])
   const params = { sessionId: session.id, coreBaseUrl: `http://127.0.0.1:${address.port}`, coreToken: 'private-token', aiEntityId: 2 }
   try {
     await mon.catalog(params)
     await assert.rejects(Promise.resolve(routes['model.select']!(params)), /explicit actor or director/)
-    await assert.rejects(Promise.resolve(routes['model.select']!({ ...params, target: { kind: 'actor', assistantId: 99 } })), /belong/)
+    await assert.rejects(Promise.resolve(routes['model.select']!({ ...params, target: { kind: 'actor', actorId: 99 } })), /belong/)
     assert.equal(patches.length, 0)
     db.connection.exec("CREATE TRIGGER reject_selection BEFORE INSERT ON mon_operations BEGIN SELECT RAISE(ABORT, 'intent failure'); END")
-    await assert.rejects(Promise.resolve(routes['model.select']!({ ...params, target: { kind: 'actor', assistantId: 2 } })), /intent failure/)
+    await assert.rejects(Promise.resolve(routes['model.select']!({ ...params, target: { kind: 'actor', actorId: 22 } })), /intent failure/)
     assert.equal(patches.length, 0)
     db.connection.exec('DROP TRIGGER reject_selection')
-    await routes['model.select']!({ ...params, target: { kind: 'actor', assistantId: '2' } })
+    await routes['model.select']!({ ...params, target: { kind: 'actor', actorId: '22' } })
     assert.deepEqual(patches, [{ url: '/api/characters/2/', body: { ai_talk_entity_id: 2 } }])
     assert.equal(models.resolveActorModel(session.id, 1)?.id, 'model-1')
-    assert.equal(models.resolveActorModel(session.id, 2)?.id, 'model-2')
+    assert.equal(models.resolveActorModel(session.id, 22)?.id, 'model-2')
     assert.equal(models.resolveDirector(session.id)?.id, 'model-1')
     await routes['model.select']!({ ...params, target: { kind: 'director' } })
     assert.deepEqual(patches[1], { url: '/api/characters/3/', body: { ai_talk_entity_id: 2 } })
     assert.equal(models.resolveDirector(session.id)?.id, 'model-2')
     assert.equal(models.resolveActorModel(session.id, 1)?.id, 'model-1')
-    assert.equal(models.resolveActorModel(session.id, 2)?.id, 'model-2')
+    assert.equal(models.resolveActorModel(session.id, 22)?.id, 'model-2')
     assert.deepEqual(db.connection.prepare('SELECT state FROM mon_operations ORDER BY rowid').all().map(row => row.state), ['applied', 'applied'])
     assert.doesNotMatch(JSON.stringify(repository.events.list(session.id)), /private-key|private-token/)
   } finally {

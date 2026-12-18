@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { logDiagnostic } from '../logging/index.ts'
 import { withoutAccount, SessionOwnership } from '../accounts/index.ts'
 import { historicalContextSources } from './context-sources.ts'
@@ -294,6 +295,6 @@ export class SessionEvents {
 function eventFromRow(row: Record<string, SQLOutputValue>): DurableEvent {
   return durableEventSchema.parse({
       id: row.id, sessionId: row.session_id, turnId: row.turn_id, seq: String(row.seq), kind: row.kind,
-      payload: jsonValue.parse(JSON.parse(String(row.payload_json))), createdAt: Number(row.created_at),
+      payload: jsonValue.parse(parseStoredIdentity(String(row.payload_json))), createdAt: Number(row.created_at),
   })
 }

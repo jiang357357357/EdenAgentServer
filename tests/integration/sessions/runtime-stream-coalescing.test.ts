@@ -94,7 +94,7 @@ for (const boundary of ['message_end', 'agent_end', 'error', 'request', 'respons
 
 test('interleaved actors and recreated message streams never share pending snapshots or delta text', async t => {
   const f = fixture(t)
-  const actors = [f.callbacks({ actor: { assistantID: 'a' } }), f.callbacks({ actor: { assistantID: 'b' } })]
+  const actors = [f.callbacks({ actor: { actorId: 'a' } }), f.callbacks({ actor: { actorId: 'b' } })]
   for (const callbacks of actors) await callbacks.event('message_start', { message: { role: 'assistant', content: [] } })
   for (let index = 0; index < actors.length; index++) {
     await actors[index]!.event('message_update', update(String(index)))
@@ -104,7 +104,7 @@ test('interleaved actors and recreated message streams never share pending snaps
   await actors[0]!.event('agent_end', { reason: 'aborted' })
   for (const [index, actor] of ['a', 'b'].entries()) {
     const updates = f.events.filter(event => event.kind === 'agent.message_update'
-      && ((event.payload as Record<string, JsonValue>).actor as Record<string, JsonValue>).assistantID === actor)
+      && ((event.payload as Record<string, JsonValue>).actor as Record<string, JsonValue>).actorId === actor)
     assert.equal(updates.length, 2)
     assert.deepEqual((updates[1]!.payload as Record<string, JsonValue>).message, update(`${index}!`).message)
   }

@@ -1,8 +1,9 @@
+import { participantCharacterId } from './model-schema.ts'
 import type { JsonValue } from '@eden/api'
 import type { SessionRepository } from '../sessions/index.ts'
 
 export interface ParticipantVoiceBinding {
-  assistantId: string | number
+  characterId: string | number
   ttsConfigId?: number | null | undefined
   sttConfigId?: number | null | undefined
 }
@@ -13,7 +14,8 @@ export function refreshParticipantVoiceBindings(sessions: SessionRepository, ses
   let changed = false
   const participants = current.map(participant => {
     if (!participant || typeof participant !== 'object' || Array.isArray(participant)) return participant
-    const binding = bindings.find(value => String(value.assistantId) === String(participant.assistantId))
+    const characterId = participantCharacterId(participant)
+    const binding = bindings.find(value => String(value.characterId) === String(characterId))
     if (!binding) return participant
     const next: Record<string, JsonValue> = { ...participant }
     for (const key of ['ttsConfigId', 'sttConfigId'] as const) {

@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { memoryScopeSchema } from '@eden/api'
 import type { MemoryScope } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
@@ -27,10 +28,10 @@ export class MemoryScopes {
     const row = this.database.connection.prepare(`SELECT inputs.metadata_json FROM inputs JOIN sessions ON sessions.id=inputs.session_id
       WHERE inputs.session_id=? AND inputs.turn_id=? AND inputs.state='running' AND sessions.status='active'`).get(sessionId, turnId)
     if (!row) throw new Error('Memory access requires an active input')
-    const metadata = object(JSON.parse(String(row.metadata_json)))
+    const metadata = object(parseStoredIdentity(String(row.metadata_json)))
     const participants = Array.isArray(metadata.participants) ? metadata.participants.map(object) : []
     if (participants.length > 1 && actorId === undefined) throw new Error('Memory access requires the executing actor identity')
-    const participant = actorId === undefined ? participants[0] : participants.find(item => scalar(item.assistantId) === String(actorId))
+    const participant = actorId === undefined ? participants[0] : participants.find(item => scalar(item.actorId) === String(actorId))
     if (!participant) return undefined
     const scopeKey = scalar(participant.characterId) ?? scalar(object(object(participant.profile).character).id)
     if (!scopeKey) return undefined

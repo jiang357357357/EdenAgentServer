@@ -14,16 +14,16 @@ import { CompanionSessionExtension } from '../src/modules/director/index.ts'
 import { accountKey, withAccount } from '../src/modules/accounts/index.ts'
 
 async function fixture(wait = false) {
-  const first = await recordedModel([{ text: '{"beats":[{"assistantId":1},{"assistantId":2}]}' }, wait ? { wait: true } : { text: 'First reply' }])
+  const first = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' }, wait ? { wait: true } : { text: 'First reply' }])
   const second = await recordedModel([{ text: 'Second reply' }])
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-companion-session-'))
   const db = new EdenDatabase(':memory:', 'mon')
   const services = createServices(db, loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: root }))
   const coreBaseUrl = 'http://127.0.0.1:1', userId = 'companion-test-account'
   const account = { coreBaseUrl, userId, key: accountKey(coreBaseUrl, userId) }
-  const session = withAccount(account, () => services.repository.create('Production multi-actor', [{ assistantId: 1 }, { assistantId: 2 }]))
-  const bindings = [{ assistantId: 1, characterId: 1, main: { model: first.config, entityId: 1, label: 'First' } },
-    { assistantId: 2, characterId: 2, main: { model: second.config, entityId: 2, label: 'Second' } }]
+  const session = withAccount(account, () => services.repository.create('Production multi-actor', [{ actorId: 1 }, { actorId: 2 }]))
+  const bindings = [{ actorId: 1, characterId: 1, main: { model: first.config, entityId: 1, label: 'First' } },
+    { actorId: 2, characterId: 2, main: { model: second.config, entityId: 2, label: 'Second' } }]
   services.models.bindActors(session.id, bindings, first.config)
   return { first, second, db, services, session, bindings, routes: sessionRoutes(services.sessions),
     async close() {
@@ -88,7 +88,7 @@ test('queued multi-actor input rejects a changed model before any director or ac
 
 test('an independently bound director plans the production turn without using the first actor model', async () => {
   const setup = await fixture()
-  const director = await recordedModel([{ text: '{"beats":[{"assistantId":2}]}' }])
+  const director = await recordedModel([{ text: '{"beats":[{"actorId":2}]}' }])
   try {
     setup.services.models.bindActors(setup.session.id, setup.bindings, director.config)
     setup.services.sessions.start(setup.session.id, 'Use the independent director')

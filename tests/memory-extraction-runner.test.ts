@@ -38,7 +38,7 @@ async function fixture(context: test.TestContext, wait = false, failCapture = fa
   }, 1)
   context.after(async () => { await runner.close(); await model.close(); db.close(); await rm(root, { recursive: true, force: true }) })
   const create = () => {
-    const participants = [{ assistantId: 1, characterId: 11 }]
+    const participants = [{ actorId: 1, characterId: 11 }]
     const session = sessions.create('Extraction runner', participants)
     inputs.enqueue(session.id, 'User fact', 'source', { participants })
     const input = inputs.claim(session.id)!

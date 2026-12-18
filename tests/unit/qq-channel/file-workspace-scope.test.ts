@@ -17,7 +17,7 @@ function fixture() {
   for (const root of [first, second]) { mkdirSync(root); writeFileSync(path.join(root, 'note.txt'), root) }
   const database = new EdenDatabase(':memory:', 'mon')
   const repository = new SessionRepository(database, 'mon')
-  const session = repository.create('QQ file scope', [{ assistantId: 1, characterId: 2 }], null, { purpose: 'user_chat', sourceChannel: 'qq' })
+  const session = repository.create('QQ file scope', [{ actorId: 1, characterId: 2 }], null, { purpose: 'user_chat', sourceChannel: 'qq' })
   const permissions = new PermissionService(database, repository.events)
   const blobs = new BlobService(path.join(directory, 'blobs'), new BlobRepository(database))
   const workspace = new WorkspaceService(database, [], first)

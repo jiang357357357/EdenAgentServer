@@ -20,9 +20,9 @@ export function legacyProjectionPlan(kind: string, sessionId: string, raw: unkno
   if (session.source !== 'monagent' || session.external_session_id !== sessionId) throw new Error('Historical Core projection session identity mismatch')
   const metadata = session.session_payload === undefined ? {} : object.parse(session.session_payload)
   if (metadata.id !== undefined && metadata.id !== sessionId) throw new Error('Historical Core session metadata identity mismatch')
-  const assistants = metadata.participantAssistantIDs === undefined ? null : z.array(z.union([
+  const assistants = metadata.participantActorIds === undefined ? null : z.array(z.union([
     z.string().min(1).max(128), z.number().int().positive().safe(),
-  ])).max(32).parse(metadata.participantAssistantIDs)
+  ])).max(32).parse(metadata.participantActorIds)
   const record = kind === 'session' ? null : object.parse(payload[kind])
   if (kind === 'message') externalId.parse(record!.external_message_id)
   if (kind === 'director') externalId.parse(record!.external_plan_id)
@@ -39,7 +39,7 @@ export async function deliverLegacyProjection(client: MonClient, plan: LegacyPro
   if (plan.kind === 'session') {
     if (plan.assistants !== null) {
       check()
-      await client.put(`/api/agent/sessions/${encodeURIComponent(remoteId)}/participants/`, { assistant_ids: plan.assistants, mode: 'companion' }, signal)
+      await client.put(`/api/agent/sessions/${encodeURIComponent(remoteId)}/participants/`, { actor_ids: plan.assistants, mode: 'companion' }, signal)
     }
     return toJson({ kind: plan.kind, remoteSessionId: remoteId, status: 'confirmed' })
   }

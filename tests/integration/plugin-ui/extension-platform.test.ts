@@ -41,6 +41,42 @@ async function fixture(t: TestContext) {
 }
 const state = { namespace: 'storage', scope: 'global', key: 'count' }
 
+test('icons are frozen on inspection, verified with the installed revision and removed with the package', async t => {
+  const f = await fixture(t), { pluginMarket: market, pluginUi: ui } = f.runtime.services
+  const original = ui.list().modules[0]!
+  assert.equal(original.document.icon, 'lucide:calculator')
+  const file = path.join(f.source, 'ui.json')
+  const document = JSON.parse(await readFile(file, 'utf8'))
+  document.views[0].icon = 'symbol.svg'
+  document.contributes.commands[0].icon = 'lucide:book-open'
+  await writeFile(file, JSON.stringify(document))
+  await assert.rejects(market.inspectLocal(f.source), /图标/)
+  await writeFile(path.join(f.source, 'symbol.svg'), '<svg viewBox="0 0 24 24"><script/></svg>')
+  await assert.rejects(market.inspectLocal(f.source), /图标/)
+  const install = async (radius: number) => {
+    const icon = path.join(f.source, 'symbol.svg')
+    await writeFile(icon, '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="' + radius + '"/></svg>')
+    const preview = await market.inspectLocal(f.source)
+    await writeFile(icon, 'modified after inspection')
+    market.installed.install(market.previews.read(preview.previewID), true, false)
+    market.installed.enable('platform-test')
+    return ui.list().modules[0]!
+  }
+  const key = ':icon:symbol.svg'
+  const first = await install(6)
+  assert.notEqual(first.revision, original.revision)
+  assert.ok(first.assets?.[key]?.sha256)
+  assert.equal('resources' in first, false)
+  assert.match(ui.read(first).resources![key]!, /^data:image\/svg\+xml;base64,/)
+  const second = await install(9)
+  assert.notEqual(second.revision, first.revision)
+  assert.notEqual(second.assets?.[key]?.sha256, first.assets?.[key]?.sha256)
+  assert.throws(() => ui.read(first))
+  market.installed.remove('platform-test')
+  assert.deepEqual(ui.list().modules, [])
+  assert.throws(() => ui.read(second))
+})
+
 test('new presentation declarations survive inspection and installation with the original session ownership checks',async t=>{
   const f=await fixture(t),document=JSON.parse(await readFile(path.join(f.source,'ui.json'),'utf8'))
   for(const slot of ['full_page','sidebar_panel','bottom_panel','floating_window'])document.views.push({id:slot,title:slot,slot,renderer:'webview',entry:'view.html'})

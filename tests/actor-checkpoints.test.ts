@@ -18,14 +18,14 @@ test('actors keep distinct checkpoints and tool operation identities within one 
   const planId = randomUUID()
   const calls: string[] = []
   try {
-    for (const [assistantId, model] of [[1, first], [2, second]] as const) {
-      const runtime = createRuntime({ sessionId: session.id, model: model.config, systemPrompt: `Actor ${assistantId}`,
-        toolCallPrefix: `${planId}:${assistantId}:`,
+    for (const [actorId, model] of [[1, first], [2, second]] as const) {
+      const runtime = createRuntime({ sessionId: session.id, model: model.config, systemPrompt: `Actor ${actorId}`,
+        toolCallPrefix: `${planId}:${actorId}:`,
         tools: [{ name: 'echo', revision: '1', description: 'echo', parameters: { type: 'object', properties: { value: { type: 'string' } } },
           async execute(input, context) { calls.push(context.callId); return String(input.value) } }],
         callbacks: runtimeCallbacks(sessions, { id: randomUUID(), sessionId: session.id, turnId, text: 'Respond', state: 'running' }, {
-          actor: { assistantID: assistantId, planID: planId, beatIndex: assistantId - 1 },
-          checkpoint: async snapshot => snapshots.save(session.id, assistantId, turnId, snapshot),
+          actor: { actorId: actorId, planID: planId, beatIndex: actorId - 1 },
+          checkpoint: async snapshot => snapshots.save(session.id, actorId, turnId, snapshot),
         }),
       })
       await runtime.prompt('Respond')
@@ -44,7 +44,7 @@ test('actors keep distinct checkpoints and tool operation identities within one 
     assert.equal(snapshots.read(sessions.create('Other').id, 1), undefined)
     assert.throws(() => snapshots.save(session.id, 1, turnId, { ...one, sessionId: randomUUID() }), /mismatch/)
     const event = sessions.events.list(session.id, '0', 1000).find(item => item.kind === 'operation.started')!
-    assert.equal((event.payload as { actor: { assistantID: number } }).actor.assistantID, 1)
+    assert.equal((event.payload as { actor: { actorId: number } }).actor.actorId, 1)
     db.connection.exec("CREATE TRIGGER reject_actor_snapshot BEFORE INSERT ON events WHEN NEW.kind='actor.checkpoint' BEGIN SELECT RAISE(ABORT, 'disk failure'); END")
     assert.throws(() => snapshots.save(session.id, 1, turnId, { ...one, entries: [] }), /disk failure/)
     assert.deepEqual(snapshots.read(session.id, 1), one)

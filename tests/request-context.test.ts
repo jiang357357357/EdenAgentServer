@@ -5,7 +5,7 @@ import { SessionRepository } from '../src/modules/sessions/session-repository.ts
 import { runtimeCallbacks } from '../src/modules/sessions/turn/runtime-callbacks.ts'
 import { requestContext, estimateRequestTokens } from '../src/modules/sessions/turn/request-context.ts'
 
-const participant = { assistantId: 'alice', profile: '爱丽丝，温柔而认真' }
+const participant = { actorId: 'alice', profile: '爱丽丝，温柔而认真' }
 const snapshot = (text = '你好', model = 'flash') => ({ requestId: 'request', model, provider: 'test',
   promptHints: [{ name: 'list_skills', text: 'Skill catalog: demo' }],
   payload: { messages: [{ role: 'system', content: `Rules\n${JSON.stringify(participant)}\nSkill catalog: demo` },

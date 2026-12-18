@@ -28,8 +28,11 @@ for (const origin of ['mon', 'local'] as const) test(`${origin}: full host catal
     assert.ok(!names.includes('eden_send_app_message'))
     for (const name of ['list_contact_channels', 'send_qq_message', 'send_external_email', 'control_esp32_device'])
       assert.equal(names.includes(name), origin === 'mon', name)
-    assert.ok(names.includes('write_diary'))
+    assert.ok(!names.includes('write_diary'))
+    assert.ok(names.includes('get_self_awake_context'))
     assert.ok(names.includes('set_self_awake_timer'))
+    const background = runtime!.services.sessions.repository.create('自醒', [], { sessionPurpose: 'self_awake' }, { purpose: 'self_awake', sourceChannel: 'internal' })
+    assert.ok(runtime!.services.sessions.toolCatalog(background.id).some(tool => tool.name === 'write_diary'))
   })
 })
 
@@ -54,7 +57,7 @@ test('isolated production runtime rejects retired tool calls and loading, preser
   runtime = await openRuntime({ ...loadConfig({ EDEN_AGENT_DATA_ROOT: root, EDEN_AGENT_PORT: '0' }, root), model: model.config })
   const { sessions, selfAwake, permissions, jobs } = runtime.services
   permissions.setMode('full_access')
-  const actor = { assistantId: 4, characterId: 4, profile: { character: { name: '普拉娜', system_prompt: '你是普拉娜。' } } }
+  const actor = { actorId: 4, characterId: 4, profile: { character: { name: '普拉娜', system_prompt: '你是普拉娜。' } } }
   const chat = sessions.repository.create('晚霞', [actor])
   const background = sessions.repository.create('角色后台', [actor], { sessionPurpose: 'self_awake' }, { purpose: 'self_awake', sourceChannel: 'internal' })
   sessions.start(chat.id, '今天的晚霞很好看。')

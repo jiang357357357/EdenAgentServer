@@ -14,7 +14,7 @@ test('a thousand real session summaries yield between batches while preserving t
   const repository = new SessionRepository(database, 'mon')
   const seedStart = performance.now()
   for (let index = 0; index < 3000; index++) {
-    const session = repository.create(`List fixture ${index}`, [{ assistantId: 1 }])
+    const session = repository.create(`List fixture ${index}`, [{ actorId: 1 }])
     database.connection.prepare('UPDATE sessions SET updated_at=? WHERE id=?').run(index, session.id)
   }
   const seedMs = Math.round(performance.now() - seedStart)

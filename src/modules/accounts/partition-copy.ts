@@ -32,7 +32,9 @@ function tables(db: DatabaseSync): Table[] {
     })
 }
 function copy(db: DatabaseSync, table: Table, predicate: string): number {
-  const fields = table.columns.map(quote).join(",")
+  // The source may predate the in-place actor column migration. Keep its checkpoint keys intact.
+  const actorTable = table.name === "actor_checkpoints" || table.name === "self_awake_diaries"
+  const fields = table.columns.map(c => quote(actorTable && c === "assistant_id" ? "actor_id" : c)).join(",")
   return Number(
     db
       .prepare(

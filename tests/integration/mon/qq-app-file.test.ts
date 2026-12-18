@@ -21,7 +21,7 @@ async function fixture() {
   for (const root of [first, second]) { mkdirSync(root); writeFileSync(path.join(root, '报告.md'), '老师，这是文件。') }
   const database = new EdenDatabase(':memory:', 'mon')
   const repository = new SessionRepository(database, 'mon')
-  const session = repository.create('App file', [{ assistantId: 1, characterId: 2 }], null, { purpose: 'user_chat', sourceChannel: 'app' })
+  const session = repository.create('App file', [{ actorId: 1, characterId: 2 }], null, { purpose: 'user_chat', sourceChannel: 'app' })
   const permissions = new PermissionService(database, repository.events)
   const blobs = new BlobService(path.join(directory, 'blobs'), new BlobRepository(database))
   const workspace = new WorkspaceService(database, [], first)

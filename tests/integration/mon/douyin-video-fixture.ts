@@ -70,14 +70,14 @@ export async function nativeVideoFixture(t: TestContext) {
   }
   const sessions = new SessionService(repository, model.config, (id, turnId) => [
     attachmentTool(attachmentRepository, attachments, id, turnId),
-    ...trackDouyinVideoTools(db, videoTools(videoService, permissions, workspace, { sessionId: id, turnId, qq: false }), id, turnId),
+    ...trackDouyinVideoTools(db, videoTools(videoService, permissions, workspace, { sessionId: id, turnId, actorId: undefined, qq: false }), id, turnId),
   ].map(modelTool).map(tool => ({ ...tool, async execute(input, context) {
     calls.push(tool.name); const result = await tool.execute(input, context); next(tool.name, result); return result
   } })), undefined, undefined, undefined, attachments)
   const identity = { coreBaseUrl: 'https://fixture.invalid', secret: 'synthetic-douyin-secret', userId: '7' }
   const bridge = new DouyinChannelBridge(identity, db, sessions, { catalog: async () => {} } as unknown as MonBindingService, blobs, permissions, undefined, client)
-  const input = { schema_version: 'douyin-turn.v1', user_id: '7', account_id: '100', kind: 'private', target_id: '200', sender_id: '200',
-    binding_id: bindingId, assistant_id: 1, character_id: 2, message_id: 'native-video-1', text: '看完分享的视频',
+  const input = { schema_version: 'douyin-turn.v2', user_id: '7', account_id: '100', kind: 'private', target_id: '200', sender_id: '200',
+    binding_id: bindingId, character_id: 2, message_id: 'native-video-1', text: '看完分享的视频',
     video: { asset_id: assetId, filename: 'shared-video.mp4', mime: 'video/mp4', byte_length: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } }
   const status = (inputId: string) => bridge.status({ user_id: '7', account_id: '100', kind: 'private', target_id: '200', input_id: inputId })
   return { root, db, bytes, blobs, sessions, bridge, model, replies, input, status, calls, prepared, catalog, reads: () => reads,

@@ -14,8 +14,7 @@ function coreSpeechFailure(raw: JsonValue | undefined) {
 }
 export async function synthesizeMonSpeech(client: MonClient, operations: MonOperationRepository, input: VoiceSynthesizeInput, signal: AbortSignal) {
   const endpoint = '/api/tts/configs/synthesize/'
-  const body = toJson({ external_session_id: input.sessionId, external_message_id: input.messageId, segment_group_id: input.segmentGroupId,
-    group_index: input.groupIndex, sequence: input.sequence, text: input.text, config_id: input.configId, mode: input.mode })
+  const body = toJson({ text: input.text, config_id: input.configId, mode: input.mode })
   signal.throwIfAborted()
   const id = operations.begin(input.sessionId, endpoint, toJson({ messageId: input.messageId, segmentGroupId: input.segmentGroupId,
     groupIndex: input.groupIndex, sequence: input.sequence, configId: input.configId }), 'voice.synthesize')

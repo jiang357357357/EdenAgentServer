@@ -1,11 +1,14 @@
-import { rpcMethods } from '@eden/api'
+import { randomUUID } from 'node:crypto'
+import { rpcMethods, workspaceSwitchSchema, workspacePathSchema, sessionIdSchema, toJson, type JsonValue } from '@eden/api'
 import { contractHandler } from './contract-handler.ts'
-import { workspaceSwitchSchema, workspacePathSchema, sessionIdSchema, toJson } from '@eden/api'
-import type { JsonValue } from '@eden/api'
-import type { WorkspaceService } from '../../modules/workspace/index.ts'
+import { ExtensionDocuments, resolveWorkspaceLink, type WorkspaceService } from '../../modules/workspace/index.ts'
+import type { PermissionService } from '../../modules/permissions/index.ts'
 import type { SessionService } from '../../modules/sessions/index.ts'
+import { createDeadline } from '../../foundation/deadline.ts'
+import { projectRoutes } from './project.routes.ts'
 
-export function workspaceRoutes(workspace: WorkspaceService, sessions: SessionService): Record<string, (value: JsonValue) => JsonValue | Promise<JsonValue>> {
+export function workspaceRoutes(workspace: WorkspaceService, sessions: SessionService, permissions: PermissionService) {
+  const documents = new ExtensionDocuments(workspace, permissions)
   const select = (sessionId: string, change: (scoped: WorkspaceService) => ReturnType<WorkspaceService['switch']>) => {
     sessions.repository.read(sessionId)
     if (sessions.isRunning(sessionId)) throw new Error('Wait for this session’s active turn before switching its workspace')
@@ -33,13 +36,33 @@ export function workspaceRoutes(workspace: WorkspaceService, sessions: SessionSe
       const input = workspacePathSchema.parse(value)
       return toJson(await workspace.forSession(input.sessionId).list(input.path))
     },
-    'workspace.read': async value => {
-      const input = workspacePathSchema.parse(value)
-      return toJson(await workspace.forSession(input.sessionId).read(input.path))
-    },
   }
-  return Object.fromEntries(Object.entries(handlers).map(([method, handler]) => {
+  const routes = Object.fromEntries(Object.entries(handlers).map(([method, handler]) => {
     const contract = rpcMethods[method as keyof typeof rpcMethods]
-    return [method, contractHandler(contract, input => handler(toJson(input)))]
+    return [method, contractHandler(contract, input => handler(toJson(input)))] as const
   }))
+  return Object.assign(routes, {
+    ...projectRoutes(workspace, sessions),
+    'workspace.resolveLink': contractHandler(rpcMethods['workspace.resolveLink'], async ({ sessionId, path }) => {
+      sessions.repository.readMetadata(sessionId)
+      const target = await resolveWorkspaceLink(workspace.forSession(sessionId), path)
+      sessions.repository.readMetadata(sessionId)
+      return target
+    }),
+    'workspace.read': contractHandler(rpcMethods['workspace.read'], ({ sessionId, path, promptIfLarge }) =>
+      workspace.forSession(sessionId).read(path, promptIfLarge)),
+    'workspace.read.page': contractHandler(rpcMethods['workspace.read.page'], ({ sessionId, path, offset, revision }) =>
+      workspace.forSession(sessionId).readPage(path, offset, revision)),
+    'workspace.save': contractHandler(rpcMethods['workspace.save'], async ({ sessionId, ...input }, signal) => {
+      const assertCurrent = () => { sessions.repository.readMetadata(sessionId) }
+      assertCurrent()
+      // Finish or cancel before the client-side RPC expires.
+      const deadline = createDeadline(110_000, '等待工作区写入超时', signal)
+      try {
+        return await documents.access('document.save', input, {
+          sessionId, turnId: randomUUID(), callId: randomUUID(), signal: deadline.signal, assertCurrent,
+        })
+      } finally { deadline.clear() }
+    }),
+  })
 }

@@ -2,6 +2,8 @@ import type { JsonValue, RuntimeOrigin, SessionPurpose, SessionSourceChannel } f
 
 export interface SessionSummary {
   id: string
+  projectId?: string
+  projectRevision?: string
   title: string
   archived: boolean
   pinned: boolean

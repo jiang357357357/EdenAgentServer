@@ -13,7 +13,7 @@ import type { JsonValue } from '@eden/api'
 
 function fixture(t: import('node:test').TestContext) {
   const db = new EdenDatabase(':memory:', 'mon'), sessions = new SessionRepository(db, 'mon'), connections = new MonConnectionRepository(db)
-  const session = sessions.create('bounded', [{ assistantId: 5 }])
+  const session = sessions.create('bounded', [{ actorId: 5 }])
   const connection = { coreBaseUrl: 'http://127.0.0.1:1', coreToken: 'first' }
   db.transaction(() => connections.saveInTransaction(session.id, connection))
   const worker = new MonSyncWorker(sessions, connections, new MonSessionProjection(sessions))
@@ -41,9 +41,16 @@ test('permanent rejection pauses once, keeps original evidence and resumes only 
 test('unconfirmed outcomes and repeated 503 stop after eight attempts, including after worker restart', async t => {
   const f = fixture(t); let calls = 0
   t.mock.method(MonClient.prototype, 'post', async () => { calls++; throw new MonHttpError(503, '/api/agent/sessions/') })
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
   for (let index = 0; index < 8; index++) {
-    f.db.connection.prepare('UPDATE mon_sync_progress SET retry_at=0 WHERE retry_at>=0').run()
     await f.worker.syncPending()
+    assert.equal(calls, index + 1)
+    if (index === 7) break
+    now = Number(f.progress().retry_at) - 1
+    await f.worker.syncPending()
+    assert.equal(calls, index + 1)
+    now++
   }
   assert.equal(calls, 8); assert.equal(f.progress().retry_at, -1)
   const restarted = new MonSyncWorker(f.sessions, f.connections, new MonSessionProjection(f.sessions))
@@ -60,7 +67,10 @@ test('credential rotation preserves progress and exact legacy receipts; changing
   const key = destinationDigest(monDestination(f.connection)), old = destinationDigest(JSON.stringify(f.connection))
   f.db.connection.prepare('UPDATE mon_sync_progress SET destination_key=? WHERE destination_key=?').run(old, key)
   f.db.connection.prepare('UPDATE mon_projection_outbox SET destination_key=? WHERE destination_key=?').run(old, key)
-  await f.worker.syncPending()
+  // Simulate opening an older database. Direct fixture SQL does not publish a binding change.
+  const reopened = new MonSyncWorker(f.sessions, f.connections, new MonSessionProjection(f.sessions))
+  try { await reopened.syncPending() } finally { await reopened.close() }
+  assert.equal(messages, 1)
   f.db.transaction(() => f.connections.saveInTransaction(f.session.id, { ...f.connection, coreToken: 'renewed' }))
   await f.worker.syncPending(); assert.equal(messages, 1); assert.equal(f.progress().after_seq, event.seq)
   assert.equal(f.db.connection.prepare('SELECT COUNT(*) AS n FROM mon_sync_progress').get()!.n, 1)

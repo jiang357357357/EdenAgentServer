@@ -30,7 +30,7 @@ test('real Mon runtime registers and exposes all four NapCat tools to a QQ model
   const expected = ['list_qq_capabilities', 'list_qq_events', 'read_qq_action', 'execute_qq_action']
   const all = services.sessions.toolCatalog()
   for (const name of expected) assert.ok(all.some(tool => tool.name === name), name)
-  const session = services.repository.create('QQ tools', [{ assistantId: 1 }], null,
+  const session = services.repository.create('QQ tools', [{ actorId: 1, characterId: 1 }], null,
     { purpose: 'user_chat', sourceChannel: 'qq' })
   services.repository.ownership.assign(session.id, accountKey('https://test-core.example', '77'))
   services.sessions.start(session.id, '检查可用工具')
@@ -54,7 +54,7 @@ test('real group runtime exposes shared QQ tools without inheriting private memo
   })
   t.mock.method(services.models, 'resolve', () => model.config)
   const search = t.mock.method(services.memories, 'search', () => { throw new Error('private memory must not be queried') })
-  const session = services.repository.create('QQ group', [{ assistantId: 1, characterId: 2 }], { channelAudience: 'qq_group' },
+  const session = services.repository.create('QQ group', [{ actorId: 1, characterId: 2 }], { channelAudience: 'qq_group' },
     { purpose: 'user_chat', sourceChannel: 'qq' })
   services.repository.ownership.assign(session.id, accountKey('https://test-core.example', '77'))
   new QqSharedRepository(database).bind(session.id, '100001', '300001')
@@ -89,7 +89,7 @@ test('signed group bridge binds one shared runtime and keeps each operator ident
     const entity = { id: 1, ai_model: 'group-test-model', ai_name: 'Group model', vendor: 'recorded', status: 'active',
       api_key: 'test-model-key', api_endpoint: model.config.baseUrl, default_params: { context_window: 32000, max_tokens: 1024 } }
     const body = url === '/api/internal/service-token/' ? { user_id: '7', token: 'test-core-token' } :
-      url.startsWith('/api/assistants/') ? { id: 1, name: '群角色', character: { id: 2, name: '群角色', ai_talk_entity_id: 1 } } :
+      url.startsWith('/api/agent/characters/') ? { id: 2, name: '群角色', character: { id: 2, name: '群角色', ai_talk_entity_id: 1 } } :
       url === '/api/agent/settings/my/' ? { default_model: '1' } : url === '/api/core/vendors/ai/' ? { vendors: {} } :
         url === '/api/ai/entities/' ? [entity] : entity
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))

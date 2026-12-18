@@ -130,7 +130,7 @@ test('interleaved actors keep independent bases and a fresh writer starts with a
   const write = (repository: SessionRepository, id: string, text: string) => {
     const message = { role: 'assistant', content: [{ type: 'thinking', thinking: text }] }
     expected.push(repository.events.append(f.session.id, null, 'actor.runtime.message_update', { messageId: id,
-      actor: { assistantID: id }, message, assistantMessageEvent: { type: 'thinking_delta', delta: 'x', partial: message } }))
+      actor: { actorId: id }, message, assistantMessageEvent: { type: 'thinking_delta', delta: 'x', partial: message } }))
   }
   for (let i = 1; i <= 3; i++) {
     write(f.sessions, 'a', 'a'.repeat(i * 1000))

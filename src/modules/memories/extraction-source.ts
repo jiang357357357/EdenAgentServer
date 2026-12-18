@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import type { EdenDatabase } from '@eden/store'
 import { memoryScopeSchema } from '@eden/api'
 import { modelAssistantText } from '../tool-results/index.ts'
@@ -9,9 +10,9 @@ function object(value: unknown): Record<string, unknown> {
 function identity(metadata: Record<string, unknown>, actorId?: string | number) {
   const participants = Array.isArray(metadata.participants) ? metadata.participants.map(object) : []
   if (participants.length > 1 && actorId === undefined) throw new Error('Memory extraction requires the actual actor')
-  const participant = actorId === undefined ? participants[0] : participants.find(item => String(item.assistantId ?? '') === String(actorId))
+  const participant = actorId === undefined ? participants[0] : participants.find(item => String(item.actorId ?? '') === String(actorId))
   if (!participant) return undefined
-  const selectedActor = String(participant.assistantId ?? '')
+  const selectedActor = String(participant.actorId ?? '')
   const key = participant.characterId ?? object(object(participant.profile).character).id
   if ((typeof key !== 'string' && typeof key !== 'number') || !String(key).trim()) return undefined
   if (typeof key === 'number' && !Number.isSafeInteger(key)) throw new Error('Invalid character ID')
@@ -29,10 +30,10 @@ function assistantReply(database: EdenDatabase, sessionId: string, turnId: strin
     .iterate(sessionId, turnId)
   let assistantText = ''
   for (const event of messages) {
-    const payload = object(JSON.parse(String(event.payload_json)))
+    const payload = object(parseStoredIdentity(String(event.payload_json)))
     const message = object(payload.message)
     if (message.role !== 'assistant') continue
-    if (owner.multi && String(object(payload.actor).assistantID) !== owner.actorId) continue
+    if (owner.multi && String(object(payload.actor).actorId) !== owner.actorId) continue
     const content = message.content
     assistantText = typeof content === 'string' ? content : Array.isArray(content) ? content.map(object).filter(block => block.type === 'text').map(block => String(block.text ?? '')).join('\n') : ''
     if (assistantText.trim()) break
@@ -47,7 +48,7 @@ export function extractionSource(database: EdenDatabase, inputId: string, actorI
     LEFT JOIN session_classification c ON c.session_id=sessions.id WHERE inputs.id=?`).get(inputId)
   if (!row || row.state !== 'completed' || row.turn_state !== 'completed' || row.session_status !== 'active') throw new Error('Memory extraction requires a completed input in an active session')
   if (row.session_purpose !== 'user_chat' || !['app', 'qq'].includes(String(row.source_channel))) return undefined
-  const metadata = object(JSON.parse(String(row.metadata_json)))
+  const metadata = object(parseStoredIdentity(String(row.metadata_json)))
   if (metadata.job) return undefined
   if (row.kind !== 'prompt' || metadata.internalHandoff === true) return undefined
   const owner = identity(metadata, actorId)

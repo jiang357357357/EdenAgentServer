@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { configuredModelSchema, toJson, jsonValue } from '@eden/api'
@@ -30,7 +31,7 @@ export class HandoffCommitRepository {
       const participants = [toJson(job.participant)]
       const events = [this.sessions.events.insert(session.id, null, 'session.metadata.updated', { participants, environment: session.environment }),
         this.sessions.events.insert(session.id, null, 'session.participants_updated', { participants, modelBindingsReset: true, assistantHandoff: true }),
-        this.sessions.events.insert(session.id, null, 'model.bound', { model, assistantId: job.participant.assistantId, assistantHandoff: true })]
+        this.sessions.events.insert(session.id, null, 'model.bound', { model, actorId: job.participant.actorId, assistantHandoff: true })]
       if (this.bindings) this.bindings.saveInTransaction(session.id, snapshot!)
       if (session.participants.length > 1) {
         const history = conversationWindow(this.sessions.modelHistory(this.sessions.events.messages(session.id, undefined, 100).items.map(event => event.payload), session.id))
@@ -40,7 +41,7 @@ export class HandoffCommitRepository {
       }
       const queued = db.prepare("SELECT id, metadata_json FROM inputs WHERE session_id=? AND state='queued' ORDER BY created_at, rowid").all(session.id)
       for (const row of queued) {
-        const metadata = jsonValue.parse(JSON.parse(String(row.metadata_json)))
+        const metadata = jsonValue.parse(parseStoredIdentity(String(row.metadata_json)))
         const old = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {}
         const { companion: _companion, ...remaining } = old
         const next = { ...remaining, participants, model, handoffJobId: id }
@@ -59,7 +60,7 @@ export class HandoffCommitRepository {
       db.prepare("UPDATE assistant_handoffs SET state='completed', updated_at=? WHERE id=?").run(Date.now(), id)
       db.prepare('UPDATE sessions SET updated_at=? WHERE id=?').run(Date.now(), session.id)
       events.push(this.sessions.events.insert(session.id, null, 'session.assistant_handoff.completed', toJson({ jobId: id,
-        assistantId: job.participant.assistantId, participant: job.participant, historyPreserved: true,
+        actorId: job.participant.actorId, participant: job.participant, historyPreserved: true,
         targetRunQueued: !queued.length, queuedInputResumed: Boolean(queued.length) })))
       return { sessionId: session.id, events, inputId: inputId ?? String(queued[0]!.id) }
     })

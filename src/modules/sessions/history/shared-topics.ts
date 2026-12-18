@@ -1,3 +1,5 @@
+import { parseStoredIdentity } from '@eden/store'
+import { storedActorSql } from '@eden/store'
 import type { JsonValue } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
 import { SessionOwnership } from '../../accounts/index.ts'
@@ -29,17 +31,17 @@ export function recentSharedTopics(database: EdenDatabase, sessionId: string, au
   ) SELECT * FROM eligible WHERE session_id=(SELECT session_id FROM eligible ORDER BY created_at DESC,id DESC LIMIT 1)
     ORDER BY created_at DESC,id DESC LIMIT 3`).all(sessionId, account, account, account, String(characterId))
   return rows.reverse().map(row => {
-    const metadata = object(JSON.parse(String(row.metadata_json)))
+    const metadata = object(parseStoredIdentity(String(row.metadata_json)))
     const participants = Array.isArray(metadata.participants) ? metadata.participants.map(object) : []
     const actor = participants.find(p => String(p.characterId ?? object(object(p.profile).character).id) === String(characterId))
-    const actorId = actor?.assistantId ?? identity.assistantId ?? characterId
+    const actorId = actor?.actorId ?? identity.actorId ?? characterId
     const events = database.connection.prepare(`SELECT payload_json FROM events candidate WHERE session_id=? AND turn_id=?
       AND kind='agent.message_end' AND json_extract(payload_json,'$.message.role')='assistant'
       AND ${messageNotDeletedSql}
       AND COALESCE(json_extract(payload_json,'$.message.stopReason'),'stop')='stop'
-      AND (json_extract(payload_json,'$.actor.assistantID') IS NULL OR CAST(json_extract(payload_json,'$.actor.assistantID') AS TEXT)=?)
+      AND (${storedActorSql('payload_json')} IS NULL OR CAST(${storedActorSql('payload_json')} AS TEXT)=?)
       ORDER BY seq DESC LIMIT 1`).get(row.session_id!, row.turn_id!, String(actorId))
-    const message = events ? object(object(JSON.parse(String(events.payload_json))).message) : {}
+    const message = events ? object(object(parseStoredIdentity(String(events.payload_json))).message) : {}
     const reply = plainText(message.content)
     const user = clip(String(row.text)), assistant = clip(modelAssistantText(database, String(row.session_id), reply, String(row.turn_id)))
     return { source: 'user_conversation', turnState: String(row.state), sessionId: String(row.session_id), turnId: String(row.turn_id),

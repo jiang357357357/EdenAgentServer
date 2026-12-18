@@ -14,7 +14,7 @@ function fixture(context: test.TestContext) {
   const db = new EdenDatabase(':memory:', 'mon')
   context.after(() => db.close())
   const sessions = new SessionRepository(db, 'mon'), memories = new MemoryRepository(db)
-  const session = sessions.create('fixture', [{ assistantId: 1, characterId: 11 }])
+  const session = sessions.create('fixture', [{ actorId: 1, characterId: 11 }])
   const inputs = new InputRepository(db, sessions.events)
   inputs.enqueue(session.id, 'query', 'fixture', { participants: session.participants })
   const input = inputs.claim(session.id)!

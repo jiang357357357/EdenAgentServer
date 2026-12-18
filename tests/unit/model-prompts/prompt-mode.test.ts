@@ -16,7 +16,7 @@ import { actorSystemContent } from '../../../src/modules/actors/actor-prompt.ts'
 import { requestContext } from '../../../src/modules/sessions/turn/request-context.ts'
 
 const identity = '你是普拉娜，称呼用户为老师。'
-const participant = { assistantId: 1, characterId: 1, profile: { character: {
+const participant = { actorId: 1, characterId: 1, profile: { character: {
   name: '普拉娜', system_prompt: identity, personality: '认真',
 } } }
 const template = BUILTIN_PROMPT_MODE_TEMPLATE
@@ -60,7 +60,7 @@ test('disabled, legacy and environment fields do not enable a mode or leak its i
 })
 
 test('selected actor keeps its own identity without importing another role prompt', () => {
-  const other = { assistantId: 2, profile: { systemPrompt: 'OTHER_ROLE_IDENTITY', name: '其他角色' } }
+  const other = { actorId: 2, profile: { systemPrompt: 'OTHER_ROLE_IDENTITY', name: '其他角色' } }
   const metadata = { participants: [participant, other], promptMode: createPromptModeSnapshot({ enabled: true }) }
   const context = actorSystemContent(other, metadata)
   assert.equal(context.prompt.split('OTHER_ROLE_IDENTITY').length - 1, 1)

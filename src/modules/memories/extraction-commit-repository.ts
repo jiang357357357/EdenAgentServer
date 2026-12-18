@@ -42,7 +42,7 @@ export class MemoryExtractionCommitRepository {
     const existing = this.database.connection.prepare(`SELECT id FROM memories WHERE (? IS NULL OR id IN (SELECT record_id FROM account_records WHERE kind='memory' AND account_key=?)) AND scope_type='agent_character'
       AND scope_key=? AND lower(content)=lower(?) ORDER BY id LIMIT 1`).get(owner, owner, job.scopeKey, candidate.content)
     if (existing) return Number(existing.id)
-    const metadata = { source: 'automatic_extraction', sourceInputId: job.inputId, sourceAssistantId: job.actorId,
+    const metadata = { source: 'automatic_extraction', sourceInputId: job.inputId, sourceActorId: job.actorId,
       confidence: candidate.confidence, extractionJobId: job.id, approvalId,
       ...(candidate.basis ? { basis: candidate.basis } : {}), ...(candidate.action ? { action: candidate.action } : {}) }
     const now = Date.now()

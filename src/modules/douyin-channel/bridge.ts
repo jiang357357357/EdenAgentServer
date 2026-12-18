@@ -56,12 +56,12 @@ export class DouyinChannelBridge {
     const input = douyinChannelIdentitySchema.parse(raw)
     this.owner(input.user_id)
     const token = await acquireMonServiceToken(this.identity, this.abort.signal)
-    const result = await loadMonCatalog(new MonClient(this.identity.coreBaseUrl, token), input.assistant_id, this.abort.signal)
+    const result = await loadMonCatalog(new MonClient(this.identity.coreBaseUrl, token), input.character_id, this.abort.signal)
     if (String(result.catalog.character.id) !== String(input.character_id)) throw new Error('助手角色已变化，请重新保存')
     const row = this.database.connection.prepare('SELECT session_id FROM douyin_conversations WHERE user_id=? AND account_id=? AND binding_id=? LIMIT 1')
       .get(input.user_id, input.account_id, input.binding_id)
     const tools = withAccount(channelAccount(this.identity, input.user_id), () => this.sessions.toolCatalog(row ? String(row.session_id) : undefined))
-    return { available: Boolean(result.binding), reason: result.binding ? null : 'NO_MODEL', protocol: 'douyin-turn.v1',
+    return { available: Boolean(result.binding), reason: result.binding ? null : 'NO_MODEL', protocol: 'douyin-turn.v2',
       images: result.catalog.current?.isMultimodal === true, galleries: true, tools: 'all', permission_mode: this.permissions?.mode() ?? 'restricted',
       tool_count: tools.length, tool_names: tools.map(tool => tool.name) }
   }
@@ -148,9 +148,9 @@ export class DouyinChannelBridge {
   respond(raw: unknown) { return this.interactions.respond(raw) }
   cancel(raw: unknown) { return this.interactions.cancel(raw) }
 
-  private async assertMultimodal(input: { user_id: string; assistant_id: number; character_id: number; video?: unknown }) {
+  private async assertMultimodal(input: { user_id: string; character_id: number; video?: unknown }) {
     const token = await acquireMonServiceToken(this.identity, this.abort.signal)
-    const result = await loadMonCatalog(new MonClient(this.identity.coreBaseUrl, token), input.assistant_id, this.abort.signal)
+    const result = await loadMonCatalog(new MonClient(this.identity.coreBaseUrl, token), input.character_id, this.abort.signal)
     if (String(result.catalog.character.id) !== String(input.character_id)) throw new Error('助手角色已变化，请重新保存')
     if (!result.catalog.current?.isMultimodal) {
       if (input.video) throw Object.assign(new Error('当前助手主模型未启用多模态，无法分析视频画面'), { code: 'video_model_unavailable' })

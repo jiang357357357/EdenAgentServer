@@ -29,7 +29,7 @@ async function until(predicate, label, timeout = 10_000) {
 }
 
 async function observerConnection(baseUrl, capability, token) {
-  const socket = new WebSocket(baseUrl.replace(/^http/, 'ws') + '/rpc', ['eden-agent-rpc-v2', `eden-agent-token.${capability}`])
+  const socket = new WebSocket(baseUrl.replace(/^http/, 'ws') + '/rpc', ['eden-agent-rpc-v3', `eden-agent-token.${capability}`])
   const received = [], closes = [], pending = new Map()
   let nextId = 0
   socket.on('message', data => {
@@ -53,7 +53,7 @@ async function observerConnection(baseUrl, capability, token) {
     pending.set(id, { resolve, reject, timer })
     socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
   })
-  await request('initialize', { protocolVersion: 2, runtimeOrigin: 'mon', clientName: 'healthy-load-observer',
+  await request('initialize', { protocolVersion: 3, runtimeOrigin: 'mon', clientName: 'healthy-load-observer',
     clientVersion: 'test', capabilities: ['session-events'], coreToken: token })
   return { socket, received, closes, request }
 }

@@ -23,8 +23,8 @@ test('both actors use their durable compaction summaries after closing and reope
   const input = { id: randomUUID(), sessionId: session.id, turnId: randomUUID(), text: 'Long context '.repeat(500), state: 'running' }
   const signal = new AbortController().signal
   try {
-    for (const [assistantId, model] of models) {
-      const participant = { assistantId }
+    for (const [actorId, model] of models) {
+      const participant = { actorId }
       await actors.execute({ input, plan: parseDirectorPlan('{}', [participant], 'test'), beatIndex: 0,
         participant, model, tools: [], conversation: [], signal })
     }
@@ -34,8 +34,8 @@ test('both actors use their durable compaction summaries after closing and reope
     db = new EdenDatabase(file, 'mon')
     sessions = new SessionRepository(db, 'mon')
     actors = new ActorExecutionService(sessions)
-    for (const [assistantId, model] of models) {
-      const participant = { assistantId }
+    for (const [actorId, model] of models) {
+      const participant = { actorId }
       await actors.execute({ input: { ...input, id: randomUUID(), turnId: randomUUID(), text: 'Continue after restart' },
         plan: parseDirectorPlan('{}', [participant], 'test'), beatIndex: 0, participant, model, tools: [], conversation: [], signal })
     }

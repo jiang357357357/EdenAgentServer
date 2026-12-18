@@ -14,9 +14,9 @@ test('catalogue refresh repairs persisted voice bindings for existing single and
     api_endpoint: 'http://127.0.0.1:1', default_params: { context_window: 32000, max_tokens: 1024 } }
   const core = createServer((request, response) => {
     const url = request.url ?? ''
-    const id = url === '/api/assistants/current/' ? 9 : Number(url.split('/').filter(Boolean).at(-1))
-    const value = url.startsWith('/api/assistants/') ? { id, name: `Actor ${id}`, character: { id: id * 10,
-      name: `Character ${id}`, ai_talk_entity_id: 1, tts_config_id: configured ? id + 20 : null, stt_config_id: configured ? 7 : null } }
+    const id = url === '/api/agent/characters/current/' ? 90 : Number(url.split('/').filter(Boolean).at(-1))
+    const value = url.startsWith('/api/agent/characters/') ? { id, name: `Actor ${id}`, character: { id,
+      name: `Character ${id}`, ai_talk_entity_id: 1, tts_config_id: configured ? id / 10 + 20 : null, stt_config_id: configured ? 7 : null } }
       : url === '/api/agent/settings/my/' ? {} : url === '/api/core/vendors/ai/' ? { vendors: {} }
       : url === '/api/ai/entities/' ? [entity] : entity
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
@@ -29,8 +29,8 @@ test('catalogue refresh repairs persisted voice bindings for existing single and
   t.after(async () => { await mon.close(); await sessions.close(); db.close(); core.closeAllConnections(); await new Promise<void>(resolve => core.close(() => resolve())) })
   await withAccount({ key: accountKey(coreBaseUrl, 'fixture-owner'), userId: 'fixture-owner', coreBaseUrl }, async () => {
     const profile = { character: { name: 'Conversation snapshot' } }
-    const single = repository.create('Existing chat', [{ assistantId: 4, characterId: 40, ttsConfigId: null, sttConfigId: null, profile }])
-    const multi = repository.create('Multiple actors', [{ assistantId: 3, ttsConfigId: 99 }, { assistantId: 4, ttsConfigId: null }])
+    const single = repository.create('Existing chat', [{ actorId: 4, characterId: 40, ttsConfigId: null, sttConfigId: null, profile }])
+    const multi = repository.create('Multiple actors', [{ actorId: 3, characterId: 30, ttsConfigId: 99 }, { actorId: 4, characterId: 40, ttsConfigId: null }])
     const refresh = (sessionId: string) => mon.catalog({ sessionId, coreBaseUrl, coreToken: 'fixture-token' })
     await refresh(single.id)
     const participant = repository.read(single.id).participants[0] as Record<string, unknown>

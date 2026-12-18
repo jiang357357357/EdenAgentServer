@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { isDeepStrictEqual } from 'node:util'
 import type { JsonValue, RuntimeCheckpoint } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
@@ -42,7 +43,7 @@ function deletedHistory(value: JsonValue, targets: DeletedMessage[]): boolean {
   if (targets.some(target => target.variants.some(variant => matchesMessage(message, { ...target, message: object(variant) })))) return true
   const text = message.text
   if (message.role !== 'assistant' || typeof text !== 'string' || !text) return false
-  return targets.some(target => target.publicMessage.assistantID === wrapper.assistantID
+  return targets.some(target => target.publicMessage.actorId === wrapper.actorId
     && target.variants.some(variant => matchesPublicText(message, variant)))
 }
 
@@ -70,8 +71,8 @@ export class SessionContextDeletion {
     const db = this.database.connection
     const main = db.prepare('SELECT checkpoint_json FROM runtime_checkpoints WHERE session_id=?').get(sessionId)
     if (main) this.update(sessionId, String(main.checkpoint_json))
-    for (const actor of db.prepare('SELECT assistant_id,checkpoint_json FROM actor_checkpoints WHERE session_id=?').all(sessionId)) {
-      this.update(sessionId, String(actor.checkpoint_json), String(actor.assistant_id))
+    for (const actor of db.prepare('SELECT actor_id,checkpoint_json FROM actor_checkpoints WHERE session_id=?').all(sessionId)) {
+      this.update(sessionId, String(actor.checkpoint_json), String(actor.actor_id))
     }
   }
 
@@ -91,7 +92,7 @@ export class SessionContextDeletion {
       AND COALESCE(json_extract(original.payload_json,'$.messageId'),json_extract(original.payload_json,'$.messageID'),original.id)=json_extract(removed.payload_json,'$.messageId')
       WHERE removed.session_id=? AND removed.kind='message.deleted' ORDER BY removed.seq`).all(sessionId)
     const targets = rows.map(row => {
-      const payload = object(JSON.parse(String(row.payload_json))), actorId = object(payload.actor).assistantID
+      const payload = object(parseStoredIdentity(String(row.payload_json))), actorId = object(payload.actor).actorId
       const message = object(payload.message)
       if (message.role !== 'assistant') throw new Error('Deleted context must reference an assistant message')
       return { key: String(row.id), message, variants: [message] as JsonValue[], publicMessage: object(publicMessage(payload)), deletedAt: Number(row.created_at),
@@ -102,7 +103,7 @@ export class SessionContextDeletion {
     if (legacy.length) {
       const receipts = this.database.connection.prepare(`SELECT payload_json FROM events WHERE session_id=?
         AND kind IN ('agent.message_end','actor.runtime.message_end') AND json_extract(payload_json,'$.message.role')='toolResult'`).all(sessionId)
-        .map(row => ({ message: object(restoreEventContent(this.database.connection, JSON.parse(String(row.payload_json)))).message ?? null }))
+        .map(row => ({ message: object(restoreEventContent(this.database.connection, parseStoredIdentity(String(row.payload_json)))).message ?? null }))
       const projected = privateToolHistoryEntries([...receipts, ...legacy.map(target => ({ message: target.message }))],
         modelHistoryReceipts(this.database, sessionId)).slice(receipts.length)
       legacy.forEach((target, index) => target.variants.push(object(projected[index]).message ?? target.message))

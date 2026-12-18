@@ -23,7 +23,7 @@ const catalog = { protocol: 'napcat-action.v1', actions: {
 interface SentRequest { url: string; headers: Headers; body: Record<string, unknown> }
 function fixture(qq = true, responder?: (call: SentRequest) => Response | Promise<Response>) {
   const database = new EdenDatabase(':memory:', 'mon'), repository = new SessionRepository(database, 'mon')
-  const session = repository.create('NapCat test', qq ? [{ assistantId: 1 }] : [],
+  const session = repository.create('NapCat test', qq ? [{ actorId: 1 }] : [],
     { botQq: '99999', contactQq: '88888' }, { purpose: 'user_chat', sourceChannel: qq ? 'qq' : 'app' })
   if (qq) database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)')
     .run('123456', '234567', session.id, Date.now())

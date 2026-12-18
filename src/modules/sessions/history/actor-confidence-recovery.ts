@@ -1,3 +1,5 @@
+import { parseStoredIdentity } from '@eden/store'
+import { storedActorSql } from '@eden/store'
 import { isDeepStrictEqual } from 'node:util'
 import { directorBeatSchema, directorExecutionSchema, directorSceneSchema } from '@eden/api'
 import type { DirectorPlan, JsonValue, RuntimeCheckpoint } from '@eden/api'
@@ -5,10 +7,10 @@ import type { EdenDatabase } from '@eden/store'
 import { repairActorTurnConfidence, type ActorTurnEvidence } from '../../../model-prompts/actors.ts'
 
 const object = (value: JsonValue | undefined) => value && typeof value === 'object' && !Array.isArray(value) ? value : undefined
-const sameActor = (beat: DirectorPlan['beats'][number], expected: string) => String(beat.assistantID) === expected
+const sameActor = (beat: DirectorPlan['beats'][number], expected: string) => String(beat.actorId) === expected
 
 function planConfidence(serialized: string, evidence: ActorTurnEvidence, beatIndex?: number): number | undefined {
-  const plan = object(JSON.parse(serialized) as JsonValue)
+  const plan = object(parseStoredIdentity(serialized) as JsonValue)
   const scene = directorSceneSchema.safeParse(plan?.scene)
   const execution = directorExecutionSchema.safeParse(plan?.execution)
   if (!scene.success || !execution.success || !isDeepStrictEqual(execution.data, evidence.execution)) return undefined
@@ -29,12 +31,12 @@ function directorEvidence(database: EdenDatabase, sessionId: string, actorId?: s
     WHERE e.session_id=? AND e.kind IN ('actor.runtime.message_start','actor.runtime.message_end')
       AND json_extract(e.payload_json,'$.message.role')='user'
       AND json_extract(e.payload_json,'$.message.timestamp')=?
-      AND CAST(json_extract(e.payload_json,'$.actor.assistantID') AS TEXT)=? LIMIT 2`)
+      AND CAST(${storedActorSql('e.payload_json')} AS TEXT)=? LIMIT 2`)
   const historical = db.prepare(`SELECT r.run_json FROM director_runs r WHERE r.session_id=? AND r.created_at<=?
     AND EXISTS (SELECT 1 FROM inputs i WHERE i.session_id=r.session_id AND i.turn_id=r.turn_id AND i.text=?)`)
   const cache = new Map<string, number | undefined>()
   return (evidence: ActorTurnEvidence, timestamp: number): number | undefined => {
-    const expected = actorId ?? String(evidence.beat.assistantID)
+    const expected = actorId ?? String(evidence.beat.actorId)
     if (!sameActor(evidence.beat, expected)) return undefined
     const key = JSON.stringify([timestamp, evidence])
     if (cache.has(key)) return cache.get(key)

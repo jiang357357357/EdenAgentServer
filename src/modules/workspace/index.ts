@@ -1,4 +1,5 @@
 export { WorkspaceService } from './workspace-service.ts'
+export { resolveWorkspaceLink } from './workspace-link.ts'
 export { WorkspaceMutationQueue } from './mutation-queue.ts'
 export { ExtensionDocuments } from './extension-documents.ts'
 export type { DocumentInvocation } from './extension-documents.ts'

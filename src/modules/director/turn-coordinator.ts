@@ -12,7 +12,7 @@ import { voiceCallInstruction } from '../../model-prompts/voice-call.ts'
 
 export interface CompanionTurnRequest {
   input: SessionInput; participants: Record<string, JsonValue>[]; directorModel: RuntimeModel
-  actorModels: Map<string, RuntimeModel>; tools(assistantId: string | number): RuntimeTool[]; signal: AbortSignal
+  actorModels: Map<string, RuntimeModel>; tools(actorId: string | number): RuntimeTool[]; signal: AbortSignal
 }
 
 export class CompanionTurnCoordinator {
@@ -56,9 +56,9 @@ export class CompanionTurnCoordinator {
     signal.throwIfAborted()
     const roster = directorRoster(request.participants)
     const models = new Map(roster.map(actor => {
-      const model = request.actorModels.get(String(actor.assistantId))
-      if (!model) throw new Error(`No model bound for actor ${actor.assistantId}`)
-      return [String(actor.assistantId), structuredClone(model)] as const
+      const model = request.actorModels.get(String(actor.actorId))
+      if (!model) throw new Error(`No model bound for actor ${actor.actorId}`)
+      return [String(actor.actorId), structuredClone(model)] as const
     }))
     const conversation = conversationWindow(this.sessions.modelHistory(this.sessions.events.messages(input.sessionId, undefined, 100).items.map(event => event.payload), input.sessionId))
     this.sessions.events.append(input.sessionId, input.turnId, 'agent.message_end', attachmentMessage({
@@ -71,12 +71,12 @@ export class CompanionTurnCoordinator {
       let progress = plan
       for (const [beatIndex, beat] of plan.beats.entries()) {
         signal.throwIfAborted()
-        const participant = request.participants.find(actor => String(actor.assistantId) === String(beat.assistantID))
-        const model = models.get(String(beat.assistantID))
+        const participant = request.participants.find(actor => String(actor.actorId) === String(beat.actorId))
+        const model = models.get(String(beat.actorId))
         if (!participant || !model) throw new Error('Director selected an unbound actor')
         this.runs.startBeat(plan.planID, beatIndex)
         await this.actors.execute({ input, plan, beatIndex, participant, model,
-          tools: request.tools(beat.assistantID), refreshTools: () => request.tools(beat.assistantID), conversation, signal, images })
+          tools: request.tools(beat.actorId), refreshTools: () => request.tools(beat.actorId), conversation, signal, images })
         signal.throwIfAborted()
         progress = this.runs.completeBeat(plan.planID, beatIndex)
         const latest = conversationWindow(this.sessions.modelHistory(this.sessions.events.messages(input.sessionId, undefined, 100).items.map(event => event.payload), input.sessionId))

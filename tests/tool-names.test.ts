@@ -18,7 +18,7 @@ test('current builtin names preserve deny and allow restrictions while narrowing
   assert.ok(role.deniedTools.includes('exec_command'))
 })
 test('context classification recognizes the current attachment tool prompt', () => {
-  const prompt = sessionPromptContent({ participants: [{ assistantId: 21 }] }).prompt
+  const prompt = sessionPromptContent({ participants: [{ actorId: 21 }] }).prompt
   const snapshot = { payload: { messages: [{ role: 'system', content: prompt }] } }
   const recovered = historicalContextSources(snapshot) as Record<string, any>
   assert.deepEqual(recovered.payload, snapshot.payload)

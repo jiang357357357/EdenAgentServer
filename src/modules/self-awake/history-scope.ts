@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import type { SessionRepository } from '../sessions/index.ts'
 
 export interface SelfAwakeHistoryScope {
@@ -19,7 +20,7 @@ export function selfAwakeHistoryScope(sessions: SessionRepository, sessionId: st
   const row = database.connection.prepare("SELECT metadata_json FROM inputs WHERE session_id=? AND turn_id=? AND state='running'")
     .get(sessionId, turnId)
   if (!row) return fallback
-  const characterId = historyCharacter(object(JSON.parse(String(row.metadata_json))), actorId)
+  const characterId = historyCharacter(object(parseStoredIdentity(String(row.metadata_json))), actorId)
   if (!characterId) return fallback
   const accountKey = sessions.ownership.owner(sessionId)
   if (sessions.origin === 'mon' && !accountKey) return fallback
@@ -29,7 +30,7 @@ export function selfAwakeHistoryScope(sessions: SessionRepository, sessionId: st
 function historyCharacter(metadata: Record<string, unknown>, actorId?: string | number): string | undefined {
   const participants = Array.isArray(metadata.participants) ? metadata.participants.map(object) : []
   if (participants.length > 1 && actorId === undefined) throw new Error('多人会话读取自醒记录需要当前行动角色')
-  const participant = actorId === undefined ? participants[0] : participants.find(value => String(value.assistantId) === String(actorId))
+  const participant = actorId === undefined ? participants[0] : participants.find(value => String(value.actorId) === String(actorId))
   if (actorId !== undefined && !participant) throw new Error('当前行动角色不属于本轮会话')
   if (!participant) return undefined
   const id = participant.characterId ?? object(object(participant.profile).character).id

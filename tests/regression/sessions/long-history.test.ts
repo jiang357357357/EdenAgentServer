@@ -73,7 +73,7 @@ async function clientConnection(port: number, token: string) {
     pending.set(id, { resolve: value => resolve(value as T), reject, timer })
     socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
   })
-  await request('initialize', { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'history-regression',
+  await request('initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'history-regression',
     clientVersion: 'test', capabilities: ['session-events'] })
   return { socket, request, notifications, closes }
 }

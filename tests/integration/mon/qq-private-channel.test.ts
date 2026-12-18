@@ -30,7 +30,7 @@ async function fixture() {
   const blobs = new BlobService(path.join(root, 'blobs'), new BlobRepository(database), 10 * 1024 * 1024)
   const attachments = new AttachmentService(blobs), permissions = new PermissionService(database, repository.events)
   const sessions = new SessionService(repository, undefined)
-  const session = withAccount(account, () => repository.create('QQ', [{ assistantId: 1, characterId: 2 }], null,
+  const session = withAccount(account, () => repository.create('QQ', [{ actorId: 1, characterId: 2 }], null,
     { purpose: 'user_chat', sourceChannel: 'qq' }))
   database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)')
     .run(contact.bot_qq, contact.contact_qq, session.id, 0)
@@ -43,7 +43,7 @@ async function fixture() {
 
 test('group permission commands, approval events and file export share the private channel mechanism', async t => {
   const f = await fixture(); t.after(f.close)
-  const group = withAccount(account, () => f.repository.create('Group', [{ assistantId: 1, characterId: 2 }], null,
+  const group = withAccount(account, () => f.repository.create('Group', [{ actorId: 1, characterId: 2 }], null,
     { purpose: 'user_chat', sourceChannel: 'qq' }))
   new QqSharedRepository(f.database).bind(group.id, contact.bot_qq, '333333')
   const target = { ...contact, group_qq: '333333' }
@@ -91,7 +91,7 @@ test('private bridge keeps staging transactional, deduplicates input and refuses
     return f.inputs.enqueue(id, text, key!, toJson({ attachments: snapshots }), 'prompt', undefined, onCommit)
   }
   t.mock.method(f.sessions, 'startWithAttachments', stageInput)
-  const input = { ...contact, schema_version: 'qq-turn.v3', message_id: 'text-1', text: '查看附件', assistant_id: 1, character_id: 2 }
+  const input = { ...contact, schema_version: 'qq-turn.v4', message_id: 'text-1', text: '查看附件', character_id: 2 }
   const first = await f.bridge.submit(input) as { input_id: string; session_id: string }
   assert.equal(first.session_id, f.session.id)
   assert.equal(f.database.connection.prepare('SELECT COUNT(*) AS n FROM qq_channel_pending_files').get()?.n, 0)

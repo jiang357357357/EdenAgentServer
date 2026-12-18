@@ -23,7 +23,7 @@ async function fixture(context: test.TestContext) {
 
 test('ModelService restores main and vision after reopen and never exposes their credentials in status', async context => {
   const f = await fixture(context)
-  const session = f.sessions.create('Single', [{ assistantId: 1 }])
+  const session = f.sessions.create('Single', [{ actorId: 1 }])
   f.models.bind(session.id, binding)
   f.models.bindVision(session.id, { ...model, id: 'vision' })
   f.reopen()
@@ -40,17 +40,17 @@ test('ModelService restores main and vision after reopen and never exposes their
 
 test('multi-actor snapshots restore each model and director and replace as a complete binding set', async context => {
   const f = await fixture(context)
-  const session = f.sessions.create('Multiple', [{ assistantId: 1 }, { assistantId: 2 }])
-  f.models.bindActors(session.id, [1, 2].map(assistantId => ({ assistantId, characterId: assistantId * 11,
-    main: { ...binding, model: { ...model, id: `actor-${assistantId}` } },
-    vision: { ...binding, model: { ...model, id: `vision-${assistantId}` } },
+  const session = f.sessions.create('Multiple', [{ actorId: 1 }, { actorId: 2 }])
+  f.models.bindActors(session.id, [1, 2].map(actorId => ({ actorId, characterId: actorId * 11,
+    main: { ...binding, model: { ...model, id: `actor-${actorId}` } },
+    vision: { ...binding, model: { ...model, id: `vision-${actorId}` } },
   })), { ...model, id: 'director' })
   f.reopen()
   assert.equal(f.models.resolveActorModel(session.id, 1)?.id, 'actor-1')
   assert.equal(f.models.resolveActor(session.id, 2)?.vision?.model.id, 'vision-2')
   assert.equal(f.models.resolveDirector(session.id)?.id, 'director')
   assert.equal(f.models.read(session.id, f.sessions.read(session.id).participants).available, true)
-  f.sessions.setMetadata(session.id, [{ assistantId: 3 }])
+  f.sessions.setMetadata(session.id, [{ actorId: 3 }])
   assert.equal(f.models.resolveActorModel(session.id, 1), undefined)
   f.models.bind(session.id, binding)
   f.reopen()
@@ -61,13 +61,13 @@ test('multi-actor snapshots restore each model and director and replace as a com
 
 test('failed durable replacement preserves old runtime binding and stale roster cannot survive failed invalidation', async context => {
   const f = await fixture(context)
-  const session = f.sessions.create('Failure', [{ assistantId: 1 }])
+  const session = f.sessions.create('Failure', [{ actorId: 1 }])
   f.models.bind(session.id, binding)
   f.db.connection.exec("CREATE TRIGGER fail_binding_update BEFORE UPDATE ON model_bindings BEGIN SELECT RAISE(ABORT, 'binding save failure'); END")
   assert.throws(() => f.models.bind(session.id, { ...binding, model: { ...model, id: 'replacement' } }), /save failure/)
   assert.equal(f.models.resolve(session.id)?.id, 'main')
   f.db.connection.exec("CREATE TRIGGER fail_binding_delete BEFORE DELETE ON model_bindings BEGIN SELECT RAISE(ABORT, 'binding delete failure'); END")
-  f.sessions.setMetadata(session.id, [{ assistantId: 2 }])
+  f.sessions.setMetadata(session.id, [{ actorId: 2 }])
   assert.throws(() => f.models.invalidateSession(session.id), /delete failure/)
   assert.equal(f.models.resolve(session.id), undefined)
   f.reopen()
@@ -76,7 +76,7 @@ test('failed durable replacement preserves old runtime binding and stale roster 
 
 test('closed session bindings become unavailable and local hosts cannot install Mon storage', async context => {
   const f = await fixture(context)
-  const session = f.sessions.create('Closed', [{ assistantId: 1 }])
+  const session = f.sessions.create('Closed', [{ actorId: 1 }])
   f.models.bind(session.id, binding)
   f.sessions.setStatus(session.id, 'closed')
   assert.equal(f.models.resolve(session.id), undefined)
@@ -85,7 +85,7 @@ test('closed session bindings become unavailable and local hosts cannot install 
 
 test('binding and event commit together before runtime installation, with rollback on event failure', async context => {
   const f = await fixture(context)
-  const session = f.sessions.create('Atomic binding', [{ assistantId: 1 }])
+  const session = f.sessions.create('Atomic binding', [{ actorId: 1 }])
   f.models.bind(session.id, binding)
   const snapshot = { mode: 'single' as const, main: { ...binding, model: { ...model, id: 'next' } }, vision: null }
   let published = false
@@ -108,20 +108,20 @@ test('binding and event commit together before runtime installation, with rollba
 
 test('outer transactions can save a binding with role metadata and roll both back without nesting', async context => {
   const f = await fixture(context)
-  const session = f.sessions.create('Outer owner', [{ assistantId: 1 }])
+  const session = f.sessions.create('Outer owner', [{ actorId: 1 }])
   const repository = new ModelBindingRepository(f.db)
   const snapshot = { mode: 'single' as const, main: binding, vision: null }
   assert.throws(() => repository.saveInTransaction(session.id, snapshot), /owning transaction/)
   assert.throws(() => f.db.transaction(() => {
-    f.sessions.events.insert(session.id, null, 'session.metadata.updated', { participants: [{ assistantId: 2 }] })
+    f.sessions.events.insert(session.id, null, 'session.metadata.updated', { participants: [{ actorId: 2 }] })
     repository.saveInTransaction(session.id, snapshot)
     throw new Error('Later handoff failure')
   }), /Later handoff failure/)
-  assert.deepEqual(f.sessions.read(session.id).participants, [{ assistantId: 1 }])
+  assert.deepEqual(f.sessions.read(session.id).participants, [{ actorId: 1 }])
   assert.equal(repository.read(session.id), undefined)
   assert.equal(f.db.inTransaction, false)
   f.db.transaction(() => {
-    f.sessions.events.insert(session.id, null, 'session.metadata.updated', { participants: [{ assistantId: 2 }] })
+    f.sessions.events.insert(session.id, null, 'session.metadata.updated', { participants: [{ actorId: 2 }] })
     repository.saveInTransaction(session.id, snapshot)
   })
   assert.deepEqual(repository.read(session.id), snapshot)

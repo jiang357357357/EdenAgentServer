@@ -28,9 +28,9 @@ test('persisted service sessions renew under the same owner, browser bindings an
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`, identity = { coreBaseUrl: base, secret: 'fixture', userId: '7' }
   const account = { key: accountKey(base, '7'), coreBaseUrl: base, userId: '7' }
   const db = new EdenDatabase(':memory:', 'mon'), sessions = new SessionRepository(db, 'mon'), connections = new MonConnectionRepository(db)
-  const service = withAccount(account, () => sessions.create('old QQ service', [{ assistantId: 5, characterId: 9 }], null, { purpose: 'user_chat', sourceChannel: 'qq' }))
+  const service = withAccount(account, () => sessions.create('old QQ service', [{ actorId: 5, characterId: 9 }], null, { purpose: 'user_chat', sourceChannel: 'qq' }))
   const browser = withAccount(account, () => sessions.create('browser'))
-  const foreign = withAccount({ ...account, key: accountKey(base, '8'), userId: '8' }, () => sessions.create('another account QQ', [{ assistantId: 5, characterId: 9 }], null, { purpose: 'user_chat', sourceChannel: 'qq' }))
+  const foreign = withAccount({ ...account, key: accountKey(base, '8'), userId: '8' }, () => sessions.create('another account QQ', [{ actorId: 5, characterId: 9 }], null, { purpose: 'user_chat', sourceChannel: 'qq' }))
   const connection = { coreBaseUrl: base, coreToken: 'expired' }
   db.transaction(() => { for (const session of [service, browser, foreign]) connections.saveInTransaction(session.id, connection) })
   const renewed: string[] = []

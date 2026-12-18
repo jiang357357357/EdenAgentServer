@@ -13,7 +13,7 @@ export function directorCompatibilityEvents(sessionID: string, kind: string, run
   if (kind === 'director.beat.started' || kind === 'director.beat.completed') {
     const index = kind === 'director.beat.started' ? run.activeBeatIndex! : run.completedBeatIndexes.at(-1)!
     const beat = run.beats[index]!
-    const participant = participants.find(item => item && typeof item === 'object' && !Array.isArray(item) && String(item.assistantId) === String(beat.assistantID)) ?? { assistantId: beat.assistantID }
+    const participant = participants.find(item => item && typeof item === 'object' && !Array.isArray(item) && String(item.actorId) === String(beat.actorId)) ?? { actorId: beat.actorId }
     events.push({ kind: kind === 'director.beat.started' ? 'companion.speaker.started' : 'companion.speaker.finished',
       payload: toJson({ ...base, beatIndex: index, speaker: publicSpeaker(participant, index), beat }) })
   }

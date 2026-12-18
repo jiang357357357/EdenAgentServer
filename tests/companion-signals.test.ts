@@ -9,7 +9,7 @@ import { accountKey, withAccount } from '../src/modules/accounts/index.ts'
 
 for (const kind of ['steer', 'follow_up'] as const) {
   test(`multi-actor ${kind} is consumed by the active actor and observed by the next actor`, async () => {
-    const first = await recordedModel([{ text: '{"beats":[{"assistantId":1},{"assistantId":2}]}' },
+    const first = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' },
       { tool: 'wait', input: {} }, { text: 'First answer' }, { text: 'Follow-up answer' }])
     const second = await recordedModel([{ text: 'Second actor' }])
     const db = new EdenDatabase(':memory:', 'mon')
@@ -27,8 +27,8 @@ for (const kind of ['steer', 'follow_up'] as const) {
     const sessions = new SessionService(repository, id => models.resolve(id), tools, undefined, extension)
     const coreBaseUrl = 'http://127.0.0.1:1', userId = 'signals-test-account'
     const session = withAccount({ coreBaseUrl, userId, key: accountKey(coreBaseUrl, userId) },
-      () => repository.create('Signals to actors', [{ assistantId: 1 }, { assistantId: 2 }]))
-    models.bindActors(session.id, [first, second].map((model, index) => ({ assistantId: index + 1, characterId: index + 1,
+      () => repository.create('Signals to actors', [{ actorId: 1 }, { actorId: 2 }]))
+    models.bindActors(session.id, [first, second].map((model, index) => ({ actorId: index + 1, characterId: index + 1,
       main: { model: model.config, entityId: index + 1, label: `Actor ${index + 1}` } })), first.config)
     try {
       const original = sessions.start(session.id, 'Original request')

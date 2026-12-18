@@ -10,7 +10,7 @@ import { VoiceConfigRepository, VoiceService, SpeechRepository, SpeechService, R
 import { SubagentRepository, SubagentService, SubagentMailbox, SubagentLifecycle, subagentTools, subagentPolicy, filterSubagentTools } from '../modules/subagents/index.ts'
 import { PluginHookRepository, PluginHookService } from '../modules/plugin-hooks/index.ts'
 import { connectorPluginTools, pluginGrantTools, connectorBuildTool, packageTools, PackageRecoveryRepository, PackageAssets, MarketRepository, MarketService, PackagePreviewRepository, InstalledPackageRepository } from '../modules/plugin-market/index.ts'
-import { SkillRepository, SkillService, SystemSkillCatalog, skillTools, builtinSkillSnapshots } from '../modules/skills/index.ts'
+import { SkillRepository, SkillService, SystemSkillCatalog, skillTools, builtinSkillSnapshots, type SkillScope } from '../modules/skills/index.ts'
 import { DesktopReminderRepository, desktopReminderTools } from '../modules/notifications/index.ts'
 import { SelfAwakeRepository, SelfAwakeContext, SelfAwakeBridgeRepository, SelfAwakeBridge, SelfAwakeService, SelfAwakeActions, SelfAwakeRoleSessions, SelfAwakeDuty, selfAwakeTools } from '../modules/self-awake/index.ts'
 import { JobRepository, JobScheduler } from '../modules/jobs/index.ts'
@@ -35,7 +35,7 @@ import type { RuntimeTool } from '@eden/runtime-pi'
 import { toJson, QQ_FILE_MAX_BYTES } from '@eden/api'
 import { QuestionService, questionTool } from '../modules/questions/index.ts'
 import { BlobRepository, BlobService } from '../modules/blobs/index.ts'
-import { BrowserService, browserTools } from '../modules/browser/index.ts'
+import { BrowserService, browserTools, DesktopBrowserBroker, desktopBrowserTools } from '../modules/browser/index.ts'
 import { DesktopService, desktopTools } from '../modules/desktop/index.ts'
 import { AttachmentService, AttachmentRepository, AttachmentCheckpoint, ImageProjection, attachmentTool } from '../modules/attachments/index.ts'
 import { MemoryRepository, MemoryScopes, MemoryRecall, memoryTools, MemoryExtractionService, coreMemoryRetrieval, LocalMemoryRetrieval, LocalMemoryModel } from '../modules/memories/index.ts'
@@ -91,6 +91,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
   const maxStoredBlobBytes = storedBlobLimit(config)
   const blobs = new BlobService(path.join(config.dataRoot, 'blobs'), new BlobRepository(database), maxStoredBlobBytes)
   const browser = new BrowserService(blobs)
+  const desktopBrowser = new DesktopBrowserBroker()
   const desktop = new DesktopService(database, repository, blobs, config.desktopBrokerRoot)
   const mcpResults = new McpResults(database, blobs)
   const realtimeVoice = new RealtimeVoiceService(repository, voiceConfig, sessionId => mon.realtimeSttUrl(sessionId))
@@ -139,8 +140,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     return root ? ['.agents/skills', '.edenagent/skills'].map(relative => path.join(root, relative)) : []
   }, true)
   const skills: SkillService = new SkillService(new SkillRepository(database, () => workspace.availableRoot(), () => pluginMarket.installed.skillContributions(),
-    sessionId => { const registry = capabilitySession(sessionId ?? '00000000-0000-4000-8000-000000000000', '00000000-0000-4000-8000-000000000000').registry()
-      return { tools: registry.tools.map(tool => tool.name), identities: registry.tools.map(tool => tool.identity!), conflicts: registry.conflicts, codeToolsAvailable: skills.codeToolsAvailable } },
+    sessionId => capabilitySession(sessionId ?? '00000000-0000-4000-8000-000000000000', '00000000-0000-4000-8000-000000000000').skillCapabilities(skills.codeToolsAvailable),
     () => systemSkills.list(), () => projectSkills.list(), builtinSkillSnapshots, undefined, () => pluginMarket.installed.skillContributionIssues()), systemSkills, projectSkills, config.externalCommandSandbox)
   const permissions = new PermissionService(database, repository.events, sessionId => {
     const environment = repository.read(sessionId).environment
@@ -152,7 +152,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
   const sessionWorkspace = (sessionId: string) => sessionId === '00000000-0000-4000-8000-000000000000' ? workspace : workspace.forSession(sessionId)
   const sessionSkills = (sessionId: string) => sessionId === '00000000-0000-4000-8000-000000000000' ? skills
     : skills.forWorkspace(() => sessionWorkspace(sessionId).availableRoot(), sessionId)
-  const toolDefinitions = (sessionId: string, turnId: string, actorId?: string | number): RuntimeTool[] => filterSubagentTools(database, sessionId, [
+  const toolDefinitions = (sessionId: string, turnId: string, scope: SkillScope, actorId?: string | number): RuntimeTool[] => filterSubagentTools(database, sessionId, [
     ...mcpTools(mcp, database, permissions, sessionId, turnId),
     ...connectorDiscoveryTools(connectors, connectorCatalog, sessionId),
     ...connectorCapabilityTools(database, connectors, connectorCatalog, connectorLifecycle, permissions, sessionId, turnId),
@@ -160,10 +160,10 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     ...connectorInstanceTools(connectors, connectorCatalog, connectorPermissions, repository, permissions, sessionId, turnId),
     ...mediaTools(media, permissions, sessionId, turnId),
     ...subagentTools(subagents, permissions, sessionId, turnId, actorId),
-    ...skillTools(sessionSkills(sessionId), permissions, sessionId, turnId, skillProfile(sessionId === '00000000-0000-4000-8000-000000000000' ? null : repository.read(sessionId).environment), () => capabilitySession(sessionId, turnId, actorId).registry().tools, {
+    ...skillTools(sessionSkills(sessionId), permissions, sessionId, turnId, scope, () => capabilitySession(sessionId, turnId, actorId).skillCapabilities(skills.codeToolsAvailable), {
       load: (name, expected) => capabilitySession(sessionId, turnId, actorId).loadSkill(name, expected),
       unload: name => capabilitySession(sessionId, turnId, actorId).unloadSkill(name),
-    }, () => capabilitySession(sessionId, turnId, actorId).registry().conflicts),
+    }),
     ...connectorPluginTools(pluginMarket, permissions, sessionId, turnId, actorId),
     ...packageTools(pluginMarket, permissions, sessionId, turnId, actorId, (id, signal) => mcp.waitForPackage(id, signal)),
     ...pluginGrantTools(pluginMarket, permissions, sessionId, turnId),
@@ -174,17 +174,17 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     ...selfAwakeTools(selfAwakeRepository, jobs, permissions, selfAwakeContext, sessionId, turnId, actorId, selfAwakeRoleSessions),
     questionTool(questions, sessionId, turnId), ...memoTools(memos, permissions, sessionId, turnId),
     attachmentTool(attachmentRepository, attachments, sessionId, turnId, actorId),
-    ...trackDouyinVideoTools(database, videoTools(video, permissions, sessionWorkspace(sessionId), { sessionId, turnId,
-      ...(actorId === undefined ? {} : { actorId }),
+    ...trackDouyinVideoTools(database, videoTools(video, permissions, sessionWorkspace(sessionId), { sessionId, turnId, actorId,
       qq: sessionId !== '00000000-0000-4000-8000-000000000000' && repository.read(sessionId).sourceChannel === 'qq' }), sessionId, turnId),
     ...(config.origin === 'mon' ? [sharedWorkspaceTool(sharedWorkspace, sessionId),
       ...sharedLibraryFileTools(sharedWorkspace, permissions, sessionId, turnId, actorId)] : []),
     ...(config.origin === 'mon' ? [qqFileTool(repository, blobs, sessionWorkspace(sessionId), permissions, sessionId, turnId, mon)] : []),
     ...(config.origin === 'mon' ? stickerTools(mon, napcat, repository, permissions, attachmentRepository, attachments, sessionId, turnId, actorId, config.monWorkspaceRoot) : []),
-    ...memoryTools(memories, memoryScopes, permissions, { sessionId, turnId, ...(actorId === undefined ? {} : { actorId }) }),
+    ...memoryTools(memories, memoryScopes, permissions, { sessionId, turnId, actorId }),
     ...webTools(web, permissions, sessionId, turnId),
     ...douyinTools(database, repository, permissions, sessionWorkspace(sessionId), sessionId, turnId, config.monWorkspaceRoot, blobs),
     ...browserTools(browser, permissions, sessionId, turnId),
+    ...desktopBrowserTools(desktopBrowser, permissions, blobs, sessionId, turnId),
     ...desktopTools(desktop, permissions, sessionId, turnId, actorId),
     ...(config.origin === 'mon' ? [...contactTools(mon, permissions, sessionId, turnId),
       ...napcatTools(napcat, permissions, sessionId, turnId)] : []),
@@ -192,10 +192,11 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     ...(config.origin === 'mon' ? handoffTools(mon, handoffs.repository, permissions, sessionId, turnId) : []),
   ]).map(tool => memoEffects.wrap(tool, sessionId, turnId))
   const capabilitySession = (sessionId: string, turnId: string, actorId?: string | number): SessionCapabilities => new SessionCapabilities(
-    database, repository.events, sessionSkills(sessionId).repository, () => ({ sessionId, owner: capabilityOwner(sessionId === '00000000-0000-4000-8000-000000000000' ? [] : repository.read(sessionId).participants, actorId),
-      profile: skillProfile(sessionId === '00000000-0000-4000-8000-000000000000' ? null : repository.read(sessionId).environment),
-      sourceChannel: sessionId === '00000000-0000-4000-8000-000000000000' ? 'app' : repository.read(sessionId).sourceChannel,
-      workspaceRoot: sessionWorkspace(sessionId).availableRoot() }), () => toolDefinitions(sessionId, turnId, actorId),
+    database, repository.events, sessionSkills(sessionId).repository, () => {
+      const session = sessionId === '00000000-0000-4000-8000-000000000000' ? undefined : repository.read(sessionId)
+      return { sessionId, owner: capabilityOwner(session?.participants ?? [], actorId), profile: session?.purpose ?? 'user_chat',
+        sourceChannel: session?.sourceChannel ?? 'app', workspaceRoot: sessionWorkspace(sessionId).availableRoot() }
+    }, scope => toolDefinitions(sessionId, turnId, scope, actorId),
     (tool, input, context) => permissions.request({ ...context, sessionId, turnId }, 'qq.tool.read', tool.name, toJson(input)),
     async (id, signal) => {
       const client = new DouyinToolClient(douyinToolEndpoint(config.monWorkspaceRoot))
@@ -203,12 +204,12 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     })
   const tools = (sessionId: string, turnId: string, actorId?: string | number): RuntimeTool[] => {
     const scope = capabilitySession(sessionId, turnId, actorId)
-    if (sessionId !== '00000000-0000-4000-8000-000000000000') return scope.registeredTools()
+    if (sessionId !== '00000000-0000-4000-8000-000000000000') return scope.registeredTools({ preload: turnId !== '00000000-0000-4000-8000-000000000000' })
     return new ToolRegistry(scope.registry().tools).tools.map(tool => ({ ...tool,
       exposure: defaultTool(tool, 'user_chat', Boolean(workspace.availableRoot()), 'app') ? 'direct' : 'deferred' }))
   }
   const companion = new CompanionTurnCoordinator(repository, directors, attachments, memoryRecall)
-  const handoffs = new HandoffDispatcher(repository, models, (sessionId, assistantId, signal) => mon.prepareHandoff(sessionId, assistantId, signal), modelBindings)
+  const handoffs = new HandoffDispatcher(repository, models, (sessionId, characterId, signal) => mon.prepareHandoff(sessionId, characterId, signal), modelBindings)
   const sessions = new SessionService(repository, sessionId => models.resolve(sessionId), tools,
     sessionId => models.invalidateSession(sessionId), new CompanionSessionExtension(companion, models, tools), handoffs, attachments, memoryRecall)
   const voiceCalls = new VoiceCallService(sessions, models)
@@ -242,13 +243,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
   const pluginHooks = new PluginHookService(new PluginHookRepository(database, jobs), pluginMarket.installed, sessions, jobs)
   const memoJobRecovery = new MemoJobRecovery(database, memos, memoNotifications, jobs, sessions, memoDeliveries)
   const scheduler = new JobScheduler(jobs, { 'subagent.turn': job => subagents.dispatch(job), 'plugin.hook': job => pluginHooks.dispatch(job), self_awake: job => selfAwake.dispatch(job), 'connector.event': job => selfAwake.dispatch(job), 'memo.reminder': memoDispatcher(database, memos, memoNotifications, jobs, sessions, memoDeliveries), 'memo.reminder.redelivery': job => memoJobRecovery.dispatch(job) }, () => !maintenanceActive(config.monWorkspaceRoot), wakeDuty && (now => wakeDuty.refreshForClaim(now)))
-  return { pluginUi, memoryModel, localMemory, video, desktop, browser, sharedWorkspace, memoJobRecovery, memoDelivery, commands, repository, mcpResults, mcp, connectorCredentials, connectorLifecycle, connectorPermissions, connectorEvents, connectors, connectorCatalog, media, realtimeVoice, speech, voice, voiceConfig, voiceCalls, subagentLifecycle, subagents, packageAssets, pluginHooks, pluginMarket, skills, plugins, permissions, sessions, workspace, models, mon, directors, companion, questions, handoffs, blobs, attachments, memories, memos, memoNotifications, jobs, scheduler, selfAwake, selfAwakeActions, selfAwakeBridge, qqChannelBridge, douyinChannelBridge, desktopReminders, memoryExtractions }
-}
-
-function skillProfile(environment: unknown): string {
-  if (environment && typeof environment === 'object' && 'sessionPurpose' in environment && environment.sessionPurpose === 'subagent') return 'subagent'
-  if (environment && typeof environment === 'object' && 'sessionPurpose' in environment && environment.sessionPurpose === 'self_awake') return 'self_awake'
-  return 'user_chat'
+  return { pluginUi, memoryModel, localMemory, video, desktop, browser, desktopBrowser, sharedWorkspace, memoJobRecovery, memoDelivery, commands, repository, mcpResults, mcp, connectorCredentials, connectorLifecycle, connectorPermissions, connectorEvents, connectors, connectorCatalog, media, realtimeVoice, speech, voice, voiceConfig, voiceCalls, subagentLifecycle, subagents, packageAssets, pluginHooks, pluginMarket, skills, plugins, permissions, sessions, workspace, models, mon, directors, companion, questions, handoffs, blobs, attachments, memories, memos, memoNotifications, jobs, scheduler, selfAwake, selfAwakeActions, selfAwakeBridge, qqChannelBridge, douyinChannelBridge, desktopReminders, memoryExtractions }
 }
 
 function acceptsScheduledWork(config: ServerConfig) {

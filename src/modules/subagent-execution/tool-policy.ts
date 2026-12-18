@@ -13,6 +13,7 @@ const policySchema = z.object({
 }).strict()
 export type SubagentPolicy = z.infer<typeof policySchema>
 const rootOnly = ['manage_ui_plugins', 'manage_plugin_packages', 'manage_plugin_grants', 'manage_connector_instances', 'build_connector_plugin', 'remember_memory', 'update_memory', 'forget_memory', 'switch_workspace', 'switch_assistant',
+  'create_skill', 'create_tool', 'update_skill', 'update_tool', 'test_tool', 'manage_capabilities',
   'write_shared_file', 'edit_shared_file', 'delete_shared_file', 'rename_shared_file', 'restore_shared_file',
   'switch_character_action', 'list_character_stickers', 'remember_character_sticker', 'send_character_sticker', 'delete_character_sticker',
   'send_qq_message', 'send_external_email', 'list_esp32_devices', 'control_esp32_device', 'get_esp32_command_status']
@@ -72,6 +73,8 @@ export function assertSubagentTool(database: EdenDatabase, sessionId: string, na
 export function filterSubagentTools(database: EdenDatabase, sessionId: string, tools: RuntimeTool[]): RuntimeTool[] {
   const names = new Set<string>()
   for (const tool of tools) {
+    // ToolRegistry removes conflicting skill identities after policy filtering and reports them to the catalog.
+    if (tool.source === 'skill' || tool.source === 'custom') continue
     if (names.has(tool.name)) throw new Error(`Conflicting runtime tool name: ${tool.name}`)
     names.add(tool.name)
   }

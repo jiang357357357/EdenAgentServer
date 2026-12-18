@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { selfAwakeDecisionSchema, toJson } from '@eden/api'
 import type { JsonValue } from '@eden/api'
 import type { SessionRepository } from '../sessions/index.ts'
@@ -13,7 +14,7 @@ export class SelfAwakeActionRepository {
       if (!row) return undefined
       this.sessions.database.connection.prepare("UPDATE self_awake_runs SET state='action_running',updated_at=? WHERE id=?").run(Date.now(), row.id!)
       return { id: String(row.id), sessionId: String(row.session_id), turnId: String(row.turn_id),
-        decision: selfAwakeDecisionSchema.parse(JSON.parse(String(row.decision_json))), author: JSON.parse(String(row.author_json)) as JsonValue }
+        decision: selfAwakeDecisionSchema.parse(JSON.parse(String(row.decision_json))), author: parseStoredIdentity(String(row.author_json)) as JsonValue }
     })
   }
   finish(id: string, result: JsonValue, error?: string): void {

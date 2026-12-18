@@ -13,7 +13,7 @@ function fixture(context: test.TestContext) {
   const inputs = new InputRepository(db, sessions.events)
   const jobs = new MemoryExtractionRepository(db)
   const create = (kind: 'prompt' | 'compact' = 'prompt', error?: string) => {
-    const participants = [{ assistantId: 1, characterId: 11 }]
+    const participants = [{ actorId: 1, characterId: 11 }]
     const session = sessions.create('Recovery source', participants)
     inputs.enqueue(session.id, 'Source', randomUUID(), { participants }, kind)
     const input = inputs.claim(session.id)!

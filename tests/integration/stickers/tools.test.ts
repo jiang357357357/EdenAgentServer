@@ -98,14 +98,14 @@ test('ended input cannot reuse its attachment and a changed binding during QQ ca
 test('multi-role tools select only the host acting character and persist that actor on the sticker event', async t => {
   const f = await stickerFixture(); t.after(() => f.close())
   f.repository.events.append(f.session.id, null, 'session.metadata.updated', {
-    participants: [{ assistantId: 1, characterId: 9 }, { assistantId: 2, characterId: 10 }], environment: null,
+    participants: [{ actorId: 1, characterId: 9 }, { actorId: 2, characterId: 10 }], environment: null,
   })
   assert.throws(() => f.mon.characterContext(f.session.id), /acting character/)
   const tools = stickerTools(f.mon, new NapcatClient(f.repository), f.repository, f.permissions,
     new AttachmentRepository(f.database), f.attachments, f.session.id, f.input.turnId, 1)
   await tools.find(tool => tool.name === 'send_character_sticker')!.execute({ sticker: '1' }, f.context())
   const event = f.database.connection.prepare("SELECT payload_json FROM events WHERE kind='character.sticker.sent'").get()!
-  assert.equal(JSON.parse(String(event.payload_json)).actor.assistantID, 1)
+  assert.equal(JSON.parse(String(event.payload_json)).actor.actorId, 1)
   assert.ok(f.requests.every(item => !item.path.includes('/characters/10/')))
 })
 
@@ -116,7 +116,7 @@ test('changing the character while approval waits rejects the stale request befo
   const approval = f.permissions.list().find(item => item.state === 'pending')!
   assert.ok(approval)
   f.repository.events.append(f.session.id, null, 'session.metadata.updated', {
-    participants: [{ assistantId: 1, characterId: 10 }], environment: null,
+    participants: [{ actorId: 1, characterId: 10 }], environment: null,
   })
   f.permissions.resolve(approval.id, true)
   await pending

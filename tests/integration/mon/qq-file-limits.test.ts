@@ -32,7 +32,7 @@ test('a 100 MB file crosses signed HTTP, staging, the durable QQ input and the a
   const permissions = new PermissionService(database, repository.events)
   const model = await recordedModel([{ text: 'Received the file' }])
   const sessions = new SessionService(repository, model.config, undefined, undefined, undefined, undefined, attachments)
-  const session = withAccount(account, () => repository.create('QQ file', [{ assistantId: 1, characterId: 2 }], null,
+  const session = withAccount(account, () => repository.create('QQ file', [{ actorId: 1, characterId: 2 }], null,
     { purpose: 'user_chat', sourceChannel: 'qq' }))
   database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)')
     .run(contact.bot_qq, contact.contact_qq, session.id, 0)
@@ -65,8 +65,8 @@ test('a 100 MB file crosses signed HTTP, staging, the durable QQ input and the a
   assert.equal(info.byteLength, 100_000_000); assert.equal(info.sha256, sha256)
   const ref = { blobId: info.blobId, mime: info.mime, filename: 'large.bin' }
   await bridge.stage({ ...contact, message_id: 'file-1', attachments: [ref] })
-  const accepted = await bridge.submit({ ...contact, schema_version: 'qq-turn.v3', message_id: 'text-1',
-    text: 'Read the file', assistant_id: 1, character_id: 2 }) as { input_id: string; turn_id: string }
+  const accepted = await bridge.submit({ ...contact, schema_version: 'qq-turn.v4', message_id: 'text-1',
+    text: 'Read the file', character_id: 2 }) as { input_id: string; turn_id: string }
   await sessions.waitForIdle(session.id)
   const input = database.connection.prepare('SELECT state,metadata_json FROM inputs WHERE id=?').get(accepted.input_id)!
   assert.equal(input.state, 'completed')

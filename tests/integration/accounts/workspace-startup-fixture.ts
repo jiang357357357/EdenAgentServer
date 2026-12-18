@@ -48,7 +48,7 @@ export async function workspaceResult<T = unknown>(socket: WebSocket, method: st
   return response.result
 }
 
-export async function workspaceStartupFixture(context: TestContext) {
+export async function workspaceStartupFixture(context: TestContext, origin: 'mon' | 'local' = 'mon') {
   const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'eden-workspace-startup-'))
   let server: Awaited<ReturnType<typeof startServer>> | undefined
   const sockets = new Set<WebSocket>()
@@ -84,17 +84,17 @@ export async function workspaceStartupFixture(context: TestContext) {
     temporaryRoot, accountRoot, stop,
     async start(dataRoot: string) {
       assert.equal(server, undefined)
-      const config = loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: dataRoot,
+      const config = loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: origin, EDEN_AGENT_DATA_ROOT: dataRoot,
         EDEN_AGENT_PORT: '0', MON_CORE_BASE_URL: coreUrl, EDEN_AGENT_CAPABILITY_TOKEN: token,
         EDEN_AGENT_TERMINAL_SETTINGS_PATH: path.join(temporaryRoot, 'terminal-settings.json') }, temporaryRoot)
       server = await startServer(config)
     },
-    async connect(coreToken: string) {
+    async connect(coreToken?: string) {
       assert.ok(server)
       const socket = new WebSocket(`ws://127.0.0.1:${server.port}/rpc`, [websocketProtocol, tokenProtocolPrefix + token])
       sockets.add(socket)
       await once(socket, 'open')
-      await workspaceResult(socket, 'initialize', { protocolVersion: 2, runtimeOrigin: 'mon', clientName: 'workspace-regression',
+      await workspaceResult(socket, 'initialize', { protocolVersion: 3, runtimeOrigin: origin, clientName: 'workspace-regression',
         clientVersion: '1', capabilities: [], coreToken })
       return socket
     },

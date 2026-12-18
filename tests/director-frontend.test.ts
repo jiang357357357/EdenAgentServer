@@ -15,8 +15,8 @@ test('existing frontend projection and reducer consume durable director progress
   try {
     const session = sessions.create('Frontend director')
     const userId = randomUUID()
-    const participants = [{ assistantId: 1, assistantName: 'First', profile: { api_key: 'private-profile' } }, { assistantId: 2, assistantName: 'Second' }]
-    const plan = parseDirectorPlan('{"beats":[{"assistantId":1},{"assistantId":2}]}', participants, 'test')
+    const participants = [{ actorId: 1, actorName: 'First', profile: { api_key: 'private-profile' } }, { actorId: 2, actorName: 'Second' }]
+    const plan = parseDirectorPlan('{"beats":[{"actorId":1},{"actorId":2}]}', participants, 'test')
     runs.create(session.id, randomUUID(), plan, 2, userId, participants)
     runs.startBeat(plan.planID, 0); runs.completeBeat(plan.planID, 0)
     runs.startBeat(plan.planID, 1); runs.completeBeat(plan.planID, 1)
@@ -41,7 +41,7 @@ test('compatibility event persistence failure rolls back internal beat state and
   const runs = new DirectorRunRepository(sessions)
   try {
     const session = sessions.create('Atomic compatibility')
-    const plan = parseDirectorPlan('{}', [{ assistantId: 1 }], 'test')
+    const plan = parseDirectorPlan('{}', [{ actorId: 1 }], 'test')
     runs.create(session.id, randomUUID(), plan, 1)
     const before = sessions.events.list(session.id)
     db.connection.exec("CREATE TRIGGER reject_compat BEFORE INSERT ON events WHEN NEW.kind='companion.speaker.started' BEGIN SELECT RAISE(ABORT, 'compat disk failure'); END")

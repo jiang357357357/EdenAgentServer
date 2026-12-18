@@ -69,6 +69,13 @@ export class WorkspaceService {
     return new WorkspaceService(this.database, this.protectedRoots, this.defaultWorkspaceRoot, sessionId, this.modelReads)
   }
 
+  validateExternalRoot(requested: string): string {
+    const canonical = workspaceRoot(requested, this.protectedRoots)
+    const info = this.location.info({ version: 1, kind: 'external', path: canonical })
+    if (info.status !== 'ready') throw new Error(info.error ?? '工作区不可用')
+    return canonical
+  }
+
   /** An explicitly bound shared-folder engine retains its directory independently of tab selection. */
   pinned() {
     return this.pin(this.info())
@@ -101,6 +108,12 @@ export class WorkspaceService {
     return { root: command ? this.commandRoot() : this.root(), revision: this.repository.revision() }
   }
   selectionSnapshot() { return { path: this.info().path, revision: this.repository.revision() } }
+
+  invalidateSessionSelection(): string {
+    const revision = this.repository.bumpSessionRevision()
+    this.clearReads()
+    return revision
+  }
 
   assertSnapshot(snapshot: WorkspaceSnapshot, command = false): void {
     const current = this.snapshot(command)
@@ -155,6 +168,7 @@ export class WorkspaceService {
   }
 
   switch(root: string) {
+    this.repository.assertSelectable()
     const canonical = workspaceRoot(root, this.protectedRoots)
     this.repository.set(canonical)
     this.clearReads()
@@ -162,6 +176,7 @@ export class WorkspaceService {
   }
 
   useDefault() {
+    this.repository.assertSelectable()
     const selection = { version: 1, kind: 'managed', id: 'default' } as const
     let location = new WorkspaceLocation(this.defaultWorkspaceRoot)
     let info = location.info(selection)
@@ -209,14 +224,27 @@ export class WorkspaceService {
     return { root, path: filename, entries: visible.map(entry => ({ name: entry.name, path: path.join(filename, entry.name), type: entry.isDirectory() ? 'directory' : 'file' })) }
   }
 
-  async read(requested: string) {
+  async readPage(requested: string, offset: number, revision?: string) {
+    const snapshot = this.snapshot()
+    const result = await readWorkspacePage(snapshot.root, requested, offset, 256 * 1024, undefined,
+      { scope: snapshot.revision, expected: revision })
+    this.assertSnapshot(snapshot)
+    return result
+  }
+
+  async read(requested: string, promptIfLarge = false) {
     const root = this.root()
     const filename = localFile(root, requested)
     const file = await open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       const stat = await file.stat()
       if (!stat.isFile()) throw new Error('Workspace path is not a regular file')
-      const buffer = Buffer.alloc(Math.min(stat.size, 1024 * 1024))
+      const limit = 1024 * 1024
+      const metadata = { name: path.basename(filename), path: filename, size: stat.size }
+      if (promptIfLarge && stat.size > limit) return {
+        ...metadata, requiresConfirmation: true as const, truncated: true, binary: false, content: '', sha256: null,
+      }
+      const buffer = Buffer.alloc(Math.min(stat.size, limit))
       const { bytesRead } = await file.read(buffer, 0, buffer.length, 0)
       const content = buffer.subarray(0, bytesRead)
       let decoded = ''
@@ -225,9 +253,10 @@ export class WorkspaceService {
         try { decoded = new TextDecoder('utf-8', { fatal: true }).decode(content) }
         catch { binary = true }
       }
-      return { name: path.basename(filename), path: filename, size: stat.size, binary,
+      return { ...metadata, binary,
         truncated: stat.size > bytesRead, content: binary ? '' : decoded,
-        sha256: stat.size === bytesRead ? createHash('sha256').update(content).digest('hex') : null }
+        sha256: stat.size === bytesRead ? createHash('sha256').update(content).digest('hex') : null,
+        ...(content[0] === 0xef && content[1] === 0xbb && content[2] === 0xbf ? { utf8Bom: true } : {}) }
     } finally { await file.close() }
   }
 }

@@ -21,8 +21,11 @@ export async function executeSkillCode(snapshot: SkillSnapshot, tool: SkillCodeT
     const result = await runSkillCommand(directory, tool.command, input, tool.timeoutSeconds, signal, external)
     if (result.exitCode !== 0) throw new Error(`Skill command failed (${result.exitCode}): ${result.stderr.slice(0, 2000)}`)
     let output: unknown
-    try { output = JSON.parse(result.stdout) } catch { output = result.stdout }
+    try { output = JSON.parse(result.stdout) } catch {
+      if (snapshot.authoredCode) throw new Error('自建工具必须 return 一个 JSON 值，避免向标准输出打印日志')
+      output = result.stdout
+    }
     if (tool.outputSchema) assertToolInput(tool.outputSchema, toJson(output))
-    return toJson({ skill: snapshot.name, tool: tool.name, revision: snapshot.contentHash, output })
+    return toJson({ ...(snapshot.standalone ? {} : { skill: snapshot.name }), tool: tool.name, revision: snapshot.contentHash, output })
   } finally { await rm(directory, { recursive: true, force: true }) }
 }

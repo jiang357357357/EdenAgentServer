@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { attachmentRefsSchema, attachmentSnapshotsSchema, jsonValue } from '@eden/api'
@@ -23,7 +24,7 @@ export class InputResubmissionRepository {
     const row = db.prepare("SELECT * FROM inputs WHERE id=? AND session_id=? AND state='cancelled'").get(sourceId, sessionId)
     if (!row) throw new Error('Explicitly stop the original input before resubmitting it')
     if (db.prepare('SELECT 1 FROM subagent_threads WHERE child_session_id=?').get(sessionId) || db.prepare('SELECT 1 FROM jobs WHERE input_id=?').get(sourceId)) throw new Error('Use the owning task or job workflow to continue this input')
-    const metadata = z.record(z.string(), jsonValue).parse(JSON.parse(String(row.metadata_json)))
+    const metadata = z.record(z.string(), jsonValue).parse(parseStoredIdentity(String(row.metadata_json)))
     if (metadata.job) throw new Error('Job inputs require their owning workflow')
     const legacy = metadata.legacyInput === undefined ? undefined : legacySchema.parse(metadata.legacyInput)
     const snapshots = legacy ? [] : attachmentSnapshotsSchema.parse(metadata.attachments ?? [])

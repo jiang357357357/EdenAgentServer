@@ -7,7 +7,7 @@ import { assistantParticipant, loadMonCatalog, parseCoreAssistant } from '../mon
 import type { MonBindingService } from '../mon/index.ts'
 
 interface PrivateIdentity {
-  user_id: string; bot_qq: string; contact_qq: string; assistant_id: number; character_id: number
+  user_id: string; bot_qq: string; contact_qq: string; character_id: number
 }
 
 /** Bind private conversations without replacing an active or held input's character. */
@@ -28,7 +28,7 @@ export class QqPrivateSessionBindings {
     const oldSession = oldSessionId ? withAccount(account, () => this.sessions.repository.read(oldSessionId)) : undefined
     const author = oldSession?.participants[0]
     const correctAuthor = oldSession?.status === 'active' && author && typeof author === 'object' &&
-      !Array.isArray(author) && String(author.assistantId) === String(input.assistant_id) &&
+      !Array.isArray(author) &&
       String(author.characterId) === String(input.character_id)
     if (correctAuthor) return oldSessionId!
     const sessionId = await this.create(input, oldSessionId)
@@ -43,9 +43,9 @@ export class QqPrivateSessionBindings {
       throw new Error('Wait for the current QQ turn before changing its bound character')
     const token = await acquireMonServiceToken(this.identity, this.signal)
     const client = new MonClient(this.identity.coreBaseUrl, token)
-    const detail = parseCoreAssistant(await client.get(`/api/assistants/${input.assistant_id}/`, this.signal), input.assistant_id)
+    const detail = parseCoreAssistant(await client.get(`/api/agent/characters/${input.character_id}/`, this.signal), input.character_id)
     if (String(detail.character.id) !== String(input.character_id)) throw new Error('QQ bound character does not match assistant')
-    const catalog = await loadMonCatalog(client, input.assistant_id, this.signal)
+    const catalog = await loadMonCatalog(client, input.character_id, this.signal)
     if (!catalog.binding || String(catalog.catalog.character.id) !== String(input.character_id))
       throw new Error('QQ bound character has no available model')
     const account = this.account(input.user_id)

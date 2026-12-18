@@ -22,24 +22,24 @@ function fixture(t: TestContext) {
 test('latest 32 actors preserve grouping, exact BigInt order and restored content-addressed snapshots', t => {
   const f = fixture(t), events = f.sessions.events
   const first = 9_007_199_254_740_992n
-  f.raw(first, 'model.request', { actor: { assistantID: 1 }, contextEstimate: { epoch: 1 } })
-  const replacement = events.append(f.session.id, null, 'model.request', { actor: { assistantID: '1' }, contextEstimate: { epoch: 2 } })
+  f.raw(first, 'model.request', { actor: { actorId: 1 }, contextEstimate: { epoch: 1 } })
+  const replacement = events.append(f.session.id, null, 'model.request', { actor: { actorId: '1' }, contextEstimate: { epoch: 2 } })
   assert.equal(replacement.seq, String(first + 1n))
   assert.equal(events.latestContextRequests(f.session.id).length, 1)
   assert.deepEqual(events.latestActorContextEstimate(f.session.id, 1), { epoch: 2 })
   events.append(f.session.id, null, 'model.request', { contextEstimate: { epoch: 'local' } })
-  events.append(f.session.id, null, 'model.request', { actor: { assistantID: null }, contextEstimate: { epoch: 'no actor' } })
+  events.append(f.session.id, null, 'model.request', { actor: { actorId: null }, contextEstimate: { epoch: 'no actor' } })
   assert.equal(events.latestContextRequests(f.session.id).length, 2)
   assert.deepEqual(events.latestActorContextEstimate(f.session.id), { epoch: 'no actor' })
   const expected = []
   for (let actor = 0; actor < 40; actor++) {
     expected.push(events.append(f.session.id, null, 'model.request', {
-      actor: { assistantID: `actor-${actor}` }, requestId: `request-${actor}`,
+      actor: { actorId: `actor-${actor}` }, requestId: `request-${actor}`,
       contextEstimate: { epoch: actor }, payload: { messages: [{ role: 'system', content: '正文'.repeat(400) }] },
     }))
   }
-  events.append(f.session.id, null, 'director.model.request', { actor: { assistantID: 'director' } })
-  events.append(f.session.id, null, 'memory.extraction.model_request', { snapshot: { actor: { assistantID: 'memory' } } })
+  events.append(f.session.id, null, 'director.model.request', { actor: { actorId: 'director' } })
+  events.append(f.session.id, null, 'memory.extraction.model_request', { snapshot: { actor: { actorId: 'memory' } } })
   const restored = new SessionRepository(f.database, 'mon').events.latestContextRequests(f.session.id)
   assert.deepEqual(restored, expected.slice(-32).reverse())
   restored[0]!.payload = { changed: true }
@@ -51,7 +51,7 @@ test('request context survives callback recreation per actor without scanning ea
   const input = { id: randomUUID(), sessionId: f.session.id, turnId: randomUUID(), state: 'running', text: 'hello' }
   const snapshot = (model: string) => ({ requestId: randomUUID(), model, provider: 'fixture',
     payload: { messages: [{ role: 'system', content: 'stable'.repeat(500) }] } })
-  const callback = (actor: string) => runtimeCallbacks(f.sessions, input, { actor: { assistantID: actor } })
+  const callback = (actor: string) => runtimeCallbacks(f.sessions, input, { actor: { actorId: actor } })
   await callback('alice').request(snapshot('first'))
   await callback('bob').request(snapshot('second'))
   await callback('alice').request(snapshot('first'))
@@ -72,8 +72,8 @@ test('request context survives callback recreation per actor without scanning ea
 
 test('head changes share the event transaction and out-of-order imports cannot replace newer heads', t => {
   const f = fixture(t)
-  f.raw(50n, 'model.request', { actor: { assistantID: 'actor' }, contextEstimate: { epoch: 50 } })
-  f.raw(40n, 'model.request', { actor: { assistantID: 'actor' }, contextEstimate: { epoch: 40 } })
+  f.raw(50n, 'model.request', { actor: { actorId: 'actor' }, contextEstimate: { epoch: 50 } })
+  f.raw(40n, 'model.request', { actor: { actorId: 'actor' }, contextEstimate: { epoch: 40 } })
   f.raw(45n, 'model.response', { usage: { input: 40, output: 5 } })
   f.raw(30n, 'model.response', { usage: { input: 20, output: 10 } })
   assert.deepEqual(f.sessions.events.latestActorContextEstimate(f.session.id, 'actor'), { epoch: 50 })
@@ -81,7 +81,7 @@ test('head changes share the event transaction and out-of-order imports cannot r
   let published = 0
   f.sessions.events.subscribe(() => published++)
   assert.throws(() => f.database.transaction(() => {
-    f.sessions.events.insert(f.session.id, null, 'model.request', { actor: { assistantID: 'actor' }, contextEstimate: { epoch: 60 } })
+    f.sessions.events.insert(f.session.id, null, 'model.request', { actor: { actorId: 'actor' }, contextEstimate: { epoch: 60 } })
     f.sessions.events.insert(f.session.id, null, 'model.response', { usage: { input: 60, output: 6 } })
     assert.equal(f.sessions.read(f.session.id).contextTokens, 66)
     throw new Error('Rollback fixture')
@@ -90,7 +90,7 @@ test('head changes share the event transaction and out-of-order imports cannot r
   assert.deepEqual(f.sessions.events.latestActorContextEstimate(f.session.id, 'actor'), { epoch: 50 })
   assert.equal(f.sessions.read(f.session.id).contextTokens, 45)
   f.database.connection.exec("CREATE TRIGGER fail_model AFTER INSERT ON events WHEN NEW.kind='model.request' BEGIN SELECT RAISE(ABORT,'disk failure'); END")
-  assert.throws(() => f.sessions.events.append(f.session.id, null, 'model.request', { actor: { assistantID: 'failed' } }), /disk failure/)
+  assert.throws(() => f.sessions.events.append(f.session.id, null, 'model.request', { actor: { actorId: 'failed' } }), /disk failure/)
   assert.equal(f.sessions.events.latestActorContextEstimate(f.session.id, 'failed'), undefined)
 })
 
@@ -114,10 +114,10 @@ test('latest valid usage ignores failures, strings, negative and absent counts w
 
 test('explicit model edits and deletion rebuild actor, session and usage heads', t => {
   const f = fixture(t), other = f.sessions.create('Other')
-  const prior = f.raw(10n, 'model.request', { actor: { assistantID: 'actor' }, contextEstimate: { old: true } })
-  const latest = f.raw(20n, 'model.request', { actor: { assistantID: 'actor' }, contextEstimate: { newest: true } })
+  const prior = f.raw(10n, 'model.request', { actor: { actorId: 'actor' }, contextEstimate: { old: true } })
+  const latest = f.raw(20n, 'model.request', { actor: { actorId: 'actor' }, contextEstimate: { newest: true } })
   f.database.connection.prepare('UPDATE events SET session_id=?,seq=?,payload_json=? WHERE id=?')
-    .run(other.id, 30n, JSON.stringify({ actor: { assistantID: 'moved' }, contextEstimate: { moved: true } }), latest)
+    .run(other.id, 30n, JSON.stringify({ actor: { actorId: 'moved' }, contextEstimate: { moved: true } }), latest)
   assert.deepEqual(f.sessions.events.latestActorContextEstimate(f.session.id, 'actor'), { old: true })
   assert.equal(f.sessions.events.latestActorContextEstimate(other.id, 'actor'), undefined)
   assert.deepEqual(f.sessions.events.latestActorContextEstimate(other.id, 'moved'), { moved: true })

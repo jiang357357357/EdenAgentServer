@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { MonChildModels } from './mon-child-models.ts'
 import { reconcileLegacySelections } from './legacy-selection.ts'
 import { isDeepStrictEqual } from 'node:util'
@@ -16,12 +17,15 @@ function assertRoster(participants: JsonValue[], snapshot: ModelBindingSnapshot)
     if (participants.length > 1) throw new Error('Single model binding cannot restore a multi-actor session')
     return
   }
+  const byActor = new Map(snapshot.actors.map(item => [String(item.actorId), String(item.characterId)]))
   const ids = participants.map(value => {
     const item = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-    return String(actorIdSchema.parse(item.assistantId))
+    const id = String(actorIdSchema.parse(item.actorId))
+    if (item.characterId != null && byActor.get(id) !== String(item.characterId)) throw new Error('Model binding roster mismatch')
+    return id
   })
   if (ids.length < 2 || new Set(ids).size !== ids.length ||
-    !isDeepStrictEqual(ids.sort(), snapshot.actors.map(item => String(item.assistantId)).sort())) throw new Error('Model binding roster mismatch')
+    !isDeepStrictEqual(ids.sort(), snapshot.actors.map(item => String(item.actorId)).sort())) throw new Error('Model binding roster mismatch')
 }
 
 /** Private realm storage. Callers must never project snapshot credentials into RPC or events. */
@@ -61,11 +65,11 @@ export class ModelBindingRepository {
     const participants = this.participants(sessionKey)
     if (!participants) return undefined
     const row = this.database.connection.prepare('SELECT participants_json,snapshot_json,operation_cursor FROM model_bindings WHERE session_key=?').get(sessionKey)
-    if (!row || !isDeepStrictEqual(JSON.parse(String(row.participants_json)), participants)) return undefined
+    if (!row || !isDeepStrictEqual(parseStoredIdentity(String(row.participants_json)), participants)) return undefined
     const pending = this.database.connection.prepare(`SELECT 1 FROM mon_operations WHERE kind='model.select' AND session_id IS ?
       AND rowid>? AND state!='failed' LIMIT 1`).get(sessionKey === 'default' ? null : sessionKey, row.operation_cursor!)
     if (pending) return undefined
-    const snapshot = modelBindingSnapshotSchema.parse(JSON.parse(String(row.snapshot_json)))
+    const snapshot = modelBindingSnapshotSchema.parse(parseStoredIdentity(String(row.snapshot_json)))
     assertRoster(participants, snapshot)
     return snapshot
   }
@@ -97,7 +101,7 @@ export class ModelBindingRepository {
     if (!session) return undefined
     const event = this.database.connection.prepare(`SELECT payload_json FROM events WHERE session_id=?
       AND kind IN ('session.created','session.metadata.updated') ORDER BY seq DESC LIMIT 1`).get(sessionKey)
-    const metadata = z.object({ participants: z.array(jsonValue).default([]) }).parse(JSON.parse(String(event?.payload_json ?? '{}')))
+    const metadata = z.object({ participants: z.array(jsonValue).default([]) }).parse(parseStoredIdentity(String(event?.payload_json ?? '{}')))
     return metadata.participants
   }
 }

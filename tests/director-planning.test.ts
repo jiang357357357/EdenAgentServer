@@ -17,16 +17,16 @@ async function fixture(reply: { text: string } | { wait: true } | { tool: string
   const session = sessions.create('Director model')
   const controller = new AbortController()
   return { model, db, sessions, runs, planner, controller,
-    request: { sessionId: session.id, turnId: randomUUID(), userText: '请协作完成', participants: [{ assistantId: 1 }, { assistantId: 2 }],
+    request: { sessionId: session.id, turnId: randomUUID(), userText: '请协作完成', participants: [{ actorId: 1 }, { actorId: 2 }],
       conversation: '已有公开对话', attachments: '', model: model.config, signal: controller.signal },
     async close() { controller.abort(); await model.close(); db.close() } }
 }
 
 test('director makes a recorded model request and persists its plan without public assistant messages', async () => {
-  const setup = await fixture({ text: '{"beats":[{"assistantId":2},{"assistantId":1}]}' })
+  const setup = await fixture({ text: '{"beats":[{"actorId":2},{"actorId":1}]}' })
   try {
     const run = await setup.planner.plan(setup.request)
-    assert.deepEqual(run.beats.map(beat => beat.assistantID), [2, 1])
+    assert.deepEqual(run.beats.map(beat => beat.actorId), [2, 1])
     assert.equal(run.source, 'model')
     assert.equal(run.status, 'planned')
     assert.equal(setup.model.requests.length, 1)
@@ -40,7 +40,7 @@ test('director makes a recorded model request and persists its plan without publ
 })
 
 test('director request persistence failure prevents HTTP and plan creation', async () => {
-  const setup = await fixture({ text: '{"beats":[{"assistantId":1}]}' })
+  const setup = await fixture({ text: '{"beats":[{"actorId":1}]}' })
   try {
     setup.db.connection.exec("CREATE TRIGGER reject_request BEFORE INSERT ON events WHEN NEW.kind='director.model.request' BEGIN SELECT RAISE(ABORT, 'disk failure'); END")
     await assert.rejects(setup.planner.plan(setup.request), /会话事件提交失败.*disk failure/)
@@ -70,7 +70,7 @@ test('director tool calls produce a deterministic fallback without executing the
     const run = await setup.planner.plan(setup.request)
     assert.equal(run.source, 'fallback')
     assert.equal(run.diagnostic, 'director_request_failed')
-    assert.deepEqual(run.beats.map(beat => beat.assistantID), [1])
+    assert.deepEqual(run.beats.map(beat => beat.actorId), [1])
     assert.equal(setup.model.requests.length, 1)
     assert.equal(setup.runs.list(setup.request.sessionId).length, 1)
   } finally { await setup.close() }
@@ -90,11 +90,11 @@ test('director HTTP failure falls back to the mentioned actor without retries or
     const address = server.address()
     assert.ok(address && typeof address !== 'string')
     const run = await setup.planner.plan({ ...setup.request, userText: '请乙回答',
-      participants: [{ assistantId: 1, assistantName: '甲' }, { assistantId: 2, assistantName: '乙' }],
+      participants: [{ actorId: 1, actorName: '甲' }, { actorId: 2, actorName: '乙' }],
       model: { ...setup.model.config, baseUrl: `http://127.0.0.1:${address.port}/v1` } })
     assert.equal(run.source, 'fallback')
     assert.equal(run.diagnostic, 'director_request_failed')
-    assert.deepEqual(run.beats.map(beat => beat.assistantID), [2])
+    assert.deepEqual(run.beats.map(beat => beat.actorId), [2])
     assert.equal(requests, 1)
     assert.doesNotMatch(JSON.stringify(setup.sessions.events.list(setup.request.sessionId)), /private-provider-error/)
   } finally {

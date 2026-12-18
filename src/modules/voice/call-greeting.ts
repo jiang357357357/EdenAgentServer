@@ -28,7 +28,7 @@ export async function generateCallGreeting(repository: SessionRepository, sessio
   const event = repository.events.append(sessionId, randomUUID(), 'agent.message_end', {
     type: 'message_end', messageId,
     message: { role: 'assistant', timestamp, content: [{ type: 'text', text }], speaker: {
-      assistantID: participant.assistantId ?? null, assistantName: participant.assistantName ?? null,
+      actorId: participant.actorId ?? null, actorName: participant.actorName ?? null,
       characterID: participant.characterId ?? null, characterName: participant.characterName ?? null, ttsConfigID: configId,
     } },
   })

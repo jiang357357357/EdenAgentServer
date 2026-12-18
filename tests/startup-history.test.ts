@@ -26,9 +26,11 @@ function writeV1Database(source: EdenDatabase, filename: string) {
       const quoted = '"' + table.replaceAll('"', '""') + '"'
       const columns = legacy.prepare(`PRAGMA table_info(${quoted})`).all().map(field => String(field.name))
       const names = columns.map(name => '"' + name.replaceAll('"', '""') + '"').join(',')
+      const sourceNames = ['actor_checkpoints', 'self_awake_diaries'].includes(table)
+        ? names.replace('"assistant_id"', '"actor_id" AS "assistant_id"') : names
       const insert = legacy.prepare(`INSERT OR REPLACE INTO ${quoted} (${names}) VALUES (${columns.map(() => '?').join(',')})`)
       const legacyRows = table === 'realm_meta' ? " WHERE key='origin'" : ''
-      for (const value of source.connection.prepare(`SELECT ${names} FROM ${quoted}${legacyRows}`).all()) insert.run(...columns.map(name => value[name]!))
+      for (const value of source.connection.prepare(`SELECT ${sourceNames} FROM ${quoted}${legacyRows}`).all()) insert.run(...columns.map(name => value[name]!))
     }
     for (let version = 1; version <= previousVersion; version++) legacy.prepare('INSERT INTO schema_migrations VALUES (?,?)').run(version, Date.now())
     legacy.prepare("INSERT OR REPLACE INTO realm_meta VALUES('event_payload_format','eden.message.delta.v1')").run()
@@ -45,7 +47,7 @@ test('Local host upgrades previous v1 history and recovers memories before servi
   try {
     const sessions = new SessionRepository(db, 'local')
     const inputs = new InputRepository(db, sessions.events)
-    const participants = [{ assistantId: 1, characterId: 11 }]
+    const participants = [{ actorId: 1, characterId: 11 }]
     const session = sessions.create('Synthetic history', participants)
     for (let i = 0; i < 30; i++) {
       inputs.enqueue(session.id, 'Synthetic fact', String(i), { participants })

@@ -4,7 +4,7 @@ export type HiddenValues = Set<string> | undefined
 export type ModelResult = (value: JsonValue, input?: Record<string, unknown>, hidden?: Set<string>) => JsonValue
 
 const businessIdentifierFields = new Set(['id', 'agentId', 'parentId', 'parentActorId', 'blobId', 'connectorId', 'fileId',
-  'device_id', 'assistantId', 'assistantID', 'characterId', 'hostDeviceId', 'diaryId', 'recoveryId', 'refId', 'spaceId'])
+  'device_id', 'actorId', 'characterId', 'hostDeviceId', 'diaryId', 'recoveryId', 'refId', 'spaceId'])
 const hostTraceFields = ['requestId', 'request_id', 'turnId', 'turn_id', 'callId', 'call_id', 'sessionId', 'session_id',
   'traceId', 'trace_id', 'operationId', 'operation_id', 'idempotencyKey', 'idempotency_key', 'sourceSessionId', 'rootSessionId', 'childSessionId']
 

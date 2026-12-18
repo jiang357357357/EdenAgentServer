@@ -42,7 +42,7 @@ test('recent image references are limited to the active same-session, same-sende
   current = claim({ channelContext: { channel: 'douyin', kind: 'group', senderId: 'other-member' } })
   assert.throws(() => repository.stickerImage(f.session.id, current.turnId, f.attachment.id), /不存在/)
   f.inputs.finish(current)
-  current = claim({ participants: [{ assistantId: 1, characterId: 99 }] })
+  current = claim({ participants: [{ actorId: 1, characterId: 99 }] })
   assert.throws(() => repository.stickerImage(f.session.id, current.turnId), /角色范围/)
   f.inputs.finish(current)
   current = claim({ channelContext: { channel: 'douyin', kind: 'group' } })

@@ -68,7 +68,7 @@ test('twenty real HTTP list requests share the event loop with health and stop r
       database.close()
     })
     for (let index = 0; index < 1200; index++) {
-      const session = repository.create(`HTTP list fixture ${index}`, [{ assistantId: 1 }])
+      const session = repository.create(`HTTP list fixture ${index}`, [{ actorId: 1 }])
       database.connection.prepare('UPDATE sessions SET updated_at=? WHERE id=?').run(index, session.id)
     }
     const read = repository.read.bind(repository)

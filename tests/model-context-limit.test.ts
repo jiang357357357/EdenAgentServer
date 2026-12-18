@@ -57,8 +57,8 @@ test('all acting models and director use the budget; new provider limits and out
   const db = new EdenDatabase(':memory:', 'mon')
   try {
     const sessions = new SessionRepository(db, 'mon')
-    const session = sessions.create('Actors', [{ assistantId: 1, characterId: 11 }, { assistantId: 2, characterId: 22 }]), models = service(db, 'mon')
-    const actor = (id: number, contextWindow: number, maxTokens = 4096) => ({ assistantId: id, characterId: id * 11,
+    const session = sessions.create('Actors', [{ actorId: 1, characterId: 11 }, { actorId: 2, characterId: 22 }]), models = service(db, 'mon')
+    const actor = (id: number, contextWindow: number, maxTokens = 4096) => ({ actorId: id, characterId: id * 11,
       main: { model: { ...model, id: `actor-${id}`, contextWindow, maxTokens }, entityId: id, label: `Actor ${id}` } })
     models.bindActors(session.id, [actor(1, 262144), actor(2, 131072)], model)
     const before = models.contextInfo(session.id)

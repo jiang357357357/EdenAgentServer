@@ -10,12 +10,12 @@ const normalize = (value: string) => value.replace(/\s/gu, '').toLowerCase()
 const bounded = (value: string) => [...value].slice(0, 120).join('')
 
 export async function assistantCatalog(client: MonClient, signal: AbortSignal) {
-  const rows = await client.getCollection('/api/assistants/', signal)
+  const rows = await client.getCollection('/api/agent/characters/?summary=1', signal)
   const summaries = rows.map(row => summarySchema.parse(row))
   const unique = new Map<string, typeof summaries[number]>()
   for (const item of summaries) {
     const key = String(item.id)
-    if (unique.has(key)) throw new Error('Mon assistant catalogue contains duplicate identities')
+    if (unique.has(key)) throw new Error('Mon character catalogue contains duplicate identities')
     unique.set(key, item)
   }
   return [...unique.values()]
@@ -29,16 +29,16 @@ export function assistantSummary(value: unknown) {
 
 export async function resolveAssistantTarget(client: MonClient, input: AssistantTarget, signal: AbortSignal) {
   const target = assistantTargetSchema.parse(input)
-  let id = target.assistantId
+  let id = target.characterId
   if (id === undefined) {
-    const requested = normalize(target.assistantName!)
+    const requested = normalize(target.actorName!)
     const matches = (await assistantCatalog(client, signal)).filter(item =>
       [item.name, item.character?.name].some(name => name !== undefined && normalize(name) === requested))
-    if (!matches.length) throw new Error('Assistant name not found; list assistants and select an assistantId')
-    if (matches.length > 1) throw new Error('Assistant name is ambiguous; select an explicit assistantId')
+    if (!matches.length) throw new Error('Character name not found; select a characterId')
+    if (matches.length > 1) throw new Error('Character name is ambiguous; select an explicit characterId')
     id = matches[0]!.id
   }
   signal.throwIfAborted()
-  const detail = parseCoreAssistant(await client.get(`/api/assistants/${encodeURIComponent(String(id))}/`, signal), id)
+  const detail = parseCoreAssistant(await client.get(`/api/agent/characters/${encodeURIComponent(String(id))}/`, signal), id)
   return { summary: assistantSummary(detail), detail }
 }

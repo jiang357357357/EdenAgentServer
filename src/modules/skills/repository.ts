@@ -3,7 +3,9 @@ import type { SQLOutputValue } from 'node:sqlite'
 import type { EdenDatabase } from '@eden/store'
 import type { SkillSnapshot } from './snapshot.ts'
 import { WorkspaceRepository } from '../workspace/index.ts'
-import { skillAvailability, type SkillCapabilities } from './availability.ts'
+import { authoredRoots, temporaryRoot } from './authored-scope.ts'
+import { AuthoredStore } from './authored-store.ts'
+import { isCodeToolId, skillAvailability, skillScopesOverlap, type SkillCapabilities, type SkillScope } from './availability.ts'
 export interface SkillSource { type: string; uri: string; ref: string; subpath: string }
 type Expected = { expectedContentHash?: string | undefined; expectedWorkspaceRoot?: string | undefined }
 export interface ContributedSkill { pluginId: string; revision: string; componentId: string; snapshot: SkillSnapshot }
@@ -14,11 +16,29 @@ export class SkillRepository {
     private readonly systemSkills: () => readonly SkillSnapshot[] = () => [],
     private readonly projectSkills: () => readonly SkillSnapshot[] = () => [],
     private readonly builtinSkills: () => readonly SkillSnapshot[] = () => [], private readonly sessionId?: string,
-    private readonly contributionIssues: () => { id: string; message: string }[] = () => []) {}
+    private readonly contributionIssues: () => { id: string; message: string }[] = () => [],
+    private readonly audience?: SkillScope) {}
+  get defaultInstallScope() { return this.sessionId ? 'project' : 'user' }
+  forAudience(scope: SkillScope) {
+    return new SkillRepository(this.database, this.workspace, this.contributions, this.capabilities, this.systemSkills, this.projectSkills,
+      this.builtinSkills, this.sessionId, this.contributionIssues, scope)
+  }
+  private roots(workspace = this.workspace()) {
+    const audience = this.audience ?? (this.sessionId ? this.capabilities(this.sessionId).scope : undefined)
+    return authoredRoots(this.database, workspace, this.sessionId, audience)
+  }
+  authored(sessionId: string) {
+    if (this.sessionId !== sessionId || !this.audience) throw new Error('Capability authoring requires a bound session')
+    return new AuthoredStore(this.database, sessionId, () => this.roots(), () => this.candidates(), this.audience)
+  }
+  clearTemporary(sessionId: string) {
+    this.database.connection.prepare("DELETE FROM installed_skills WHERE scope='session' AND workspace_root=?").run(temporaryRoot(sessionId))
+  }
   forWorkspace(workspace: () => string, projectSkills: () => readonly SkillSnapshot[] = () => [], sessionId?: string): SkillRepository {
     return new SkillRepository(this.database, workspace, this.contributions, this.capabilities, this.systemSkills, projectSkills, this.builtinSkills, sessionId, this.contributionIssues)
   }
   issues() { return this.contributionIssues() }
+  hostCapabilities() { return this.capabilities(this.sessionId) }
   target(scope: string): string {
     this.assertMutableScope(scope)
     if (scope === 'user') return ''
@@ -39,7 +59,8 @@ export class SkillRepository {
           this.sessionId ?? null, this.sessionId ? new WorkspaceRepository(this.database, this.sessionId).revision() : null)
     })
     return { previewID: id, skillName: data.name, displayName: data.displayName, description: data.description, version: data.version,
-      scope, workspaceRoot: root, source, tools: data.tools, profiles: data.profiles, modelInvocable: data.modelInvocable, contentHash: data.contentHash,
+      scope, workspaceRoot: root, source, tools: data.tools, profiles: data.profiles, ...(data.channels && { channels: data.channels }),
+      modelInvocable: data.modelInvocable, contentHash: data.contentHash,
       fileCount: Object.keys(data.files).length, totalBytes: data.totalBytes, expiresAt: expires, warnings }
   }
   private previewWarnings(data: SkillSnapshot, root: string): string[] {
@@ -51,13 +72,16 @@ export class SkillRepository {
       : `技能 ${data.name} 已存在于 ${same.scope} 范围；实际生效项由来源优先级决定。`)
     const capabilities = this.capabilities(this.sessionId)
     for (const tool of data.codeTools ?? []) {
-      const others = existing.filter(skill => skill.name !== data.name && skill.enabled && skill.codeTools?.some(item => item.name === tool.name))
+      // The installed catalog covers all skill tools, including channels other than the preview session.
+      const others = existing.filter(skill => skill.name !== data.name && skill.enabled && skill.modelInvocable
+        && skillScopesOverlap(data, skill) && skill.codeTools?.some(item => item.name === tool.name))
         .map(skill => `技能 ${skill.name}`)
       capabilities.tools.forEach((name, index) => {
-        if (name === tool.name && capabilities.identities?.[index] !== `skill:${data.name}:${tool.name}`) others.push(capabilities.identities?.[index] ?? name)
+        const identity = capabilities.identities?.[index]
+        if (name === tool.name && !isCodeToolId(identity)) others.push(identity ?? name)
       })
       for (const conflict of capabilities.conflicts ?? []) if (conflict.name === tool.name)
-        others.push(...conflict.identities.filter(identity => identity !== `skill:${data.name}:${tool.name}`))
+        others.push(...conflict.identities.filter(identity => !isCodeToolId(identity)))
       if (others.length) warnings.push(`工具 ${tool.name} 与 ${[...new Set(others)].join('、')} 同名；冲突的技能工具不会注册。`)
     }
     return warnings
@@ -85,22 +109,28 @@ export class SkillRepository {
   discardPreview(previewId: string) {
     this.database.connection.prepare('DELETE FROM skill_previews WHERE id=?').run(previewId)
   }
-  list(withCapabilities = true) {
+  list(withCapabilities: boolean | SkillCapabilities = true) {
     const candidates = this.candidates()
+    const capabilities = withCapabilities === true ? this.capabilities(this.sessionId) : withCapabilities
     const seen = new Set<string>()
     return candidates.filter(row => { const name = String(row.name); if (seen.has(name)) return false; seen.add(name); return true })
-      .map(row => this.describe(row, false, withCapabilities, candidates.filter(other => other !== row && other.name === row.name)))
+      .map(row => this.describe(row, false, capabilities, candidates.filter(other => other !== row && other.name === row.name)))
+  }
+  private installed(name?: string) {
+    const workspace = this.workspace(), roots = [...new Set([...this.roots(workspace).values(), workspace, ''])]
+    return this.database.connection.prepare(`SELECT * FROM installed_skills WHERE workspace_root IN (${roots.map(() => '?').join(',')})
+      ${name ? 'AND name=?' : ''} ORDER BY name`).all(...roots, ...(name ? [name] : []))
+      .sort((a, b) => roots.indexOf(String(a.workspace_root)) - roots.indexOf(String(b.workspace_root)))
   }
   private candidates() {
-    const root = this.workspace()
-    const rows = this.database.connection.prepare(`SELECT * FROM installed_skills WHERE workspace_root='' OR workspace_root=?
-      ORDER BY name,CASE WHEN workspace_root='' THEN 1 ELSE 0 END`).all(root)
-    return [...rows.filter(row => row.workspace_root !== ''), ...this.discoveredProjectRows(), ...rows.filter(row => row.workspace_root === ''), ...this.contributedRows(), ...this.systemRows()]
+    const rows = this.installed()
+    return [...rows.filter(row => row.scope !== 'user'), ...this.discoveredProjectRows(), ...rows.filter(row => row.scope === 'user'), ...this.contributedRows(), ...this.systemRows()]
   }
-  read(name: string, includeContent = true, expected: Expected = {}) {
+  read(name: string, includeContent = true, expected: Expected & { scope?: SkillScope; capabilities?: SkillCapabilities | false } = {}) {
     const row = this.resolve(name)
     this.assertExpected(row, expected)
-    return this.describe(row, includeContent)
+    const capabilities = expected.capabilities ?? this.capabilities(this.sessionId)
+    return this.describe(row, includeContent, capabilities, [], expected.scope)
   }
   executionSnapshot(name: string): SkillSnapshot {
     const row = this.resolve(name), data: SkillSnapshot = JSON.parse(String(row.snapshot_json))
@@ -109,6 +139,7 @@ export class SkillRepository {
   }
   toolDependencies(name: string) {
     const row = this.resolve(name), data: SkillSnapshot = JSON.parse(String(row.snapshot_json))
+    if (!data.tools.length) return []
     const capabilities = this.capabilities(this.sessionId), host = new Set(capabilities.tools)
     const local = new Set(capabilities.codeToolsAvailable ? (data.codeTools ?? []).map(tool => tool.name) : [])
     return data.tools.map(tool => ({ name: tool, alternatives: [
@@ -157,10 +188,13 @@ export class SkillRepository {
     }
   }
   private assertMutableScope(scope: string) {
+    if (this.sessionId && ['session', 'role', 'channel'].includes(scope)) return
     if (this.sessionId && scope !== 'project') throw new Error('Session skill mutations require project scope; manage account skills from the account control connection')
   }
   private resolve(name: string): Row {
-    const root = this.workspace(), row = (root ? this.exact(name, root) : undefined) ?? this.discoveredProjectRows().find(item => item.name === name) ?? this.exact(name, '') ?? this.contributedRows().find(item => item.name === name) ?? this.systemRows().find(item => item.name === name)
+    const rows = this.installed(name)
+    const row = rows.find(item => item.scope !== 'user') ?? this.discoveredProjectRows().find(item => item.name === name)
+      ?? rows.find(item => item.scope === 'user') ?? this.contributedRows().find(item => item.name === name) ?? this.systemRows().find(item => item.name === name)
     if (!row) throw new Error('Skill not installed in this world and workspace')
     return row
   }
@@ -198,11 +232,11 @@ export class SkillRepository {
     })
   }
   private exact(name: string, root: string) { return this.database.connection.prepare('SELECT * FROM installed_skills WHERE name=? AND workspace_root=?').get(name, root) }
-  private describe(row: Row, includeContent: boolean, withCapabilities = true, shadowed: Row[] = []) {
+  private describe(row: Row, includeContent: boolean, capabilities: SkillCapabilities | false = this.capabilities(this.sessionId),
+    shadowed: Row[] = [], scope?: SkillScope) {
     const data: SkillSnapshot = JSON.parse(String(row.snapshot_json)), source: SkillSource = JSON.parse(String(row.source_json))
-    const capabilities = withCapabilities ? this.capabilities(this.sessionId) : undefined
     return { ...data, files: Object.keys(data.files), content: includeContent ? data.content : null, enabled: Boolean(row.enabled),
-      ...(capabilities ? skillAvailability(data, capabilities) : { available: false, missingTools: [], toolConflicts: [] }), scope: String(row.scope), workspaceRoot: String(row.workspace_root), sourceType: source.type,
+      ...(capabilities ? skillAvailability(data, capabilities, scope) : { available: false, missingTools: [], toolConflicts: [] }), scope: String(row.scope), workspaceRoot: String(row.workspace_root), sourceType: source.type,
       shadowedSources: shadowed.map(other => ({ scope: String(other.scope), workspaceRoot: String(other.workspace_root), source: JSON.parse(String(other.source_json)) as SkillSource })),
       manifest: { source, discovered: Boolean(row.builtin), workspaceRoot: String(row.workspace_root) } }
   }

@@ -38,15 +38,15 @@ export class ActorExecutionService {
   private async run(request: ActorExecutionRequest, signal: AbortSignal): Promise<JsonValue> {
     signal.throwIfAborted()
     const { input, plan, beatIndex } = request
-    const assistantId = actorIdSchema.parse(request.participant.assistantId)
-    if (String(plan.beats[beatIndex]?.assistantID) !== String(assistantId)) throw new Error('Director beat does not match the executing actor')
-    const actor = { assistantID: assistantId, planID: plan.planID, beatIndex }
+    const actorId = actorIdSchema.parse(request.participant.actorId)
+    if (String(plan.beats[beatIndex]?.actorId) !== String(actorId)) throw new Error('Director beat does not match the executing actor')
+    const actor = { actorId, planID: plan.planID, beatIndex }
     const callbacks = runtimeCallbacks(this.sessions, input, { actor, privateNonAssistantMessages: true,
-      checkpoint: async snapshot => this.checkpoints.save(input.sessionId, assistantId, input.turnId, snapshot) })
-    const checkpoint = this.checkpoints.read(input.sessionId, assistantId)
+      checkpoint: async snapshot => this.checkpoints.save(input.sessionId, actorId, input.turnId, snapshot) })
+    const checkpoint = this.checkpoints.read(input.sessionId, actorId)
     const context = actorSystemContent(request.participant, attachmentSessionContext(new AttachmentRepository(this.sessions.database),
-      input.sessionId, input.turnId, input.metadata, assistantId))
-    const memory = await this.memoryRecall?.prompt(input.sessionId, input.turnId, input.text, assistantId, signal) ?? ''
+      input.sessionId, input.turnId, input.metadata, actorId))
+    const memory = await this.memoryRecall?.prompt(input.sessionId, input.turnId, input.text, actorId, signal) ?? ''
     signal.throwIfAborted()
     const runtime = createRuntime({ sessionId: input.sessionId, model: request.model, tools: request.tools, ...(request.refreshTools ? { refreshTools: request.refreshTools } : {}),
       systemPrompt: context.prompt, turnContext: memory,

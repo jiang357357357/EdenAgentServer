@@ -9,16 +9,13 @@ import { builtinSkillSnapshots, supportsSkillProfile } from '../../../src/module
 import { loadConfig } from '../../../src/bootstrap/config.ts'
 import { startServer } from '../../../src/bootstrap/container.ts'
 
-test('one bundled Cua instruction skill covers the public tools and compatibility interfaces without executable helpers', () => {
+test('Cua instructions describe native and compatibility workflows without binding every interface', () => {
   const all = builtinSkillSnapshots().filter(skill => skill.name === 'cua-computer-use')
   assert.equal(all.length, 1)
   const skill = all[0]!
-  assert.deepEqual(skill.tools.filter(name => name.startsWith('cua_')).sort(), cuaToolNames.map(name => `cua_${name}`).sort())
-  assert.deepEqual(skill.tools.filter(name => name.startsWith('desktop_')).sort(), [
-    'desktop_list_windows', 'desktop_observe', 'desktop_read_text', 'desktop_click', 'desktop_type',
-    'desktop_key', 'desktop_scroll', 'desktop_drag', 'desktop_window', 'desktop_launch',
-  ].sort())
-  assert.equal(new Set(skill.tools).size, skill.tools.length)
+  assert.deepEqual(skill.tools, [])
+  assert.match(skill.content, /cua_get_window_state/)
+  assert.match(skill.content, /desktop_observe/)
   assert.deepEqual(Object.keys(skill.files), ['SKILL.md'])
   assert.deepEqual(skill.codeTools, [])
   assert.equal(skill.modelInvocable, true)
@@ -45,6 +42,10 @@ test('real host discovers and reads the Cua skill while expanding only the reque
   server = await startServer({ ...loadConfig({ EDEN_AGENT_DATA_ROOT: root, EDEN_AGENT_PORT: '0' }), model: model.config })
   await server.memoryExtractions.close()
   const session = server.sessions.repository.create('Cua 技能发现和按需说明')
+  const registered = server.sessions.toolCatalog(session.id).map(tool => tool.name)
+  assert.deepEqual(registered.filter(name => name.startsWith('cua_')).sort(), cuaToolNames.map(name => `cua_${name}`).sort())
+  for (const name of ['desktop_list_windows', 'desktop_observe', 'desktop_read_text', 'desktop_click', 'desktop_type',
+    'desktop_key', 'desktop_scroll', 'desktop_drag', 'desktop_window', 'desktop_launch']) assert.ok(registered.includes(name))
   server.sessions.start(session.id, '读取本机操作技能并了解窗口观察参数，不操作桌面。')
   await server.sessions.waitForIdle(session.id)
   assert.equal(server.sessions.faultCount(), 0)
@@ -64,7 +65,8 @@ test('real host discovers and reads the Cua skill while expanding only the reque
   assert.equal(loaded.name, 'cua-computer-use')
   assert.equal(loaded.content, builtinSkillSnapshots().find(skill => skill.name === 'cua-computer-use')!.content)
   assert.deepEqual(loaded.missingTools, [])
-  assert.equal(loaded.loaded.tools.filter((tool: { loaded: boolean }) => tool.loaded).length, 1)
+  assert.deepEqual(loaded.tools, [])
+  assert.deepEqual(loaded.loaded.tools, [])
   const operations = server.sessions.repository.database.connection.prepare('SELECT tool_name,state FROM tool_operations WHERE session_id=? ORDER BY rowid').all(session.id)
   assert.deepEqual(operations.map(row => row.tool_name), ['list_skills', 'load_skill', 'load_tools', 'unload_tools', 'unload_skill'])
   assert.ok(operations.every(row => row.state === 'completed'))

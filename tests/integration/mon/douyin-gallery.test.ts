@@ -51,8 +51,8 @@ async function fixture(t: TestContext) {
   const client = new DouyinToolClient(`http://127.0.0.1:${(server.address() as { port: number }).port}`)
   const bridge = new DouyinChannelBridge(identity, db, sessions, { catalog: async () => {} } as unknown as MonBindingService,
     blobs, new PermissionService(db, repository.events), undefined, client)
-  const input = { schema_version: 'douyin-turn.v1', user_id: '7', account_id: '100', kind: 'private', target_id: '200', sender_id: '200',
-    binding_id: binding, assistant_id: 1, character_id: 2, message_id: 'gallery-one', text: '请看看分享的图集',
+  const input = { schema_version: 'douyin-turn.v2', user_id: '7', account_id: '100', kind: 'private', target_id: '200', sender_id: '200',
+    binding_id: binding, character_id: 2, message_id: 'gallery-one', text: '请看看分享的图集',
     gallery: { total_count: 2, images: pictures.map((bytes, index) => ({ asset_id: ids[index], filename: `douyin-gallery-0${index + 1}.png`,
       mime: 'image/png', byte_length: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })) } }
   t.after(async () => {

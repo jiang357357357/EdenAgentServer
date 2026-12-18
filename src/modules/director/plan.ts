@@ -20,22 +20,22 @@ function scene(raw: Record<string, unknown>): DirectorPlan['scene'] {
 }
 
 function execution(raw: Record<string, unknown>, beats: DirectorPlan['beats']): DirectorPlan['execution'] {
-  const ids = new Map(beats.map(beat => [String(beat.assistantID), beat.assistantID]))
-  const lead = ids.get(String(raw.leadAssistantID ?? raw.leadAssistantId)) ?? beats[0]!.assistantID
-  const owner = ids.get(String(raw.toolOwnerAssistantID ?? raw.toolOwnerAssistantId))
+  const ids = new Map(beats.map(beat => [String(beat.actorId), beat.actorId]))
+  const lead = ids.get(String(raw.leadActorId)) ?? beats[0]!.actorId
+  const owner = ids.get(String(raw.toolOwnerActorId))
   const mode = directorExecutionSchema.shape.mode.catch('solo').parse(raw.mode)
-  return { mode: ids.size === 1 ? 'solo' : mode === 'solo' ? 'lead_support' : mode, leadAssistantID: lead,
-    ...(owner === undefined ? {} : { toolOwnerAssistantID: owner }),
+  return { mode: ids.size === 1 ? 'solo' : mode === 'solo' ? 'lead_support' : mode, leadActorId: lead,
+    ...(owner === undefined ? {} : { toolOwnerActorId: owner }),
     observationStrategy: directorExecutionSchema.shape.observationStrategy.catch('on_demand').parse(raw.observationStrategy) }
 }
 
 function fallback(userText: string, roster: DirectorParticipant[], diagnostic?: string): DirectorPlan {
-  const mentioned = roster.find(actor => [actor.assistantName, actor.characterName].some(name => name && userText.toLowerCase().includes(name.toLowerCase())))
-  const id = (mentioned ?? roster[0]!).assistantId
+  const mentioned = roster.find(actor => [actor.actorName, actor.characterName].some(name => name && userText.toLowerCase().includes(name.toLowerCase())))
+  const id = (mentioned ?? roster[0]!).actorId
   return { planID: randomUUID(), source: roster.length === 1 ? 'single' : 'fallback',
     ...(diagnostic ? { diagnostic } : {}), scene: { ...defaultScene },
-    execution: { mode: 'solo', leadAssistantID: id, observationStrategy: 'on_demand' },
-    beats: [{ assistantID: id, intent: '直接回应用户', speechAct: 'respond', addressTo: 'user' }] }
+    execution: { mode: 'solo', leadActorId: id, observationStrategy: 'on_demand' },
+    beats: [{ actorId: id, intent: '直接回应用户', speechAct: 'respond', addressTo: 'user' }] }
 }
 
 export function parseDirectorPlan(text: string, participants: unknown, userText: string): DirectorPlan {

@@ -25,7 +25,7 @@ function fixture(t: test.TestContext) {
   const account = (user = '2') => ({ coreBaseUrl: 'http://127.0.0.1:1', userId: user, key: accountKey('http://127.0.0.1:1', user) })
   db.connection.prepare("INSERT INTO realm_meta(key,value) VALUES('account_key',?)").run(account().key)
   const create = (characterId = 4, user = '2', purpose: 'self_awake' | 'user_chat' = 'self_awake') => withAccount(account(user), () => sessions.create('fixture',
-    [{ assistantId: characterId, characterId }], { sessionPurpose: purpose, selfAwakeUserId: user }, { purpose, sourceChannel: purpose === 'self_awake' ? 'internal' : 'app' }))
+    [{ actorId: characterId, characterId }], { sessionPurpose: purpose, selfAwakeUserId: user }, { purpose, sourceChannel: purpose === 'self_awake' ? 'internal' : 'app' }))
   const plan = (id: string, dueAt = Date.now() + 60000, reason = 'fixture', kind = 'self_awake') => jobs.schedule({ kind, sessionId: id,
     dueAt, payload: { prompt: reason, ...repo.roles.payload(id) }, key: randomUUID(), causationId: '', depth: 0 })
   t.after(() => { repo.timerPublication.close(); db.close(); rmSync(root, { recursive: true, force: true }) })
@@ -170,7 +170,7 @@ test('actual v1 bridge joins the existing role clock across startup/fallback req
   t.after(async () => { core.closeAllConnections(); await new Promise<void>(resolve => core.close(() => resolve())) })
   const base = `http://127.0.0.1:${(core.address() as { port: number }).port}`
   const owner = { coreBaseUrl: base, userId: '2', key: accountKey(base, '2') }
-  const background = withAccount(owner, () => f.sessions.create('role', [{ assistantId: 4, characterId: 4 }], {}, { purpose: 'self_awake', sourceChannel: 'internal' }))
+  const background = withAccount(owner, () => f.sessions.create('role', [{ actorId: 4, characterId: 4 }], {}, { purpose: 'self_awake', sourceChannel: 'internal' }))
   f.repo.roles.reconcile(f.sessions, f.jobs)
   const clock = f.plan(background.id, Date.now() + 3600000)
   const bridge = new SelfAwakeBridge({ ...owner, secret: 'fixture-only' }, new SelfAwakeBridgeRepository(f.db, f.jobs), { repository: f.sessions } as never,

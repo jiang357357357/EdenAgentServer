@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import type { DirectorPlan, JsonValue } from '@eden/api'
 import { directorBeatSchema, directorExecutionSchema, directorSceneSchema } from '@eden/api'
 import { ATTACHMENT_INPUT_CONTEXT_PREFIX } from './runtime-context.ts'
@@ -69,7 +70,7 @@ function actorTurnSource(content: string) {
 }
 
 function parseActorTurn(json: string): Record<string, JsonValue> {
-  const value = JSON.parse(json) as Record<string, JsonValue>
+  const value = parseStoredIdentity(json) as Record<string, JsonValue>
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.recentConversation)) {
     throw new Error('Stored actor instruction has invalid conversation history')
   }

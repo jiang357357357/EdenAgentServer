@@ -10,6 +10,7 @@ import { EdenDatabase } from '@eden/store'
 import { migrations } from '@eden/store/testing'
 import { SessionRepository } from '../../../src/modules/sessions/index.ts'
 
+// Version 129 predates actorId. Seed the original assistantID field to exercise the historical backfill.
 function previousSchema(t: TestContext) {
   const directory = mkdtempSync(path.join(tmpdir(), 'eden-model-head-migration-'))
   const filename = path.join(directory, 'fixture.sqlite'), connection = new DatabaseSync(filename)

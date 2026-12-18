@@ -46,7 +46,7 @@ async function fixture(t: TestContext) {
       socket.on('message', receive)
       socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
     })
-    await request('initialize', { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'retention-test', clientVersion: '1',
+    await request('initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'retention-test', clientVersion: '1',
       capabilities: supportsCompaction ? [streamCompactionCapability] : [], sessionId, afterSeq })
     return { events, request, close: () => socket.terminate() }
   }

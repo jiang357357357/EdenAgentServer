@@ -1,6 +1,6 @@
 import { parseDocument } from 'yaml'
 import { z } from 'zod'
-import { skillNameSchema } from '@eden/api'
+import { sessionSourceChannelSchema, skillNameSchema } from '@eden/api'
 
 const text = z.string().max(4000)
 const names = z.array(z.string().min(1).max(128)).max(128)
@@ -10,6 +10,7 @@ const frontmatterSchema = z.object({
   metadata: z.object({
     edenagent: z.object({
       display_name: text.optional(), version: z.union([text, z.number()]).optional(),
+      channels: z.array(sessionSourceChannelSchema).nonempty().max(4).optional(),
       tools: names.optional(), profiles: names.optional(), permissions: names.optional(), default_prompt: text.optional(),
     }).passthrough().optional()
   }).passthrough().optional(),
@@ -21,6 +22,7 @@ export function skillMetadata(content: string, fallback: string) {
   return {
     name, displayName: eden?.display_name || fields['display-name'] || name, description: fields.description ?? '',
     version: String(eden?.version ?? fields.version ?? '1'), modelInvocable: fields['disable-model-invocation'] !== true,
+    ...(eden?.channels && { channels: [...new Set(eden.channels)] }),
     tools: [...new Set(eden?.tools ?? [])], profiles: [...new Set(eden?.profiles ?? [])], permissions: [...new Set(eden?.permissions ?? [])],
     defaultPrompt: eden?.default_prompt ?? fields['default-prompt'] ?? ''
   }

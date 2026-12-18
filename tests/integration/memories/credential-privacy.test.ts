@@ -54,7 +54,7 @@ test('isolated production turns hide credentials in approvals, operation audit, 
   ])
   const services = createServices(db, { ...loadConfig({ EDEN_AGENT_DATA_ROOT: root }), model: model.config })
   t.after(async () => { await Promise.all([services.sessions.close(), services.plugins.close(), services.companion.close(), services.mon.close(), services.browser.close()]); db.close(); await model.close(); await rm(root, { recursive: true, force: true }) })
-  const session = services.repository.create('凭据修复测试', [{ assistantId: 1, characterId: 7 }])
+  const session = services.repository.create('凭据修复测试', [{ actorId: 1, characterId: 7 }])
   services.memories.create({ scopeType: 'agent_character', scopeKey: '7' }, '旧记忆')
   db.connection.prepare('UPDATE memories SET content=? WHERE id=1').run(`sudo 密码：${secret}`)
   services.repository.events.subscribe(event => {

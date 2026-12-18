@@ -64,9 +64,9 @@ test('model.read reports every requested actor and cannot mask a missing binding
   const repository = new SessionRepository(database, 'mon')
   const models = new ModelService('mon')
   const sessions = new SessionService(repository, id => models.resolve(id))
-  const session = repository.create('Actor status', [{ assistantId: 1 }, { assistantId: 2 }])
+  const session = repository.create('Actor status', [{ actorId: 1 }, { actorId: 2 }])
   const config = { provider: 'test', id: 'model', baseUrl: 'https://model.invalid/v1', apiKey: 'private-key', contextWindow: 32000, maxTokens: 1024 }
-  const binding = (id: number) => ({ assistantId: id, characterId: id, main: { model: config, entityId: id, label: `Actor ${id}` } })
+  const binding = (id: number) => ({ actorId: id, characterId: id, main: { model: config, entityId: id, label: `Actor ${id}` } })
   const read = modelRoutes(models, sessions)['model.read']!
   try {
     models.bind(session.id, binding(1).main)
@@ -79,10 +79,10 @@ test('model.read reports every requested actor and cannot mask a missing binding
     assert.equal((await read({ sessionId: session.id }) as { available: boolean }).available, false)
     assert.equal(models.resolveDirector(session.id), undefined)
     models.bindActors(session.id, [binding(1), binding(2)], binding(1).main.model)
-    const ready = await read({ sessionId: session.id }) as { available: boolean; mode: string; actors: { assistantID: number }[] }
+    const ready = await read({ sessionId: session.id }) as { available: boolean; mode: string; actors: { actorId: number }[] }
     assert.equal(ready.available, true)
     assert.equal(ready.mode, 'multi_actor')
-    assert.deepEqual(ready.actors.map(actor => actor.assistantID), [1, 2])
+    assert.deepEqual(ready.actors.map(actor => actor.actorId), [1, 2])
     assert.doesNotMatch(JSON.stringify(ready), /private-key|apiKey/)
     assert.equal(models.resolve(session.id), undefined)
     models.invalidateSession(session.id)
@@ -93,8 +93,8 @@ test('model.read reports every requested actor and cannot mask a missing binding
 test('local actor status uses local configuration but rejects invalid and duplicate rosters', () => {
   const config = { provider: 'test', id: 'model', baseUrl: 'https://model.invalid/v1', contextWindow: 32000, maxTokens: 1024 }
   const models = new ModelService('local', config)
-  assert.equal(models.read('local-session', [{ assistantId: 1 }, { assistantId: 2 }]).available, true)
-  assert.equal(models.read('local-session', [{ assistantId: 1 }, { assistantId: '1' }]).available, false)
-  assert.equal(models.read('local-session', [{ assistantId: 1 }, {}]).available, false)
-  assert.equal(models.read('local-session', Array.from({ length: 33 }, (_, assistantId) => ({ assistantId }))).available, false)
+  assert.equal(models.read('local-session', [{ actorId: 1 }, { actorId: 2 }]).available, true)
+  assert.equal(models.read('local-session', [{ actorId: 1 }, { actorId: '1' }]).available, false)
+  assert.equal(models.read('local-session', [{ actorId: 1 }, {}]).available, false)
+  assert.equal(models.read('local-session', Array.from({ length: 33 }, (_, actorId) => ({ actorId }))).available, false)
 })

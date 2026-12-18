@@ -14,7 +14,7 @@ function fixture(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), 'eden-wake-status-'))
   const filename = path.join(root, 'test.sqlite'), stateFile = path.join(root, 'state.json')
   const db = new EdenDatabase(filename, 'mon'), sessions = new SessionRepository(db, 'mon')
-  const session = sessions.create('isolated wake', [{ assistantId: 1 }])
+  const session = sessions.create('isolated wake', [{ actorId: 1 }])
   const jobs = new JobRepository(db, true), awake = new SelfAwakeRepository(db, stateFile, true)
   const directory = path.join(root, 'sessions', session.id)
   mkdirSync(directory, { recursive: true })
@@ -34,7 +34,7 @@ function fixture(t: TestContext) {
   const schedule = () => awake.wakeSchedule(session.id)
   const dispatch = (job: ReturnType<typeof plan>) => {
     db.connection.prepare("UPDATE jobs SET state='running' WHERE id=?").run(job.id)
-    const run = awake.begin(job, {}, { assistantId: 1 })
+    const run = awake.begin(job, {}, { actorId: 1 })
     const inputs = new InputRepository(db, sessions.events)
     const input = inputs.enqueue(session.id, 'fixture only', randomUUID(), {})
     db.transaction(() => {

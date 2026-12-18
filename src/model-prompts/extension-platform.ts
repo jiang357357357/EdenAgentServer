@@ -1,6 +1,14 @@
+import { extensionIconNames } from '@eden/api'
+
 export function extensionPlatformGuide() {
   return {
     apiVersion: 2,
+    icons: {
+      selection: '制作扩展时自主选择符合用途的图标。优先从 lucide 名单选择，如 lucide:calendar。需要独特造型时自行编写静态 SVG，彩色标识可制作 PNG。使用包根目录相对路径，如 icons/calendar.svg、icons/logo.png。不要引用网址、绝对路径或 data URI。',
+      fields: 'plugin.json 的 icon 设置包默认图标。ui.json 顶层 icon 可覆盖它，views[]、contributes.commands[] 和 contributes.menus[] 也可各设 icon。菜单按菜单、命令、关联视图、组件、包的顺序取值。activity 入口建议写 view 关联相应页面。未配置时显示拼图。',
+      files: '每个图标最多 64 KiB，每包最多 32 个文件且合计不超过 256 KiB。SVG 从 <svg viewBox="0 0 24 24"> 起笔，使用 path、g、rect、circle、ellipse、line、polyline、polygon 和直接属性，建议 fill="none" stroke="currentColor" stroke-width="2"。宿主按透明度套用主题色。不要使用 XML 声明、注释、实体、脚本、样式、事件或引用。PNG 使用不超过 512×512 的非交错静态图片。图标文件随包放入，无需登记 assets 或新增权限。修改后重新 inspect、install。',
+      lucide: extensionIconNames.join(', '),
+    },
     identifiers: '插件、组件、视图、命令、状态栏项目和设置键的 id 使用小写字母、数字、点、下划线或短横线，首字符必须为小写字母或数字，最多 128 字符；不要使用 camelCase 或中文 id。显示名称 title/name 可以使用中文。',
     legacyCompatibility: 'API 1 的 React/effect/addStyle/host 接口由每视图独立页面承接，不再共享工作台 React、DOM、全局样式或跨视图模块变量。API 2 同一命令可声明多个快捷键，页面内仅转发本组件和绑定会话的声明快捷键。',
     discovery: '新扩展推荐 API 2；API 1 的 React 插件继续兼容。先读取 describe 的实际协议，再编写文件、inspect 和 install。API 2 的 entry 是完整打包的 ESM extension.js，在独立 Worker 中执行，不具有主页面 DOM；视图 renderer 为 webview、tree 或 editor。',

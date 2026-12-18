@@ -38,7 +38,7 @@ test('same WebSocket cancels pending GSV synthesis without waiting for its respo
   const client = new WebSocket(`ws://127.0.0.1:${server.port}/rpc`, [websocketProtocol, tokenProtocolPrefix + config.token])
   t.after(async () => { client.terminate(); await server.close(); await rm(root, { recursive: true, force: true }) })
   await once(client, 'open')
-  assert.equal((await rpc(client, 'initialize', { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'tts-test', clientVersion: '1', capabilities: [] })).error, null)
+  assert.equal((await rpc(client, 'initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'tts-test', clientVersion: '1', capabilities: [] })).error, null)
   const session = await rpc(client, 'session.create', { title: 'Temporary speech cancellation' })
   assert.equal(session.error, null)
   const sessionId = (session.result as { id: string }).id

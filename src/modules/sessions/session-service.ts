@@ -416,7 +416,7 @@ export class SessionService {
   async setParticipants(sessionId: string, participants: JsonValue[], configure?: () => Promise<unknown>) {
     return this.configureWhileIdle(sessionId, async () => {
       const previous = this.repository.read(sessionId).participants
-      const session = this.repository.setMetadata(sessionId, participants)
+      const session = this.repository.setMetadata(sessionId, this.repository.rosterForChange(sessionId, participants))
       try { this.participantsChanged(sessionId); await configure?.(); return session }
       catch (error) { this.repository.setMetadata(sessionId, previous); this.participantsChanged(sessionId); throw error }
     })

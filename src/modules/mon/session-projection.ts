@@ -18,7 +18,7 @@ function participantIds(session: SessionSummary): number[] {
   // Matches Core AgentSessionParticipantsUpdateSerializer, including numeric string IDs.
   if (!session.participants.length || session.participants.length > 8) throw new MonProjectionConfigurationRequired()
   const ids = session.participants.map(actor => {
-    const raw = actor && typeof actor === 'object' && !Array.isArray(actor) ? actor.assistantId : undefined
+    const raw = actor && typeof actor === 'object' && !Array.isArray(actor) ? actor.actorId : undefined
     const id = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : raw
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new MonProjectionConfigurationRequired()
     return id
@@ -36,7 +36,7 @@ function projection(sessions: SessionRepository, sessionId: string) {
   return toJson({ source: 'monagent', external_session_id: session.id, assistant: assistants[0], character: scalar(actors[0]?.characterId),
     title: session.title, mode: 'companion', director_policy: {}, status: session.status, last_message_at: new Date(updatedAt).toISOString(),
     session_payload: { id: session.id, title: session.title, status: session.status, participants: session.participants,
-      environment: session.environment, participantAssistantIDs: assistants, time: { created: session.createdAt, updated: updatedAt } },
+      environment: session.environment, participantActorIds: assistants, time: { created: session.createdAt, updated: updatedAt } },
     session_events_payload: [],
   })
 }
@@ -79,7 +79,7 @@ export class MonSessionProjection {
       const remote = z.object({ id: z.union([z.number().int().positive().safe(), z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)]) }).parse(response)
       const payload = body as Record<string, import('@eden/api').JsonValue>
       const metadata = payload.session_payload as Record<string, import('@eden/api').JsonValue>
-      await client.put(`/api/agent/sessions/${remote.id}/participants/?response=minimal`, { assistant_ids: metadata.participantAssistantIDs!, mode: 'companion' }, signal)
+      await client.put(`/api/agent/sessions/${remote.id}/participants/?response=minimal`, { actor_ids: metadata.participantActorIds!, mode: 'companion' }, signal)
       db.prepare("UPDATE mon_projection_outbox SET state='applied',remote_id=?,updated_at=? WHERE id=?").run(String(remote.id), Date.now(), key)
       return String(remote.id)
     } catch (error) {

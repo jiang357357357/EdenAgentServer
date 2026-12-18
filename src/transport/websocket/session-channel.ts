@@ -22,7 +22,7 @@ export function priorityRequest(raw: unknown): boolean {
 const snapshotRequests = new Set([
   'ping', 'session.list', 'session.read', 'session.timing.read', 'message.list', 'event.list', 'turn.queue.list',
   'agent.list', 'operation.list', 'mcp.status', 'skill.list', 'skill.catalog_status',
-  'permission.list', 'question.list', 'media.list',
+  'permission.list', 'question.list', 'media.list', 'model.options', 'model.read',
 ])
 
 /** Read-side status and history remain available while serial work is pending. */
@@ -35,7 +35,7 @@ export function requestScheduling(raw: unknown, initialized: boolean): { indepen
   if (!initialized) return { independent: false, limit: 64 }
   const urgent = priorityRequest(raw)
   const independent = urgent || snapshotRequest(raw) || (typeof raw === 'object' && raw !== null && 'method' in raw &&
-    (raw.method === 'voice.tts.synthesize' || raw.method === 'plugin.ui.call'))
+    (raw.method === 'voice.tts.synthesize' || raw.method === 'plugin.ui.call' || raw.method === 'workspace.save'))
   // Only operations that can unblock other work use the eight reserved slots.
   return { independent, limit: urgent ? 72 : 64 }
 }

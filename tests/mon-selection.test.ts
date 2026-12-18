@@ -27,7 +27,7 @@ async function fixture(boundCharacter = true) {
     }
     if (mode === 'refresh-fail' && patches.length && request.url === '/api/ai/entities/') { response.writeHead(503).end(); return }
     const url = request.url ?? ''
-    const body = url.startsWith('/api/assistants/') ? { id: 1, name: 'Assistant', character: { id: 1, name: 'Character', ai_talk_entity_id: boundCharacter ? selected : null } } :
+    const body = url.startsWith('/api/agent/characters/') ? { id: 1, name: 'Assistant', character: { id: 1, name: 'Character', ai_talk_entity_id: boundCharacter ? selected : null } } :
       url === '/api/agent/settings/my/' ? { default_model: String(selected) } : url === '/api/core/vendors/ai/' ? { vendors: {} } :
         url === '/api/ai/entities/' ? [entity(1), entity(2)] : entity(Number(url.split('/').filter(Boolean).at(-1)))
     response.setHeader('content-type', 'application/json')
@@ -79,7 +79,7 @@ test('intent write failure prevents the Mon mutation entirely', async () => {
 test('an assistant identity mismatch prevents selection from writing another character', async () => {
   const setup = await fixture()
   try {
-    setup.repository.setMetadata(setup.params.sessionId, [{ assistantId: 2 }])
+    setup.repository.setMetadata(setup.params.sessionId, [{ actorId: 2, characterId: 2 }])
     await assert.rejects(setup.mon.select({ ...setup.params, aiEntityId: 2 }), /identity mismatch/)
     assert.equal(setup.patches.length, 0)
     assert.equal(setup.database.connection.prepare('SELECT COUNT(*) AS count FROM mon_operations').get()?.count, 0)

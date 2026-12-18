@@ -35,6 +35,7 @@ export class SkillService {
   }
 
   async releaseWorkspace(scopeKey: string): Promise<void> {
+    this.repository.clearTemporary(scopeKey)
     const service = this.workspaces.get(scopeKey)
     this.workspaces.delete(scopeKey)
     await service?.close()
@@ -114,7 +115,7 @@ export class SkillService {
     this.abort.signal.throwIfAborted()
     const input = skillCreateSchema.parse(raw)
     const data = generatedSkillSnapshot(input)
-    return this.repository.preview(data, { type: 'generated', uri: '', ref: '', subpath: '' }, 'user')
+    return this.repository.preview(data, { type: 'generated', uri: '', ref: '', subpath: '' }, this.repository.defaultInstallScope)
   }
   create(raw: unknown) {
     const preview = this.prepareCreate(raw)

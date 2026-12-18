@@ -11,7 +11,7 @@ test('context returns latest complete request per actor, isolated to the request
     const repository = new SessionRepository(db, 'local')
     const a = repository.create('A'), b = repository.create('B'), empty = repository.create('empty')
     const emit = (id: string, actor: number, text: string) => repository.events.append(id, randomUUID(), 'model.request', {
-      actor: { assistantID: actor }, model: 'fixture', payload: { messages: [{ role: 'system', content: text.repeat(600) }], tools: [] },
+      actor: { actorId: actor }, model: 'fixture', payload: { messages: [{ role: 'system', content: text.repeat(600) }], tools: [] },
     })
     emit(a.id, 1, 'old')
     const second = emit(a.id, 2, 'second')

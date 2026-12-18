@@ -79,7 +79,7 @@ async function verifySession(context: test.TestContext, request: Parameters<type
     services.questions.close(); db.close(); await rm(root, { recursive: true, force: true })
   })
   await withAccount({ userId: 'fixture', coreBaseUrl: 'http://localhost:40011', key: accountKey('http://localhost:40011', 'fixture') }, async () => {
-    const session = services.repository.create('Real Core recall', [{ assistantId: 1, characterId: 11 }])
+    const session = services.repository.create('Real Core recall', [{ actorId: 1, characterId: 11 }])
     services.models.bind(session.id, { model: model.config, entityId: 1, label: 'recorded' })
     services.memories.create({ scopeType: 'agent_character', scopeKey: '11' }, '用户不吃辣，点餐选择清淡菜式。')
     services.memories.create({ scopeType: 'agent_character', scopeKey: '11' }, '检查自醒调度器和Windows启动日志。')

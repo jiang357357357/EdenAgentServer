@@ -38,7 +38,7 @@ export function unifiedControlFixture(t: TestContext) {
     sessions = new SessionRepository(database, 'mon')
   }
   open()
-  const session = withAccount(account, () => sessions.create('isolated self-awake role', [{ assistantId: 1 }]))
+  const session = withAccount(account, () => sessions.create('isolated self-awake role', [{ actorId: 1 }]))
   const target: OsTarget = {
     ready: () => ready, control: async () => awake.control.read(),
     async run(input) { awake.control.assertEnabled(); calls.push(input as State); return { accepted: true, job_id: randomUUID() } },

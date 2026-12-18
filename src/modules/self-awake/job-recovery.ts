@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
@@ -32,7 +33,7 @@ export class SelfAwakeJobRecovery {
     const session = this.sessions.repository.read(job.sessionId)
     if (session.status !== 'active' || session.participants.length > 1) throw new Error('Restore an active single-character self-awake session first')
     const author = session.participants[0] ?? {}, environment = session.environment
-    if (run && !isDeepStrictEqual(JSON.parse(String(run.author_json)), author)) throw new Error('Original self-awake author differs from the current session')
+    if (run && !isDeepStrictEqual(parseStoredIdentity(String(run.author_json)), author)) throw new Error('Original self-awake author differs from the current session')
     const ownerId = payload.scheduleScope === 'session' ? new SessionOwnership(this.database).account(job.sessionId)?.userId : undefined
     const owner = recoveryOwner(db, id, environment, payload, ownerId)
     return { job, run: run ?? null, author, environment, owner: owner ? String(owner.user_id) : null }
@@ -72,7 +73,7 @@ export class SelfAwakeJobRecovery {
 
   assertDispatch(job: JobInfo, author: JsonValue, environment: JsonValue) {
     const row = this.database.connection.prepare('SELECT source_job_id,author_json,environment_json FROM self_awake_job_resubmissions WHERE new_job_id=?').get(job.id)
-    if (row && (!isDeepStrictEqual(JSON.parse(String(row.author_json)), author) || !isDeepStrictEqual(JSON.parse(String(row.environment_json)), environment))) {
+    if (row && (!isDeepStrictEqual(parseStoredIdentity(String(row.author_json)), author) || !isDeepStrictEqual(JSON.parse(String(row.environment_json)), environment))) {
       throw new Error('Self-awake author or environment changed after resubmission confirmation')
     }
     return row ? { source_job_id: String(row.source_job_id), instruction: SELF_AWAKE_RECOVERY_INSTRUCTION } : null

@@ -64,7 +64,7 @@ test("production RPC and Blob HTTP isolate two verified accounts and retain owne
     sockets.push(socket)
     await once(socket, "open")
     const response = await rpc(socket, "initialize", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       runtimeOrigin: "mon",
       clientName: "test",
       clientVersion: "1",

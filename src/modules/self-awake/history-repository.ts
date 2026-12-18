@@ -11,7 +11,7 @@ export class SelfAwakeHistoryRepository {
       JOIN sessions s ON s.id=d.session_id WHERE ${sql}`).get(...params)
     const count = this.database.connection.prepare(`SELECT COUNT(*) AS n FROM self_awake_diaries d
       JOIN sessions s ON s.id=d.session_id WHERE ${sql} AND ${filter}`).get(...params, query, query, query)
-    const rows = this.database.connection.prepare(`SELECT d.id,d.assistant_id,d.character_id,d.title,d.content,d.created_at
+    const rows = this.database.connection.prepare(`SELECT d.id,d.actor_id,d.character_id,d.title,d.content,d.created_at
       FROM self_awake_diaries d JOIN sessions s ON s.id=d.session_id WHERE ${sql} AND ${filter}
       ORDER BY d.created_at DESC,d.id DESC LIMIT ?`).all(...params, query, query, query, limit)
     return { totalCount: Number(total?.n ?? 0), count: Number(count?.n ?? 0), rows }

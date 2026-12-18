@@ -31,7 +31,7 @@ test('running host exposes mode only after authenticated initialize and validate
   try {
     await new Promise<void>((resolve, reject) => { client.once('open', resolve); client.once('error', reject) })
     assert.equal((await request(client, 'prompt.mode.get', {})).error.code, -32001)
-    const initialized = await request(client, 'initialize', { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'prompt-mode-test', clientVersion: '1', capabilities: [] })
+    const initialized = await request(client, 'initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'prompt-mode-test', clientVersion: '1', capabilities: [] })
     assert.equal(initialized.error, null)
     assert.ok(initialized.result.capabilities.includes('prompt.mode.get'))
     assert.ok(initialized.result.capabilities.includes('prompt.mode.update'))

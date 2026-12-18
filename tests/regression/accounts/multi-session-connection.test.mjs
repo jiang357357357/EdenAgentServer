@@ -52,7 +52,7 @@ async function peer(baseUrl, capabilityToken, coreToken, sockets) {
     socket.on('message', receive)
     socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
   })
-  await request('initialize', { protocolVersion: 2, runtimeOrigin: 'mon', clientName: 'multi-session-regression',
+  await request('initialize', { protocolVersion: 3, runtimeOrigin: 'mon', clientName: 'multi-session-regression',
     clientVersion: '1', capabilities: [], coreToken })
   return { events, closes, request }
 }

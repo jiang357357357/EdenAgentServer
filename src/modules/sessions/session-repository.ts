@@ -1,3 +1,5 @@
+import { assignActorKeys } from './actor-keys.ts'
+import { parseStoredIdentity } from '@eden/store'
 import { accountFilter, currentAccount, SessionOwnership } from '../accounts/index.ts'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
@@ -16,6 +18,7 @@ import { SessionContextDeletion } from './history/context-deletion.ts'
 import { assertCheckpointImages } from '@eden/runtime-pi'
 import { CheckpointStorage } from './checkpoint-storage.ts'
 import { recoverActorConfidence } from './history/actor-confidence-recovery.ts'
+import { ProjectRepository } from '../projects/index.ts'
 
 interface SessionMetadata {
   participants: JsonValue[]
@@ -46,7 +49,7 @@ export class SessionRepository {
 
   create(title: string, participants: JsonValue[] = [], environment: JsonValue = null,
     classification: { purpose: SessionPurpose; sourceChannel: SessionSourceChannel } = { purpose: 'user_chat', sourceChannel: 'app' },
-    id: string = randomUUID()): SessionSummary {
+    id: string = randomUUID(), projectId?: string): SessionSummary {
     const external = classification.sourceChannel === 'qq' || classification.sourceChannel === 'douyin'
     if (external && this.origin !== 'mon') throw new Error('External channel sessions belong to Mon')
     if (external && (classification.purpose !== 'user_chat' || participants.length !== 1))
@@ -59,9 +62,11 @@ export class SessionRepository {
       const account = currentAccount()
       const key = account?.key ?? this.database.connection.prepare("SELECT value FROM realm_meta WHERE key='account_key'").get()?.value
       if (typeof key === 'string') this.ownership.assign(id, key)
+      if (projectId) new ProjectRepository(this.database).setSessionProject(id, projectId)
       return this.events.insert(id, null, 'session.created', {
         participants, environment, title, titleSource: title.trim() ? 'user' : null,
         purpose: classification.purpose, sourceChannel: classification.sourceChannel,
+        ...(projectId ? { projectId } : {}),
       })
     })
     this.events.publish(event)
@@ -70,10 +75,13 @@ export class SessionRepository {
 
   read(id: string): SessionSummary {
     this.ownership.assert(id)
-    const row = this.database.connection.prepare(`SELECT s.*,c.purpose,c.source_channel,(a.session_id IS NOT NULL) AS archived,
-      COALESCE(p.pinned,0) AS pinned,COALESCE(p.updated_at,0) AS pin_updated_at FROM sessions s
+    const row = this.database.connection.prepare(`SELECT s.*,c.purpose,c.source_channel,sp.project_id,(a.session_id IS NOT NULL) AS archived,
+      COALESCE(p.pinned,0) AS pinned,COALESCE(p.updated_at,0) AS pin_updated_at,
+      COALESCE(CAST(w.revision AS TEXT),'0') AS project_revision FROM sessions s
       JOIN session_classification c ON c.session_id=s.id LEFT JOIN session_archives a ON a.session_id=s.id
       LEFT JOIN session_pins p ON p.session_id=s.id
+      LEFT JOIN session_projects sp ON sp.session_id=s.id
+      LEFT JOIN session_workspaces w ON w.session_id=s.id
       WHERE s.id=? AND s.origin=? AND s.status!='deleted'`).get(id, this.origin)
     if (!row) throw new Error('Session not found')
     const metadata = this.metadata(id, Number(row.created_at))
@@ -82,6 +90,8 @@ export class SessionRepository {
     const runningInput = this.database.connection.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running') LIMIT 1").get(id)
     return {
       ...usage,
+      ...(typeof row.project_id === 'string' ? { projectId: row.project_id } : {}),
+      projectRevision: String(row.project_revision),
       id: String(row.id), title: String(row.title), titleSource: this.titleSource(id, String(row.title)) ?? 'pending',
       status: row.status === 'closed' ? 'closed' : 'active', executionStatus: runningInput ? 'busy' : 'idle',
       runtimeOrigin: runtimeOriginSchema.parse(row.origin),
@@ -108,7 +118,7 @@ export class SessionRepository {
 
   private metadata(id: string, createdAt: number): SessionMetadata {
     const latest = latestMetadataEvent(this.database, id, ['session.created', 'session.metadata.updated'])
-    const payload: Record<string, unknown> = JSON.parse(latest?.payloadJson ?? '{}')
+    const payload: Record<string, unknown> = parseStoredIdentity(latest?.payloadJson ?? '{}') as Record<string, unknown>
     return {
       participants: Array.isArray(payload.participants) ? payload.participants.map(toJson) : [],
       environment: toJson(payload.environment ?? null),
@@ -231,6 +241,11 @@ export class SessionRepository {
       storedTitle = String(row?.title ?? '')
     }
     return storedTitle.trim() ? 'user' : undefined
+  }
+
+  rosterForChange(sessionId: string, participants: JsonValue[]): JsonValue[] {
+    this.readMetadata(sessionId)
+    return assignActorKeys(this.database, sessionId, participants)
   }
 
   setMetadata(id: string, participants?: JsonValue[], environment?: JsonValue): SessionSummary {

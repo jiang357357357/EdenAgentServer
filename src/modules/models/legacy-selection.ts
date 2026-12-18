@@ -7,12 +7,12 @@ import type { SQLOutputValue } from 'node:sqlite'
 export function reconcileLegacySelections(database: EdenDatabase, sessionId: string, participants: JsonValue[], snapshot: ModelBindingSnapshot): void {
   if (!database.inTransaction) throw new Error('Legacy model reconciliation requires the binding transaction')
   const rows = database.connection.prepare("SELECT * FROM legacy_model_selections WHERE session_id=? AND state='refresh_required'").all(sessionId)
-  const assistantId = selectionAssistantId(participants)
+  const actorId = selectionActorId(participants)
   for (const row of rows) {
     const previousAssistant = String(row.assistant_id)
-    const actor = snapshot.mode === 'multi' ? snapshot.actors.find(item => String(item.assistantId) === previousAssistant) : undefined
+    const actor = snapshot.mode === 'multi' ? snapshot.actors.find(item => String(item.actorId) === previousAssistant) : undefined
     const main = snapshot.mode === 'single' ? snapshot.main : actor?.main
-    if (!main || (snapshot.mode === 'single' && previousAssistant && previousAssistant !== assistantId)) continue
+    if (!main || (snapshot.mode === 'single' && previousAssistant && previousAssistant !== actorId)) continue
     const { state, currentVision, visionKnown } = selectionResolution(row, main, snapshot, actor)
     database.connection.prepare('UPDATE legacy_model_selections SET state=?,resolution_json=?,resolved_at=? WHERE domain=? AND source_id=?')
       .run(state, JSON.stringify({
@@ -24,10 +24,10 @@ export function reconcileLegacySelections(database: EdenDatabase, sessionId: str
   }
 }
 
-function selectionAssistantId(participants: JsonValue[]) {
+function selectionActorId(participants: JsonValue[]) {
   const first = participants[0]
-  const assistantId = first && typeof first === 'object' && !Array.isArray(first) ? String(first.assistantId ?? '') : ''
-  return assistantId
+  const actorId = first && typeof first === 'object' && !Array.isArray(first) ? String(first.actorId ?? '') : ''
+  return actorId
 }
 
 function selectionResolution(row: Record<string, SQLOutputValue>, main: { entityId: string | number }, snapshot: ModelBindingSnapshot, actor: Extract<ModelBindingSnapshot, { mode: 'multi' }>['actors'][number] | undefined) {

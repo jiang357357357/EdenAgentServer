@@ -21,9 +21,9 @@ function fixture(origin: 'mon' | 'local' = 'mon') {
 test('empty and invalid Mon rosters wait for configuration before any HTTP or outbox write', context => {
   const f = fixture()
   context.after(() => f.database.close())
-  const rosters: JsonValue[][] = [[], [null], [{}], [{ assistantId: '' }], [{ assistantId: -1 }], [{ assistantId: 1.2 }],
-    [{ assistantId: 'not-a-core-id' }], [{ assistantId: Number.MAX_SAFE_INTEGER + 1 }],
-    [{ assistantId: 1 }, { assistantId: '01' }], Array.from({ length: 9 }, (_, i) => ({ assistantId: i + 1 }))]
+  const rosters: JsonValue[][] = [[], [null], [{}], [{ actorId: '' }], [{ actorId: -1 }], [{ actorId: 1.2 }],
+    [{ actorId: 'not-a-core-id' }], [{ actorId: Number.MAX_SAFE_INTEGER + 1 }],
+    [{ actorId: 1 }, { actorId: '01' }], Array.from({ length: 9 }, (_, i) => ({ actorId: i + 1 }))]
   for (const roster of rosters) {
     const session = f.sessions.create('Draft', roster)
     assert.throws(() => f.projection.ensure(f.client, session.id, 'owner-one', new AbortController().signal), MonProjectionConfigurationRequired)
@@ -37,12 +37,12 @@ test('a configured roster recovers a draft and numeric string IDs follow the Cor
   context.after(() => f.database.close())
   const session = f.sessions.create('Draft', [])
   assert.throws(() => f.projection.ensure(f.client, session.id, 'owner-one', new AbortController().signal), MonProjectionConfigurationRequired)
-  f.sessions.setMetadata(session.id, [{ assistantId: ' 5 ', characterId: 9 }])
+  f.sessions.setMetadata(session.id, [{ actorId: ' 5 ', characterId: 9 }])
   assert.equal(await f.projection.ensure(f.client, session.id, 'owner-one', new AbortController().signal), '17')
   assert.deepEqual(f.calls.map(call => call.path), [
     '/api/agent/sessions/?response=minimal', '/api/agent/sessions/17/participants/?response=minimal',
   ])
-  assert.deepEqual(f.calls.at(-1)!.body, { assistant_ids: [5], mode: 'companion' })
+  assert.deepEqual(f.calls.at(-1)!.body, { actor_ids: [5], mode: 'companion' })
   assert.deepEqual(f.database.connection.prepare('SELECT state FROM mon_projection_outbox').all().map(row => row.state), ['applied'])
 })
 
@@ -58,7 +58,7 @@ test('local drafts remain legal and cannot create a Core projection', context =>
 test('older Core full responses still confirm the same durable projection without duplicate delivery', async context => {
   const f = fixture()
   context.after(() => f.database.close())
-  const session = f.sessions.create('Older Core', [{ assistantId: 5 }])
+  const session = f.sessions.create('Older Core', [{ actorId: 5 }])
   const post = f.client.post.bind(f.client), put = f.client.put.bind(f.client)
   f.client.post = async (...args) => ({ ...await post(...args) as object,
     messages: [{ message_payload: { content: 'legacy history' } }], session_events_payload: [{ type: 'legacy' }],
@@ -74,7 +74,7 @@ test('older Core full responses still confirm the same durable projection withou
 test('legacy identity reconciliation stays separate from ordinary draft configuration', context => {
   const f = fixture()
   context.after(() => f.database.close())
-  const session = f.sessions.create('Imported', [{ assistantId: 5 }])
+  const session = f.sessions.create('Imported', [{ actorId: 5 }])
   f.database.connection.prepare('INSERT INTO legacy_core_identities VALUES(?,?,?,?,?,?)')
     .run(session.id, 'http://127.0.0.1:1', 'fixture-owner', 'fixture-ref', 'rebind_required', Date.now())
   assert.throws(() => f.projection.ensure(f.client, session.id, 'owner-one', new AbortController().signal), /Legacy Core identity/)
@@ -84,7 +84,7 @@ test('legacy identity reconciliation stays separate from ordinary draft configur
 test('unconfirmed HTTP delivery remains unknown and is retried idempotently', async context => {
   const f = fixture()
   context.after(() => f.database.close())
-  const session = f.sessions.create('Configured', [{ assistantId: 5 }])
+  const session = f.sessions.create('Configured', [{ actorId: 5 }])
   const put = f.client.put.bind(f.client)
   f.client.put = async () => { throw new Error('fixture transport interruption') }
   await assert.rejects(f.projection.ensure(f.client, session.id, 'owner-one', new AbortController().signal), /transport interruption/)
@@ -97,15 +97,15 @@ test('unconfirmed HTTP delivery remains unknown and is retried idempotently', as
 test('stream activity does not change a session projection key, while participant changes do', async context => {
   const f = fixture()
   context.after(() => f.database.close())
-  const session = f.sessions.create('Configured', [{ assistantId: 5 }])
+  const session = f.sessions.create('Configured', [{ actorId: 5 }])
   await f.projection.ensure(f.client, session.id, 'owner-one', new AbortController().signal)
   f.sessions.events.append(session.id, null, 'agent.message_update', { message: { role: 'assistant', content: [] } })
   f.database.connection.prepare('UPDATE sessions SET updated_at=? WHERE id=?').run(session.updatedAt + 10000, session.id)
   await f.projection.ensure(f.client, session.id, 'owner-one', new AbortController().signal)
   assert.equal(f.calls.length, 2)
   assert.equal(f.database.connection.prepare('SELECT COUNT(*) AS count FROM mon_projection_outbox').get()!.count, 1)
-  f.sessions.setMetadata(session.id, [{ assistantId: 6 }])
+  f.sessions.setMetadata(session.id, [{ actorId: 6 }])
   await f.projection.ensure(f.client, session.id, 'owner-one', new AbortController().signal)
-  assert.deepEqual(f.calls.at(-1)!.body, { assistant_ids: [6], mode: 'companion' })
+  assert.deepEqual(f.calls.at(-1)!.body, { actor_ids: [6], mode: 'companion' })
   assert.equal(f.calls.length, 4)
 })

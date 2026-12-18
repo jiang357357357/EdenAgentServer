@@ -4,10 +4,10 @@ import { capabilityFixture, fixtureTool } from './fixture.ts'
 import { capabilityOwner } from '../../../src/modules/capabilities/index.ts'
 
 test('single and multi-actor scopes agree and switching the assistant changes capability ownership', () => {
-  assert.equal(capabilityOwner([{ assistantId: 1 }]), '1')
-  assert.equal(capabilityOwner([{ assistantId: 1 }, { assistantId: 2 }], 1), '1')
-  assert.notEqual(capabilityOwner([{ assistantId: 1 }]), capabilityOwner([{ assistantId: 2 }]))
-  assert.notEqual(capabilityOwner([{ assistantId: -1, characterId: 1 }]), capabilityOwner([{ assistantId: -1, characterId: 2 }]))
+  assert.equal(capabilityOwner([{ actorId: 1 }]), '1')
+  assert.equal(capabilityOwner([{ actorId: 1 }, { actorId: 2 }], 1), '1')
+  assert.notEqual(capabilityOwner([{ actorId: 1 }]), capabilityOwner([{ actorId: 2 }]))
+  assert.notEqual(capabilityOwner([{ actorId: -1, characterId: 1 }]), capabilityOwner([{ actorId: -1, characterId: 2 }]))
 })
 
 test('generic invocation cannot evade a denied final skill and root-only names stay excluded', async t => {

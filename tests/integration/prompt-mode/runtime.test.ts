@@ -17,7 +17,7 @@ import { BUILTIN_PROMPT_MODE_TEMPLATE, PROMPT_MODE_LEADING_ANCHOR } from '../../
 
 const template = BUILTIN_PROMPT_MODE_TEMPLATE
 const identity = '你是普拉娜，称呼用户为老师。'
-const participant = { assistantId: 1, profile: { character: { name: '普拉娜', system_prompt: identity } } }
+const participant = { actorId: 1, profile: { character: { name: '普拉娜', system_prompt: identity } } }
 function system(request: Record<string, unknown>) {
   const messages = request.messages as { role: string; content: string }[]
   const systems = messages.filter(message => message.role === 'system')

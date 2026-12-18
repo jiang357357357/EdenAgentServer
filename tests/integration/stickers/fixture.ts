@@ -100,7 +100,7 @@ export async function stickerFixture(channel: 'app' | 'qq' | 'group' | 'douyin' 
   const database = new EdenDatabase(':memory:', 'mon')
   const identity = { coreBaseUrl: base, userId: '7', secret: 'fixture-only-secret' }
   const services = createServices(database, { ...loadConfig({ EDEN_AGENT_DATA_ROOT: root }, root), origin: 'mon', monIdentity: identity, monWorkspaceRoot: root })
-  const session = services.repository.create('表情包', [{ assistantId: 1, characterId: 9 }], null,
+  const session = services.repository.create('表情包', [{ actorId: 1, characterId: 9 }], null,
     { purpose: 'user_chat', sourceChannel: douyin ? 'douyin' : channel === 'app' ? 'app' : 'qq' })
   const account = { key: accountKey(base, '7'), userId: '7', coreBaseUrl: base }
   services.repository.ownership.assign(session.id, account.key)
@@ -120,7 +120,7 @@ export async function stickerFixture(channel: 'app' | 'qq' | 'group' | 'douyin' 
   const snapshots = await services.attachments.snapshot([{ blobId: attachment.id, mime: 'image/gif', filename: 'smile.gif' }])
   const inputs = new InputRepository(database, services.repository.events)
   const inputMetadata = { attachments: toJson(snapshots), sourceChannel: douyin ? 'douyin' : channel === 'app' ? 'app' : 'qq',
-    participants: [{ assistantId: 1, characterId: 9 }], ...(douyin ? { channelContext: { channel: 'douyin', kind: channel === 'douyin-group' ? 'group' : 'private', senderId: '200' } } : {}) }
+    participants: [{ actorId: 1, characterId: 9 }], ...(douyin ? { channelContext: { channel: 'douyin', kind: channel === 'douyin-group' ? 'group' : 'private', senderId: '200' } } : {}) }
   const input = channel === 'group' ? claimGroupFixture(database, services.repository, session.id, '111111', '333333', '222222', inputMetadata) : (() => {
     inputs.enqueue(session.id, '收藏这个表情包', randomUUID(), toJson(inputMetadata))
     return inputs.claim(session.id)!

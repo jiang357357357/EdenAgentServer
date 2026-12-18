@@ -1,44 +1,68 @@
 import test from 'node:test'
-import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { EdenDatabase } from '@eden/store'
 import type { JsonValue } from '@eden/api'
 import { MonClient } from '@eden/integrations'
-import { SessionRepository } from '../../../src/modules/sessions/index.ts'
-import { MonConnectionRepository } from '../../../src/modules/mon/connection-repository.ts'
 import { MonSessionProjection } from '../../../src/modules/mon/session-projection.ts'
 import { MonSyncWorker } from '../../../src/modules/mon/sync-worker.ts'
+import { fixture } from './sync-worker-fixture.ts'
 
-function fixture(context: TestContext) {
-  const database = new EdenDatabase(':memory:', 'mon')
-  const sessions = new SessionRepository(database, 'mon')
-  const connections = new MonConnectionRepository(database)
-  const projection = new MonSessionProjection(sessions)
-  const worker = new MonSyncWorker(sessions, connections, projection)
-  const calls: { method: string; path: string; body: JsonValue }[] = []
-  context.mock.method(globalThis, 'fetch', () => { throw new Error('Network is forbidden in this test') })
-  context.mock.method(MonClient.prototype, 'post', async (path: string, body: JsonValue) => {
-    calls.push({ method: 'POST', path, body })
-    return new URL(path, 'http://core').pathname === '/api/agent/sessions/' ? { id: 17 } : { sync_status: 'synced' }
+test('idle ticks issue no SQL, and a burst only wakes the changed conversation', async t => {
+  const f = fixture(t)
+  const ids = Array.from({ length: 50 }, () => f.create([{ actorId: 5 }]).id)
+  await f.worker.syncPending()
+  const sql = t.mock.method(f.database.connection, 'prepare')
+  const lookups = t.mock.method(f.connections, 'readForSync')
+  for (let i = 0; i < 5; i++) await f.worker.syncPending()
+  assert.equal(sql.mock.callCount(), 0)
+  const id = ids[7]!
+  for (let i = 0; i < 20; i++) f.sessions.events.append(id, null, 'agent.message_update', {})
+  await f.worker.syncPending()
+  assert.deepEqual(lookups.mock.calls.map(call => call.arguments[0]), [id])
+  assert.equal(f.progress(id).after_seq, '21')
+})
+
+test('reconciliation repairs a missed notification without waiting for another published event', async t => {
+  const f = fixture(t)
+  const { id } = f.create([{ actorId: 5 }])
+  await f.worker.syncPending()
+  const event = f.database.transaction(() => f.sessions.events.insert(id, null, 'agent.message_end',
+    { messageId: 'missed', message: { role: 'user', content: [] } }))
+  await f.worker.syncPending()
+  assert.equal(f.calls.filter(c => c.path.endsWith('/messages/')).length, 0)
+  const later = Date.now() + 300_001
+  t.mock.method(Date, 'now', () => later)
+  await f.worker.syncPending()
+  assert.equal(f.progress(id).after_seq, event.seq)
+  assert.equal(f.calls.filter(c => c.path.endsWith('/messages/')).length, 1)
+})
+
+test('a full batch schedules the rest and events during delivery get another pass', async t => {
+  const f = fixture(t)
+  const { id } = f.create([{ actorId: 5 }])
+  const append = (n: number) => f.sessions.events.append(id, null, 'agent.message_end',
+    { messageId: String(n), message: { role: 'user', content: [] } })
+  for (let i = 0; i < 102; i++) append(i)
+  const seen = new Set<string>()
+  t.mock.method(MonClient.prototype, 'post', async (path: string, body: JsonValue) => {
+    if (path.endsWith('/messages/')) {
+      const key = String((body as Record<string, JsonValue>).external_message_id)
+      assert.ok(!seen.has(key))
+      seen.add(key)
+      if (key === '101') append(102)
+    }
+    return { id: 17 }
   })
-  context.mock.method(MonClient.prototype, 'put', async (path: string, body: JsonValue) => {
-    calls.push({ method: 'PUT', path, body })
-    return {}
-  })
-  context.after(async () => { await worker.close(); database.close() })
-  const create = (participants: JsonValue[]) => {
-    const session = sessions.create('Fixture session', participants)
-    database.transaction(() => connections.saveInTransaction(session.id, { coreBaseUrl: 'http://127.0.0.1:1', coreToken: 'fixture-token' }))
-    return session
+  for (const count of [99, 102, 103]) {
+    await f.worker.syncPending()
+    assert.equal(seen.size, count)
   }
-  const progress = (sessionId: string) => database.connection.prepare('SELECT * FROM mon_sync_progress WHERE session_id=?').get(sessionId)!
-  return { database, sessions, connections, projection, worker, calls, create, progress }
-}
+  assert.equal(f.progress(id).after_seq, '104')
+})
 
 test('empty Mon drafts wait without HTTP, outbox rows or retry churn and resume after explicit configuration', async context => {
   const f = fixture(context)
   // An unrelated configured conversation must never supply the draft's identity.
-  f.sessions.create('Another conversation', [{ assistantId: 88 }])
+  f.sessions.create('Another conversation', [{ actorId: 88 }])
   const draft = f.create([])
   const ensure = context.mock.method(f.projection, 'ensure')
   const metadata = context.mock.method(f.sessions, 'readMetadata')
@@ -56,17 +80,17 @@ test('empty Mon drafts wait without HTTP, outbox rows or retry churn and resume 
   assert.equal(f.calls.length, 0)
   assert.equal(f.database.connection.prepare('SELECT COUNT(*) AS count FROM mon_projection_outbox').get()!.count, 0)
   assert.deepEqual(f.sessions.read(draft.id).participants, [])
-  f.sessions.setMetadata(draft.id, [{ assistantId: '5', characterId: 9 }])
+  f.sessions.setMetadata(draft.id, [{ actorId: '5', characterId: 9 }])
   await f.worker.syncPending()
   assert.equal(ensure.mock.callCount(), 2)
-  assert.deepEqual(f.calls.at(-1)!.body, { assistant_ids: [5], mode: 'companion' })
+  assert.deepEqual(f.calls.at(-1)!.body, { actor_ids: [5], mode: 'companion' })
   assert.equal(f.progress(draft.id).error, null)
   assert.equal(f.progress(draft.id).after_seq, '3')
 })
 
 test('stream-only backlogs advance one cursor without restoring deltas or publishing new session snapshots', async context => {
   const f = fixture(context)
-  const session = f.create([{ assistantId: 5, characterId: 9 }])
+  const session = f.create([{ actorId: 5, characterId: 9 }])
   await f.worker.syncPending()
   const requestsBefore = f.calls.length
   const reads = context.mock.method(f.sessions, 'read')
@@ -98,7 +122,7 @@ test('stream-only backlogs advance one cursor without restoring deltas or publis
 
 test('failed delivery leaves the batch cursor unchanged and restart retries without duplicating confirmed messages', async context => {
   const f = fixture(context)
-  const session = f.create([{ assistantId: 5 }])
+  const session = f.create([{ actorId: 5 }])
   const append = (id: string) => f.sessions.events.append(session.id, null, 'agent.message_end', {
     messageId: id, message: { role: 'user', content: [{ type: 'text', text: id }] },
   })
@@ -129,7 +153,7 @@ test('failed delivery leaves the batch cursor unchanged and restart retries with
 
 test('unchanged synchronized sessions skip metadata, projection reads and progress writes across sweeps', async context => {
   const f = fixture(context)
-  const session = f.create([{ assistantId: 5 }])
+  const session = f.create([{ actorId: 5 }])
   await f.worker.syncPending()
   const calls = f.calls.length
   const progress = { ...f.progress(session.id) }
@@ -145,7 +169,7 @@ test('unchanged synchronized sessions skip metadata, projection reads and progre
 
 test('retry deadline prevents even latest-sequence and metadata reads', async context => {
   const f = fixture(context)
-  const session = f.create([{ assistantId: 5 }])
+  const session = f.create([{ actorId: 5 }])
   context.mock.method(f.projection, 'ensure', async () => { throw new Error('temporary delivery failure') })
   await f.worker.syncPending()
   assert.equal(f.progress(session.id).attempts, 1)
@@ -157,7 +181,7 @@ test('retry deadline prevents even latest-sequence and metadata reads', async co
 
 test('changed destination starts its own progress without requiring a new local event', async context => {
   const f = fixture(context)
-  const session = f.create([{ assistantId: 5 }])
+  const session = f.create([{ actorId: 5 }])
   await f.worker.syncPending()
   const before = f.calls.length
   f.database.transaction(() => f.connections.saveInTransaction(session.id,
@@ -181,16 +205,18 @@ test('waiting configuration wakes after environment changes and a background rou
   f.sessions.setMetadata(session.id, undefined, { sessionPurpose: 'user_chat' })
   await f.worker.syncPending()
   assert.equal(ensure.mock.callCount(), 2)
-  f.sessions.setMetadata(session.id, [{ assistantId: 5 }])
+  f.sessions.setMetadata(session.id, [{ actorId: 5 }])
   await f.worker.syncPending()
   assert.equal(ensure.mock.callCount(), 3)
   assert.equal(f.progress(session.id).after_seq, '4')
 })
 
-test('idle scanning yields between sessions and close cancels the next slice without rejection', async context => {
+test('periodic reconciliation yields between sessions and close cancels the next slice without rejection', async context => {
   const f = fixture(context)
-  for (let index = 0; index < 70; index++) f.create([{ assistantId: 5 }])
+  for (let index = 0; index < 70; index++) f.create([{ actorId: 5 }])
   await f.worker.syncPending()
+  const later = Date.now() + 300_001
+  context.mock.method(Date, 'now', () => later)
   let examined = 0, whenYielded = 0
   const original = f.connections.readForSync.bind(f.connections)
   context.mock.method(f.connections, 'readForSync', (id: string) => {
@@ -204,7 +230,7 @@ test('idle scanning yields between sessions and close cancels the next slice wit
 
 test('background sessions wait for metadata changes without reloading unchanged event payloads', async context => {
   const f = fixture(context)
-  const session = f.create([{ assistantId: 5 }])
+  const session = f.create([{ actorId: 5 }])
   f.sessions.setMetadata(session.id, undefined, { subagent: true })
   await f.worker.syncPending()
   assert.equal(f.calls.length, 0)
@@ -231,7 +257,7 @@ test('corrupt metadata on a waiting session preserves its cursor without starvin
   await f.worker.syncPending()
   const bad = f.sessions.events.append(broken!.id, null, 'session.metadata.updated', {})
   f.database.connection.prepare('UPDATE events SET payload_json=? WHERE id=?').run('invalid metadata JSON', bad.id)
-  f.sessions.setMetadata(healthy!.id, [{ assistantId: 5 }])
+  f.sessions.setMetadata(healthy!.id, [{ actorId: 5 }])
   await f.worker.syncPending()
   assert.equal(f.progress(broken!.id).after_seq, '0')
   assert.equal(f.progress(broken!.id).attempts, 1)

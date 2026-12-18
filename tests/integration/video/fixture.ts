@@ -24,7 +24,7 @@ export async function videoFixture(backend: VideoBackend = new VideoContextBacke
   const origin = channel === 'app' ? 'local' : 'mon'
   const db = new EdenDatabase(':memory:', origin)
   const sessions = new SessionRepository(db, origin), inputs = new InputRepository(db, sessions.events)
-  const session = sessions.create('视频测试', channel === 'app' ? [] : [{ assistantId: 1 }], null, { purpose: 'user_chat', sourceChannel: channel === 'app' ? 'app' : channel === 'douyin' ? 'douyin' : 'qq' })
+  const session = sessions.create('视频测试', channel === 'app' ? [] : [{ actorId: 1 }], null, { purpose: 'user_chat', sourceChannel: channel === 'app' ? 'app' : channel === 'douyin' ? 'douyin' : 'qq' })
   if (channel === 'group') new QqSharedRepository(db).bind(session.id, '111111', '333333')
   if (channel === 'qq') db.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)').run('111111', '222222', session.id, Date.now())
   const permissions = new PermissionService(db, sessions.events)
@@ -41,7 +41,7 @@ export async function videoFixture(backend: VideoBackend = new VideoContextBacke
     inputs.enqueue(session.id, text, randomUUID(), metadata)
     return inputs.claim(session.id)
   }
-  const scope = (actorId?: string | number) => ({ sessionId: session.id, turnId: active!.turnId, qq: channel === 'qq' || channel === 'group', ...(actorId === undefined ? {} : { actorId }) })
+  const scope = (actorId?: string | number) => ({ sessionId: session.id, turnId: active!.turnId, qq: channel === 'qq' || channel === 'group', actorId })
   const tools = (actorId?: string | number) => videoTools(service, permissions, workspace, scope(actorId)).map(modelTool)
   return { root, db, sessions, session, inputs, workspace, workspaceRoot, blobs, attachments, permissions, service, tools, scope,
     async accept(bytes: Buffer, filename = 'video.mp4', mime = 'video/mp4') {

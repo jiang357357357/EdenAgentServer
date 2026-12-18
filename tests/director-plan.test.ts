@@ -2,33 +2,33 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseDirectorPlan } from '../src/modules/director/index.ts'
 
-const roster = [{ assistantId: 1, assistantName: '甲', characterName: '共同名字' },
-  { assistantId: 2, assistantName: '乙', characterName: '共同名字' }, { assistantId: 3, assistantName: '丙' }]
+const roster = [{ actorId: 1, actorName: '甲', characterName: '共同名字' },
+  { actorId: 2, actorName: '乙', characterName: '共同名字' }, { actorId: 3, actorName: '丙' }]
 
 test('director preserves all valid beats while rejecting unknown and consecutive speakers', () => {
-  const additional = Array.from({ length: 100 }, (_, index) => ({ assistantId: index % 2 + 1 }))
+  const additional = Array.from({ length: 100 }, (_, index) => ({ actorId: index % 2 + 1 }))
   const plan = parseDirectorPlan(JSON.stringify({
     scene: { domain: 'invalid', interactionType: 'invalid', confidence: 2, summary: '讨论' },
-    execution: { mode: 'solo', leadAssistantId: 99, toolOwnerAssistantId: 99, observationStrategy: 'invalid' },
-    beats: [{ assistantId: 1 }, { assistantId: 1 }, { assistantId: 99 }, { assistantId: 2, addressTo: 'assistant:99' },
-      { assistantId: 1 }, { assistantId: 2 }, { assistantId: 1 }, { assistantId: 3 }, { assistantId: 2 }, ...additional],
+    execution: { mode: 'solo', leadActorId: 99, toolOwnerActorId: 99, observationStrategy: 'invalid' },
+    beats: [{ actorId: 1 }, { actorId: 1 }, { actorId: 99 }, { actorId: 2, addressTo: 'assistant:99' },
+      { actorId: 1 }, { actorId: 2 }, { actorId: 1 }, { actorId: 3 }, { actorId: 2 }, ...additional],
   }), roster, '讨论')
-  assert.deepEqual(plan.beats.map(beat => beat.assistantID), [1, 2, 1, 2, 1, 3, 2, ...additional.map(beat => beat.assistantId)])
+  assert.deepEqual(plan.beats.map(beat => beat.actorId), [1, 2, 1, 2, 1, 3, 2, ...additional.map(beat => beat.actorId)])
   assert.equal(plan.beats[1]?.addressTo, 'assistant:1')
   assert.equal(plan.scene.domain, 'general')
   assert.equal(plan.scene.confidence, 1)
   assert.equal(plan.execution.mode, 'lead_support')
-  assert.equal(plan.execution.leadAssistantID, 1)
-  assert.equal(plan.execution.toolOwnerAssistantID, undefined)
+  assert.equal(plan.execution.leadActorId, 1)
+  assert.equal(plan.execution.toolOwnerActorId, undefined)
 })
 
 test('director aliases are unambiguous and reply references track surviving original beats', () => {
   const plan = parseDirectorPlan(JSON.stringify({ turns: [
     { name: '共同名字' }, { name: '甲' }, { name: '甲' },
-    { assistant_id: '2', reply_to_beat: 1, address_to: 'assistant:甲' },
+    { actor_id: '2', reply_to_beat: 1, address_to: 'assistant:甲' },
     { name: '丙', replyToBeat: 2 }, { name: '乙', replyToBeat: 99 },
   ] }), roster, '讨论')
-  assert.deepEqual(plan.beats.map(beat => beat.assistantID), [1, 2, 3, 2])
+  assert.deepEqual(plan.beats.map(beat => beat.actorId), [1, 2, 3, 2])
   assert.equal(plan.beats[1]?.replyToBeat, 0)
   assert.equal(plan.beats[1]?.addressTo, 'assistant:1')
   assert.equal(plan.beats[2]?.replyToBeat, undefined)
@@ -36,24 +36,24 @@ test('director aliases are unambiguous and reply references track surviving orig
 })
 
 test('invalid plans have a diagnostic fallback while an invalid roster is rejected', () => {
-  for (const output of ['broken', '{"beats":[]}', '{"beats":[{"assistantId":99}]}', 'x'.repeat(1024 * 1024 + 1)]) {
+  for (const output of ['broken', '{"beats":[]}', '{"beats":[{"actorId":99}]}', 'x'.repeat(1024 * 1024 + 1)]) {
     const plan = parseDirectorPlan(output, roster, '请乙回答')
     assert.equal(plan.source, 'fallback')
     assert.ok(plan.diagnostic)
-    assert.equal(plan.beats[0]?.assistantID, 2)
+    assert.equal(plan.beats[0]?.actorId, 2)
     assert.equal(plan.execution.mode, 'solo')
   }
   assert.throws(() => parseDirectorPlan('{}', [], 'test'))
-  assert.throws(() => parseDirectorPlan('{}', [{ assistantId: 1 }, { assistantId: '1' }], 'test'), /Duplicate/)
+  assert.throws(() => parseDirectorPlan('{}', [{ actorId: 1 }, { actorId: '1' }], 'test'), /Duplicate/)
   const single = parseDirectorPlan('irrelevant', [roster[0]], 'test')
   assert.equal(single.source, 'single')
-  assert.equal(single.beats[0]?.assistantID, 1)
+  assert.equal(single.beats[0]?.actorId, 1)
 })
 
 test('director projections exclude unrecognized credentials and preserve bounded Unicode text', () => {
   const text = '😀'.repeat(200)
   const plan = parseDirectorPlan(JSON.stringify({ apiKey: 'plan-secret', scene: { summary: text },
-    beats: [{ assistantId: 1, intent: text, credential: 'beat-secret' }] }),
+    beats: [{ actorId: 1, intent: text, credential: 'beat-secret' }] }),
   [{ ...roster[0], apiKey: 'roster-secret' }, roster[1]], 'test')
   assert.equal([...plan.scene.summary].length, 120)
   assert.equal([...plan.beats[0]!.intent].length, 160)

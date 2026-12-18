@@ -30,7 +30,7 @@ for (const origin of ['mon', 'local'] as const) test(`${origin} diary rounds rec
   const sessions = new SessionService(repository, model.config,
     (id, turn) => selfAwakeTools(awake, jobs, permissions, context, id, turn))
   const service = new SelfAwakeService(awake, jobs, sessions)
-  const actor = { assistantId: 4, characterId: 4, profile: { character: { name: '普拉娜', system_prompt: '你是普拉娜。PERSONA_KEPT。' } } }
+  const actor = { actorId: 4, characterId: 4, profile: { character: { name: '普拉娜', system_prompt: '你是普拉娜。PERSONA_KEPT。' } } }
   const background = withAccount(account, () => repository.create('角色后台', [actor], { sessionPurpose: 'self_awake' }, { purpose: 'self_awake', sourceChannel: 'internal' }))
   const inputs = new InputRepository(db, repository.events)
   const conversation = (text: string, reply: string, participant = actor) => withAccount(account, () => {
@@ -38,7 +38,7 @@ for (const origin of ['mon', 'local'] as const) test(`${origin} diary rounds rec
     const accepted = inputs.enqueue(chat.id, text, randomUUID(), { participants: [participant] })
     const input = inputs.claim(chat.id)!
     inputs.finish(input)
-    repository.events.append(chat.id, accepted.turnId, 'agent.message_end', { actor: { assistantID: participant.assistantId },
+    repository.events.append(chat.id, accepted.turnId, 'agent.message_end', { actor: { actorId: participant.actorId },
       message: { role: 'assistant', stopReason: 'stop', content: reply } })
     return chat
   })
@@ -67,7 +67,7 @@ for (const origin of ['mon', 'local'] as const) test(`${origin} diary rounds rec
     assert.match(firstAudit, /OLD_DIARY_INVESTIGATION/)
     assert.match(JSON.stringify(repository.checkpoint(background.id)), /OLD_DIARY_INVESTIGATION/)
     conversation('NEW_CHAT_SUNSET：今天的晚霞很好看，想和你慢慢聊一会儿。', '我们可以一起安静地看一会儿。')
-    conversation('OTHER_CHARACTER_CONVERSATION', '不属于当前角色。', { ...actor, assistantId: 99, characterId: 99 })
+    conversation('OTHER_CHARACTER_CONVERSATION', '不属于当前角色。', { ...actor, actorId: 99, characterId: 99 })
     const second = await run()
     assert.equal(model.requests.length, 5)
     const opening = JSON.stringify(model.requests[2])

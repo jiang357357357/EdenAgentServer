@@ -9,19 +9,19 @@ export class ActorCompactionService {
   constructor(private readonly sessions: SessionRepository) { this.checkpoints = new ActorCheckpointRepository(sessions) }
 
   async compact(input: SessionInput, models: Map<string, RuntimeModel>, signal: AbortSignal): Promise<void> {
-    for (const [assistantID, model] of models) {
+    for (const [actorId, model] of models) {
       signal.throwIfAborted()
-      await this.compactActor(input, assistantID, model, signal)
+      await this.compactActor(input, actorId, model, signal)
     }
   }
 
-  private async compactActor(input: SessionInput, assistantID: string, model: RuntimeModel, signal: AbortSignal): Promise<void> {
-    const checkpoint = this.checkpoints.read(input.sessionId, assistantID)
-    const event = (kind: string) => this.sessions.events.append(input.sessionId, input.turnId, `actor.compaction.${kind}`, { assistantID })
+  private async compactActor(input: SessionInput, actorId: string, model: RuntimeModel, signal: AbortSignal): Promise<void> {
+    const checkpoint = this.checkpoints.read(input.sessionId, actorId)
+    const event = (kind: string) => this.sessions.events.append(input.sessionId, input.turnId, `actor.compaction.${kind}`, { actorId })
     if (!checkpoint?.entries.length) { event('skipped'); return }
     event('started')
-    const callbacks = runtimeCallbacks(this.sessions, input, { actor: { assistantID }, privateNonAssistantMessages: true,
-      checkpoint: async snapshot => this.checkpoints.save(input.sessionId, assistantID, input.turnId, snapshot) })
+    const callbacks = runtimeCallbacks(this.sessions, input, { actor: { actorId }, privateNonAssistantMessages: true,
+      checkpoint: async snapshot => this.checkpoints.save(input.sessionId, actorId, input.turnId, snapshot) })
     let persistenceFailed = false
     const guard = async <T>(work: () => Promise<T>): Promise<T> => {
       try { return await work() } catch (error) { persistenceFailed = true; throw error }

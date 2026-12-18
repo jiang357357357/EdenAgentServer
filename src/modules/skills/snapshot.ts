@@ -5,11 +5,15 @@ import { createHash } from 'node:crypto'
 import { skillMetadata } from './metadata.ts'
 import { codeManifests } from './code-manifest.ts'
 import type { SkillCodeTool } from './code-manifest.ts'
+import type { SessionSourceChannel } from '@eden/api'
 
 export interface SkillSnapshot {
   name: string; displayName: string; description: string; version: string; content: string
   modelInvocable: boolean; tools: string[]; profiles: string[]; permissions: string[]; defaultPrompt: string
+  channels?: SessionSourceChannel[]
   codeTools?: SkillCodeTool[]
+  standalone?: boolean
+  authoredCode?: boolean
   discoveredSource?: string
   files: Record<string, string>; contentHash: string; totalBytes: number
 }
@@ -58,6 +62,8 @@ export function snapshot(files: Record<string, string>, fallback: string): Skill
   const content = Buffer.from(files['SKILL.md']!, 'base64').toString('utf8')
   if (Buffer.byteLength(content) > 262144) throw new Error('SKILL.md exceeds 256 KiB')
   const metadata = skillMetadata(content, fallback), codeTools = codeManifests(files)
+  // Preserve explicit requirements from existing packages and executable tools shipped by this skill.
+  // Tool names in Markdown are guidance only.
   const ordered = Object.fromEntries(Object.keys(files).sort().map(key => [key, files[key]!]))
   return { ...metadata, content, codeTools, tools: [...new Set([...metadata.tools, ...codeTools.map(tool => tool.name)])],
     files: ordered, contentHash: createHash('sha256').update(JSON.stringify(ordered)).digest('hex'),

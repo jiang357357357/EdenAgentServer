@@ -14,7 +14,7 @@ import { runtimeDiagnosticLogger } from '../../logging/index.ts'
 
 export interface RuntimeCallbackScope {
   checkpoint?: RuntimeCallbacks['checkpoint']
-  actor?: { assistantID: string | number; planID?: string; beatIndex?: number }
+  actor?: { actorId: string | number; planID?: string; beatIndex?: number }
   privateNonAssistantMessages?: boolean
   privateUserInput?: boolean
 }
@@ -70,7 +70,7 @@ export function runtimeCallbacks(repository: SessionRepository, input: SessionIn
         if (scope.checkpoint) await scope.checkpoint(snapshot)
         else repository.saveCheckpoint(snapshot, input.turnId)
         contextEntryId = checkpointEntryId(snapshot)
-        return repository.modelCheckpoint(snapshot, scope.actor === undefined ? undefined : String(scope.actor.assistantID))
+        return repository.modelCheckpoint(snapshot, scope.actor === undefined ? undefined : String(scope.actor.actorId))
       } catch (error) { throw new RuntimePersistenceError('会话检查点提交失败', error) }
     },
     async event(kind, payload, delivery) {
@@ -91,8 +91,8 @@ export function runtimeCallbacks(repository: SessionRepository, input: SessionIn
       const event = repository.database.transaction(() => {
         const projected = privateMemoryPayload(snapshot)
         const value = projected && typeof projected === 'object' && !Array.isArray(projected) ? projected : {}
-        const previous = repository.events.latestActorContextEstimate(input.sessionId, scope.actor?.assistantID)
-        const contextEstimate = requestContext(value, input.metadata, previous, scope.actor?.assistantID)
+        const previous = repository.events.latestActorContextEstimate(input.sessionId, scope.actor?.actorId)
+        const contextEstimate = requestContext(value, input.metadata, previous, scope.actor?.actorId)
         contexts.set(String(value.requestId), contextEstimate)
         chargeSubagentBudget(repository.database, input.sessionId, 'model', value.costConfigured === true)
         recordSubagentRequest(repository.database, input.sessionId, input.turnId, snapshot)

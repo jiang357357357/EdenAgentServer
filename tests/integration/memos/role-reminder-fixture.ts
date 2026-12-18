@@ -63,7 +63,7 @@ export async function roleReminderFixture(t: TestContext, sourceChannel: 'app' |
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const database = new EdenDatabase(':memory:', 'mon'), repository = new SessionRepository(database, 'mon')
   const account = { key: accountKey(baseUrl, '2'), coreBaseUrl: baseUrl, userId: '2' }
-  const session = withAccount(account, () => repository.create('角色定时提醒', [{ assistantID: 'fixture' }], group ? { channelAudience: 'qq_group' } : {}, { purpose: 'user_chat', sourceChannel }))
+  const session = withAccount(account, () => repository.create('角色定时提醒', [{ actorId: 'fixture' }], group ? { channelAudience: 'qq_group' } : {}, { purpose: 'user_chat', sourceChannel }))
   let originTurnId: string | undefined
   if (sourceChannel === 'qq' && group) {
     new QqSharedRepository(database).bind(session.id, '123456', '987654')

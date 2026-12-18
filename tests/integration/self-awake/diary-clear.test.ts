@@ -24,7 +24,8 @@ function beforeDiaryMigration(current: EdenDatabase): DatabaseSync {
       const columns = legacy.prepare(`PRAGMA table_info(${table})`).all().map(row => String(row.name))
       const insert = legacy.prepare(`INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`)
       for (const row of current.connection.prepare(`SELECT * FROM ${table}`).all()) {
-        insert.run(...columns.map(column => row[column]!))
+        // The pre-clear schema stored diary actor keys in assistant_id.
+        insert.run(...columns.map(column => row[table === 'self_awake_diaries' && column === 'assistant_id' ? 'actor_id' : column]!))
       }
     }
     return legacy

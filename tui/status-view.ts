@@ -5,7 +5,7 @@ import type { SessionSummary } from '@eden/api'
 export function participantLabel(participants: SessionSummary['participants']): string {
   return participants.flatMap(participant => {
     if (!participant || typeof participant !== 'object' || Array.isArray(participant)) return []
-    const name = participant.assistantName ?? participant.characterName
+    const name = participant.actorName ?? participant.characterName
     return typeof name === 'string' && name.trim() ? [name.trim()] : []
   }).join('、') || '智能体'
 }

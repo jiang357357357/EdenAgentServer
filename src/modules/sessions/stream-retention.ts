@@ -1,3 +1,4 @@
+import { storedActorSql } from '@eden/store'
 import type { DurableEvent, JsonValue } from '@eden/api'
 import { streamCompactedEvent, streamCompactedPayloadSchema } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
@@ -25,7 +26,7 @@ export class StreamRetention {
         AND newer.kind IN ('agent.message_end','agent.stream_reset','agent.retry_scheduled') AND (
           (newer.kind='agent.message_end' AND json_extract(newer.payload_json,'$.messageId')=json_extract(candidate.payload_json,'$.messageId'))
           OR ((newer.kind='agent.stream_reset' OR (newer.kind='agent.retry_scheduled' AND json_extract(newer.payload_json,'$.operation')='model'))
-            AND CAST(json_extract(newer.payload_json,'$.actor.assistantID') AS TEXT) IS CAST(json_extract(candidate.payload_json,'$.actor.assistantID') AS TEXT))
+            AND CAST(${storedActorSql('newer.payload_json')} AS TEXT) IS CAST(${storedActorSql('candidate.payload_json')} AS TEXT))
         )) GROUP BY json_extract(candidate.payload_json,'$.messageId') ORDER BY seq`)
     statement.setReadBigInts(true)
     return statement.all(sessionId, sessionId).map(row => row.seq as bigint)

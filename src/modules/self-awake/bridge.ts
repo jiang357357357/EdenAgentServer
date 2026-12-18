@@ -119,7 +119,7 @@ export class SelfAwakeBridge {
     const duty = this.duty && await selfAwakeStageAsync('assistant_fetch', () => this.duty!.refresh())
     const token = duty?.token ?? await selfAwakeStageAsync('service_token', () => acquireMonServiceToken(this.identity, this.abort.signal))
     const detail = duty ? undefined : await selfAwakeStageAsync('assistant_fetch',
-      () => new MonClient(this.identity.coreBaseUrl, token).get('/api/assistants/current/', this.abort.signal))
+      () => new MonClient(this.identity.coreBaseUrl, token).get('/api/agent/characters/current/', this.abort.signal))
     const author = duty?.role.author ?? selfAwakeStage('assistant_profile', () => assistantParticipant(detail))
     return { duty, token, author }
   }

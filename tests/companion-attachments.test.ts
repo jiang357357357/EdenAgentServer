@@ -14,7 +14,7 @@ test('production companion actors receive shared images and scoped files without
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-companion-attachments-'))
   const db = new EdenDatabase(path.join(root, 'test.sqlite'), 'mon')
   const read = { action: 'read', blobId: '' }
-  const director = await recordedModel([{ text: '{"beats":[{"assistantId":1},{"assistantId":2}]}' }])
+  const director = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' }])
   const first = await recordedModel([{ tool: 'read_attachment', input: read }, { text: 'First public image reply' }])
   const second = await recordedModel([{ text: 'Second public image reply' }])
   const services = createServices(db, loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: root }))
@@ -23,11 +23,11 @@ test('production companion actors receive shared images and scoped files without
     services.questions.close(); db.close()
     await Promise.all([director.close(), first.close(), second.close()]); await rm(root, { recursive: true, force: true })
   })
-  const session = services.repository.create('Shared attachments', [{ assistantId: 1 }, { assistantId: 2 }])
+  const session = services.repository.create('Shared attachments', [{ actorId: 1 }, { actorId: 2 }])
   services.repository.ownership.assign(session.id, '["http://fixture.invalid/","1"]')
   services.models.bindActors(session.id, [
-    { assistantId: 1, characterId: 1, main: { model: first.config, entityId: 1, label: 'First' } },
-    { assistantId: 2, characterId: 2, main: { model: second.config, entityId: 2, label: 'Second' } },
+    { actorId: 1, characterId: 1, main: { model: first.config, entityId: 1, label: 'First' } },
+    { actorId: 2, characterId: 2, main: { model: second.config, entityId: 2, label: 'Second' } },
   ], director.config)
   const image = await services.blobs.put(Buffer.from(data, 'base64'), 'image/png')
   const file = await services.blobs.put(Buffer.from('PRIVATE_FILE_TOOL_OBSERVATION'), 'text/plain')
@@ -48,10 +48,10 @@ test('production companion actors receive shared images and scoped files without
   assert.match(JSON.stringify(first.requests[1]), /PRIVATE_FILE_TOOL_OBSERVATION/)
   assert.ok(!JSON.stringify(second.requests[0]).includes('PRIVATE_FILE_TOOL_OBSERVATION'))
   assert.match(JSON.stringify(second.requests[0]), /First public image reply/)
-  const checkpoints = db.connection.prepare('SELECT assistant_id, checkpoint_json FROM actor_checkpoints ORDER BY assistant_id').all()
+  const checkpoints = db.connection.prepare('SELECT actor_id, checkpoint_json FROM actor_checkpoints ORDER BY actor_id').all()
   assert.equal(checkpoints.length, 2)
   const stored = checkpoints.map(row => JSON.stringify(services.repository.checkpointStorage.decode(
-    session.id, String(row.checkpoint_json), String(row.assistant_id))))
+    session.id, String(row.checkpoint_json), String(row.actor_id))))
   assert.ok(stored.every(checkpoint => checkpoint.includes('eden.blob-image.v1') && !checkpoint.includes(data)))
   assert.ok(!stored[1]!.includes('PRIVATE_FILE_TOOL_OBSERVATION'))
   assert.equal(services.directors.list(session.id)[0]?.status, 'completed')

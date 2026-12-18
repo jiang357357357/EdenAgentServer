@@ -7,6 +7,7 @@ import { recordedModel } from '@eden/runtime-pi/testing'
 import { loadConfig } from '../../../src/bootstrap/config.ts'
 import { startServer } from '../../../src/bootstrap/container.ts'
 import { cuaToolNames } from '@eden/api'
+import { sessionRoutes } from '../../../src/transport/rpc/session.routes.ts'
 
 test('real host uses a reduced default catalog while retaining deferred capabilities for discovery', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-capability-host-'))
@@ -28,8 +29,13 @@ test('real host uses a reduced default catalog while retaining deferred capabili
     assert.equal(messages.split(name).length - 1, 1, 'the model still receives each enabled skill once')
   }
   assert.doesNotMatch(system, /eden-self-awake/)
+  assert.doesNotMatch(messages, /douyin_query|douyin_execute|send_douyin_file|send_douyin_blob|eden-self-awake/)
   assert.doesNotMatch(system, /保存新记忆前检查是否已有相同记录/)
   const all = server.sessions.toolCatalog()
+  const listTools = sessionRoutes(server.sessions)['tool.list']!
+  assert.deepEqual(await listTools({}), all)
+  assert.deepEqual(await listTools({ sessionId: session.id }), server.sessions.toolCatalog(session.id))
+  await assert.rejects(async () => listTools({ sessionId: '00000000-0000-4000-8000-000000000000' }), /Session not found/)
   const exposed = (model.requests[0]!.tools as { function: { name: string } }[]).map(tool => tool.function.name)
   assert.ok(all.find(tool => tool.name === 'manage_plugins')?.exposure === 'deferred')
   assert.ok(exposed.includes('list_tools'))

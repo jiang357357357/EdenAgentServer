@@ -18,7 +18,7 @@ import { SkillRepository, SkillService, builtinSkillSnapshots, skillTools } from
 async function fixture() {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'eden-douyin-tools-'))
   const database = new EdenDatabase(':memory:', 'mon'), sessions = new SessionRepository(database, 'mon')
-  const session = sessions.create('Douyin tools', [{ assistantId: 1, characterId: 2 }], null, { purpose: 'user_chat', sourceChannel: 'douyin' })
+  const session = sessions.create('Douyin tools', [{ actorId: 1, characterId: 2 }], null, { purpose: 'user_chat', sourceChannel: 'douyin' })
   const binding = randomUUID(), turnId = randomUUID(), uploads: Buffer[] = [], sends: Record<string, unknown>[] = [], reads: string[] = []
   const works: { route: string; body: Record<string, unknown> }[] = []
   database.connection.prepare('INSERT INTO douyin_conversations VALUES(?,?,?,?,?,?)').run('7', '100', 'private', '200', binding, session.id)
@@ -58,12 +58,12 @@ async function fixture() {
     async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); database.close(); await rm(directory, { recursive: true, force: true }) } }
 }
 
-test('the built-in Douyin skill is discoverable and loads the four native tool references in a Douyin session', async t => {
+test('a Douyin session registers four native tools independently of its instruction guide', async t => {
   const f = await fixture(); t.after(f.close)
   const skills = new SkillRepository(f.database, undefined, undefined, undefined, undefined, undefined, builtinSkillSnapshots)
   const service = new SkillService(skills)
   const { id } = f.session, profile = 'user_chat'
-  const definitions = () => [...f.tools, ...skillTools(service, f.permissions, id, f.turnId, profile, () => scope.registry().tools, {
+  const definitions = () => [...f.tools, ...skillTools(service, f.permissions, id, f.turnId, { profile, sourceChannel: 'douyin' }, () => scope.skillCapabilities(service.codeToolsAvailable), {
     load: (name, expected) => scope.loadSkill(name, expected), unload: name => scope.unloadSkill(name),
   })]
   const scope: SessionCapabilities = new SessionCapabilities(f.database, f.sessions.events, skills,
@@ -77,9 +77,16 @@ test('the built-in Douyin skill is discoverable and loads the four native tool r
   }
   const names = ['douyin_query', 'douyin_execute', 'send_douyin_file', 'send_douyin_blob']
   assert.equal(skills.read('douyin').displayName, '抖音')
-  assert.deepEqual(loaded.tools, names)
+  assert.deepEqual(loaded.tools, [])
   assert.deepEqual(loaded.missingTools, [])
-  assert.deepEqual(loaded.loaded.tools.map(tool => tool.id), names.map(name => `builtin:${name}`))
+  assert.deepEqual(loaded.loaded.tools, [])
+  for (const name of names) {
+    assert.ok(loaded.content.includes(name))
+    assert.equal(registry.find(name).identity, `builtin:${name}`)
+  }
+  skills.enable('douyin', false)
+  for (const name of names) assert.equal(scope.registry().find(name).identity, `builtin:${name}`)
+  await assert.rejects(scope.registry().find('load_skill').execute({ name: 'douyin' }, context), /不可由模型调用/)
   for (const action of ['comments', 'like_video', 'favorite_video', 'share_video', 'comment_video', 'operation_status'])
     assert.ok(loaded.content.includes(action))
   assert.deepEqual(f.works, [])

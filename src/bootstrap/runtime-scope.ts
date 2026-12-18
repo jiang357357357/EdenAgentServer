@@ -104,6 +104,7 @@ export async function openRuntime(config: ServerConfig) {
       services.memoDelivery.close(),
       Promise.resolve().then(() => services.desktop.close()),
       services.browser.close(),
+      Promise.resolve().then(() => services.desktopBrowser.close()),
       services.sharedWorkspace.close(),
       services.mcpResults.close(),
       services.mcp.close(),
@@ -185,7 +186,7 @@ export async function openRuntime(config: ServerConfig) {
     ...pluginRoutes(plugins, services.pluginMarket.installed, services.permissions),
     ...pluginUiRoutes(services.pluginUi),
     ...permissionRoutes(permissions),
-    ...workspaceRoutes(workspace, sessions),
+    ...workspaceRoutes(workspace, sessions, permissions),
     ...sharedWorkspaceRoutes(services.sharedWorkspace),
     ...modelRoutes(models, sessions, config.origin === "mon" ? mon : undefined),
   }
@@ -214,7 +215,6 @@ export async function openRuntime(config: ServerConfig) {
         services.selfAwakeActions.start()
         services.pluginHooks.start()
         services.scheduler.start()
-        services.mon.startSync()
         services.mcp.start()
         services.connectorLifecycle.start()
       } catch (error) {

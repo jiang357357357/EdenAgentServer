@@ -44,8 +44,8 @@ test('private QQ and App requests for the same character use their own length se
   withAccount(account, () => preferences.updateReplyLength('2', 'long'))
   const privateSession = withAccount(account, () => f.repository.create('私聊', f.session.participants, {}, { purpose: 'user_chat', sourceChannel: 'qq' }))
   f.database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)').run('100001', '200001', privateSession.id, Date.now())
-  await bridge.submit({ schema_version: 'qq-turn.v3', user_id: '7', bot_qq: '100001', contact_qq: '200001',
-    assistant_id: 1, character_id: 2, message_id: 'private-length', text: '你好', reply_length: 'short' })
+  await bridge.submit({ schema_version: 'qq-turn.v4', user_id: '7', bot_qq: '100001', contact_qq: '200001',
+    character_id: 2, message_id: 'private-length', text: '你好', reply_length: 'short' })
   await f.sessions.waitForIdle(privateSession.id)
   assert.match(system(f.model.requests[0]!), /聊天回复长度偏好：简短回答/)
   const app = withAccount(account, () => f.repository.create('App', f.session.participants, {}, { purpose: 'user_chat', sourceChannel: 'app' }))

@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { accountFilter, currentAccount, SessionOwnership } from '../accounts/index.ts'
 import { wakeDeadline } from './deadline.ts'
 import { SelfAwakeTimerPublication } from './timer-publication.ts'
@@ -87,9 +88,9 @@ export class SelfAwakeRepository {
       const run = this.read(String(row.id))
       if (run.status !== 'running') throw new Error('当前自醒已经结束')
       const author = object(run.authorSnapshot), id = run.diaries[0]?.id ?? randomUUID(), now = Date.now()
-      this.database.connection.prepare(`INSERT INTO self_awake_diaries(id,run_id,session_id,assistant_id,character_id,title,content,mood,metadata_json,created_at)
+      this.database.connection.prepare(`INSERT INTO self_awake_diaries(id,run_id,session_id,actor_id,character_id,title,content,mood,metadata_json,created_at)
         VALUES(?,?,?,?,?,?,?,'','{}',?) ON CONFLICT(run_id) DO UPDATE SET title=excluded.title,content=excluded.content`)
-        .run(id, run.id, sessionId, String(author.assistantId ?? ''), String(author.characterId ?? ''), input.title, input.content, now)
+        .run(id, run.id, sessionId, String(author.actorId ?? ''), String(author.characterId ?? ''), input.title, input.content, now)
       this.database.connection.prepare('UPDATE self_awake_runs SET diary_cleared=0,updated_at=? WHERE id=?').run(now, run.id)
       return { status: 'saved', diaryId: id, title: input.title, savedAt: now }
     })
@@ -102,8 +103,8 @@ export class SelfAwakeRepository {
       if (!run.diaries.length && !text.trim()) throw new Error('自醒日记正文不能为空')
       const now = Date.now()
       const author = object(run.authorSnapshot)
-      if (!run.diaries.length) this.database.connection.prepare(`INSERT INTO self_awake_diaries(id,run_id,session_id,assistant_id,character_id,title,content,mood,metadata_json,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), id, run.sessionId, String(author.assistantId ?? ''), String(author.characterId ?? ''),
+      if (!run.diaries.length) this.database.connection.prepare(`INSERT INTO self_awake_diaries(id,run_id,session_id,actor_id,character_id,title,content,mood,metadata_json,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), id, run.sessionId, String(author.actorId ?? ''), String(author.characterId ?? ''),
           '自醒日记', text, '', '{}', now)
       this.database.connection.prepare("UPDATE self_awake_runs SET state='completed',decision_json=NULL,completed_at=?,updated_at=? WHERE id=?")
         .run(now, now, id)
@@ -213,7 +214,7 @@ export class SelfAwakeRepository {
     const event = this.database.connection.prepare(`SELECT payload_json FROM events WHERE session_id=?
       AND kind IN ('input.interrupted','input.failed','input.cancelled') AND json_extract(payload_json,'$.inputId')=?
       ORDER BY seq DESC LIMIT 1`).get(sessionId, inputId)
-    const payload = event ? object(JSON.parse(String(event.payload_json))) : {}
+    const payload = event ? object(parseStoredIdentity(String(event.payload_json))) : {}
     const rawReason = payload.reason ?? payload.error
     const reason = rawReason === 'Server restarted during execution' ? '服务在执行期间重启，原任务已中断' : rawReason
     return `自醒输入未完成（${state}）${reason ? `：${String(reason)}` : ''}`
@@ -244,7 +245,7 @@ export class SelfAwakeRepository {
   finalText(sessionId: string, turnId: string): string {
     const rows = this.database.connection.prepare("SELECT payload_json FROM events WHERE session_id=? AND turn_id=? AND kind='agent.message_end' ORDER BY seq DESC").all(sessionId, turnId)
     for (const row of rows) {
-      const message = object(object(JSON.parse(String(row.payload_json))).message)
+      const message = object(object(parseStoredIdentity(String(row.payload_json))).message)
       if (message.role !== 'assistant') continue
       return typeof message.content === 'string' ? message.content : Array.isArray(message.content)
         ? message.content.map(object).filter(block => block.type === 'text').map(block => String(block.text ?? '')).join('\n') : ''
@@ -256,7 +257,7 @@ export class SelfAwakeRepository {
     const run = this.read(id)
     const row = this.database.connection.prepare('SELECT turn_id,action_result_json FROM self_awake_runs WHERE id=?').get(id)
     const events = this.database.connection.prepare("SELECT seq,kind,CASE WHEN kind='model.request' THEN json_object('requestId',json_extract(payload_json,'$.requestId'),'model',json_extract(payload_json,'$.model'),'provider',json_extract(payload_json,'$.provider')) ELSE payload_json END AS payload_json,created_at FROM events WHERE session_id=? AND turn_id=? AND kind NOT IN ('agent.message_update','agent.agent_end','agent.turn_end','agent.message_start','agent.tools_update') ORDER BY seq").all(run.sessionId, row?.turn_id ?? null)
-    return { path: `eden-self-awake://${id}`, record: toJson({ run, notificationHistory: readNotificationHistory(this.database, id), recordNote: '执行记录省略流式文本快照、模型请求正文及重复消息容器；原始事件仍保存在数据库。', actionResult: row?.action_result_json ? JSON.parse(String(row.action_result_json)) : null, events: events.map(event => ({ kind: event.kind, payload: restoreEventContent(this.database.connection, JSON.parse(String(event.payload_json))), createdAt: event.created_at })) }) }
+    return { path: `eden-self-awake://${id}`, record: toJson({ run, notificationHistory: readNotificationHistory(this.database, id), recordNote: '执行记录省略流式文本快照、模型请求正文及重复消息容器；原始事件仍保存在数据库。', actionResult: row?.action_result_json ? JSON.parse(String(row.action_result_json)) : null, events: events.map(event => ({ kind: event.kind, payload: restoreEventContent(this.database.connection, parseStoredIdentity(String(event.payload_json))), createdAt: event.created_at })) }) }
   }
 
   private fromRow(row: Record<string, SQLOutputValue>) {
@@ -269,11 +270,11 @@ export class SelfAwakeRepository {
       scheduledWake: new JobRepository(this.database).latestWakePlan(String(row.session_id), String(row.job_id)),
       outcomeReview: review ? { decision: String(review.decision), note: String(review.note), reviewedAt: Number(review.created_at) } : null,
       status: String(row.state), diaryCleared: Boolean(row.diary_cleared), request: toJson(JSON.parse(String(row.request_json))), decision: row.decision_json === null ? null : toJson(JSON.parse(String(row.decision_json))),
-      authorSnapshot: toJson(JSON.parse(String(row.author_json))), attempts: Number(row.attempts), lastError,
+      authorSnapshot: toJson(parseStoredIdentity(String(row.author_json))), attempts: Number(row.attempts), lastError,
       startedAt: row.started_at === null ? null : Number(row.started_at), completedAt: row.completed_at === null ? null : Number(row.completed_at),
       createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), diaries: diaries.map(diary => ({ id: String(diary.id), runId: String(diary.run_id),
-        sessionId: String(diary.session_id), assistantId: String(diary.assistant_id), characterId: String(diary.character_id), title: String(diary.title),
-        content: diary.content === 'Self-awake input interrupted' && lastError ? lastError : String(diary.content), mood: String(diary.mood), metadata: toJson(JSON.parse(String(diary.metadata_json))), createdAt: Number(diary.created_at) })) }
+        sessionId: String(diary.session_id), actorId: String(diary.actor_id), characterId: String(diary.character_id), title: String(diary.title),
+        content: diary.content === 'Self-awake input interrupted' && lastError ? lastError : String(diary.content), mood: String(diary.mood), metadata: toJson(parseStoredIdentity(String(diary.metadata_json))), createdAt: Number(diary.created_at) })) }
   }
 }
 function object(value: unknown): Record<string, unknown> { return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {} }

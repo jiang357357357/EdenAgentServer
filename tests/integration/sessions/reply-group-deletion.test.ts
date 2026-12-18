@@ -15,9 +15,9 @@ function fixture(t: TestContext) {
   function append(text: string, options: { turn?: string | null; assistant?: number; role?: string; extra?: Record<string, JsonValue> } = {}) {
     const id = randomUUID(), role = options.role ?? 'assistant'
     repository.events.append(session.id, options.turn === undefined ? turn : options.turn, 'agent.message_end', { messageId: id,
-      ...(options.assistant ? { actor: { assistantID: options.assistant } } : {}), message: { role,
+      ...(options.assistant ? { actor: { actorId: options.assistant } } : {}), message: { role,
         content: [{ type: 'text', text }], ...options.extra,
-        ...(options.assistant ? { speaker: { assistantID: options.assistant, assistantName: `Actor ${options.assistant}` } } : {}) } })
+        ...(options.assistant ? { speaker: { actorId: options.assistant, actorName: `Actor ${options.assistant}` } } : {}) } })
     return id
   }
   return { database, repository, session, deletion, append, turn }

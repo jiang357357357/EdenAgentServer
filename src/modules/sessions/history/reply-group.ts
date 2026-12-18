@@ -1,15 +1,17 @@
+import { parseStoredIdentity } from '@eden/store'
+import { storedActorSql } from '@eden/store'
 import type { EdenDatabase } from '@eden/store'
 import { chatMessageNotDeletedSql } from './message-visibility.ts'
 import { publicMessage } from './public-message.ts'
 
 interface ReplyMember { messageId: string; turnId: string | null; role: string; speaker: string | null }
 function speakerKey(speaker: string | null, actor: unknown): string | null {
-  const value = speaker ? JSON.parse(speaker) as Record<string, unknown> : {}
-  const assistant = value.assistantID ?? actor
+  const value = speaker ? parseStoredIdentity(speaker) as Record<string, unknown> : {}
+  const assistant = value.actorId ?? actor
   if (typeof assistant === 'string' || typeof assistant === 'number') return `assistant:${assistant}`
   const character = value.characterID
   if (typeof character === 'string' || typeof character === 'number') return `character:${character}`
-  const name = value.assistantName || value.characterName
+  const name = value.actorName || value.characterName
   return typeof name === 'string' && name ? `name:${name}` : null
 }
 function compatible(left: ReplyMember, right: ReplyMember) {
@@ -25,7 +27,7 @@ export function replyGroup(database: EdenDatabase, sessionId: string, messageId:
     candidate.turn_id AS turnId, CASE WHEN candidate.kind='character.sticker.sent' THEN 'assistant' WHEN candidate.kind='agent.message_end'
       THEN json_extract(candidate.payload_json,'$.message.role') ELSE 'barrier' END AS role,
     COALESCE(json_extract(candidate.payload_json,'$.message.speaker'),json_extract(candidate.payload_json,'$.speaker')) AS speaker,
-    json_extract(candidate.payload_json,'$.actor.assistantID') AS actor
+    ${storedActorSql('candidate.payload_json')} AS actor
     FROM events candidate WHERE candidate.session_id=? AND (
       (candidate.kind='agent.message_end' AND json_extract(candidate.payload_json,'$.message.role') IN ('user','assistant')
         AND COALESCE(json_extract(candidate.payload_json,'$.message.display'),1) != 0
@@ -49,7 +51,7 @@ export function replyText(database: EdenDatabase, sessionId: string, messageIds:
     AND COALESCE(json_extract(payload_json,'$.messageId'),json_extract(payload_json,'$.messageID'),id)
       IN (SELECT value FROM json_each(?)) ORDER BY seq`).all(sessionId, JSON.stringify(messageIds))
   return rows.flatMap(row => {
-    const message = publicMessage(JSON.parse(String(row.payload_json))) as { text?: string } | null
+    const message = publicMessage(parseStoredIdentity(String(row.payload_json))) as { text?: string } | null
     return message?.text?.trim() ? [message.text] : []
   }).join('\n\n')
 }

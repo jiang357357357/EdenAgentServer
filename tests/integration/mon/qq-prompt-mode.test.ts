@@ -52,8 +52,8 @@ test('private QQ and App mode settings never change one another', { timeout: 30_
   const mode = new PromptModeRepository(f.database)
   const privateSession = withAccount(account, () => f.repository.create('私聊', f.session.participants, {}, { purpose: 'user_chat', sourceChannel: 'qq' }))
   f.database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)').run('100001', '200001', privateSession.id, Date.now())
-  const input = { schema_version: 'qq-turn.v3', user_id: '7', bot_qq: '100001', contact_qq: '200001',
-    assistant_id: 1, character_id: 2, message_id: 'private-on', text: '你好', prompt_mode_enabled: true }
+  const input = { schema_version: 'qq-turn.v4', user_id: '7', bot_qq: '100001', contact_qq: '200001',
+    character_id: 2, message_id: 'private-on', text: '你好', prompt_mode_enabled: true }
   await bridge.submit(input); await f.sessions.waitForIdle(privateSession.id)
   assert.equal(hasMode(f.model.requests[0]), true)
   assert.equal(withAccount(account, () => mode.get()).enabled, false)

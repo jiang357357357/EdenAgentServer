@@ -14,11 +14,11 @@ export function estimateRequestTokens(value: unknown): number {
   return wide + Math.ceil((text.length - wide) / 4)
 }
 
-export function requestContext(snapshot: unknown, metadata: unknown, previous: unknown, assistantID?: string | number): Record<string, JsonValue> {
+export function requestContext(snapshot: unknown, metadata: unknown, previous: unknown, actorId?: string | number): Record<string, JsonValue> {
   const request = object(snapshot), payload = object(request.payload), prior = object(previous)
   const messages = Array.isArray(payload.messages) ? payload.messages.map(object) : []
   const prefix = messages.filter(message => message.role === 'system' || message.role === 'developer')
-  const categories = promptCategories(prefix, request, metadata, assistantID)
+  const categories = promptCategories(prefix, request, metadata, actorId)
   const identity = { provider: request.provider ?? null, model: request.model ?? null, reasoning: payload.reasoning_effort ?? null, system: prefix, tools: payload.tools ?? [] }
   const fingerprint = hash(identity)
   const stable = prior.promptCacheFingerprint === fingerprint
@@ -36,7 +36,7 @@ export function requestContext(snapshot: unknown, metadata: unknown, previous: u
     promptCacheInvalidationReason: stable ? 'stable' : epoch ? 'fingerprint' : 'initial' }
 }
 
-function promptCategories(prefix: Record<string, unknown>[], request: Record<string, unknown>, metadata: unknown, assistantID?: string | number) {
+function promptCategories(prefix: Record<string, unknown>[], request: Record<string, unknown>, metadata: unknown, actorId?: string | number) {
   let systemText = prefix.map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n')
   let skills = 0, character = 0
   const hints = Array.isArray(request.promptHints) ? request.promptHints.map(object) : []
@@ -47,7 +47,7 @@ function promptCategories(prefix: Record<string, unknown>[], request: Record<str
   }
   const participants = object(metadata).participants
   for (const participant of Array.isArray(participants) ? participants : []) {
-    if (assistantID !== undefined && String(object(participant).assistantId) !== String(assistantID)) continue
+    if (actorId !== undefined && String(object(participant).actorId) !== String(actorId)) continue
     const projected = modelParticipant(participant)
     const text = [JSON.stringify(characterContext(projected)), JSON.stringify(projected), JSON.stringify(participant)].find(candidate => systemText.includes(candidate))
     if (!text) continue

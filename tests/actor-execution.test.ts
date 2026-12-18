@@ -17,9 +17,9 @@ test('actor execution restores its history and receives previous public replies 
   const sessions = new SessionRepository(db, 'local')
   const session = sessions.create('Actor execution')
   let actors = new ActorExecutionService(sessions)
-  const plan = parseDirectorPlan('{}', [{ assistantId: 1 }], 'test')
+  const plan = parseDirectorPlan('{}', [{ actorId: 1 }], 'test')
   const request = { input: { id: randomUUID(), sessionId: session.id, turnId: randomUUID(), text: 'First question', state: 'running', metadata: { environment: { timezone: 'UTC', location: { city: 'Saved city', latitude: 31.234567, longitude: 121.456789 } } } },
-    plan, beatIndex: 0, participant: { assistantId: 1, assistantName: 'One', characterName: 'One', avatarUrl: 'https://example.invalid/one.png', profile: { apiKey: 'private-profile' } },
+    plan, beatIndex: 0, participant: { actorId: 1, actorName: 'One', characterName: 'One', avatarUrl: 'https://example.invalid/one.png', profile: { apiKey: 'private-profile' } },
     model: model.config, tools: [], conversation: [], signal: new AbortController().signal }
   try {
     sessions.setMetadata(session.id, undefined, { timezone: 'Asia/Shanghai' })
@@ -27,7 +27,7 @@ test('actor execution restores its history and receives previous public replies 
     await actors.close()
     actors = new ActorExecutionService(sessions)
     await actors.execute({ ...request, input: { ...request.input, id: randomUUID(), turnId: randomUUID(), text: 'Continue' },
-      conversation: [{ assistantID: 2, text: 'Other participant public reply' }] })
+      conversation: [{ actorId: 2, text: 'Other participant public reply' }] })
     assert.equal(model.requests.length, 2)
     assert.match(JSON.stringify(model.requests[1]), /UTC/)
     assert.doesNotMatch(JSON.stringify(model.requests[1]), /Asia\/Shanghai|latitude|longitude|31\.234567|121\.456789/)
@@ -36,7 +36,7 @@ test('actor execution restores its history and receives previous public replies 
     assert.match(JSON.stringify(model.requests[1]?.messages), /Other participant public reply/)
     const messages = sessions.events.messages(session.id, undefined, 100).items
     assert.equal(messages.length, 2)
-    assert.ok(messages.every(event => JSON.stringify(event.payload).includes('"assistantID":1')))
+    assert.ok(messages.every(event => JSON.stringify(event.payload).includes('"actorId":1')))
     assert.ok(!messages.some(event => JSON.stringify(event.payload).includes('"role":"user"')))
     assert.doesNotMatch(JSON.stringify(messages), /private-profile|apiKey/)
     const script = fileURLToPath(new URL('../../Script/Project/verify_director_frontend.mjs', import.meta.url))
@@ -45,13 +45,13 @@ test('actor execution restores its history and receives previous public replies 
     }))
     assert.equal(projected.length, 2)
     for (const message of projected) {
-      assert.equal(message.speaker.assistantID, 1)
-      assert.equal(message.speaker.assistantName, 'One')
+      assert.equal(message.speaker.actorId, 1)
+      assert.equal(message.speaker.actorName, 'One')
       assert.equal(message.speaker.avatarUrl, 'https://example.invalid/one.png')
       assert.equal(message.orchestration.planID, plan.planID)
       assert.equal(message.orchestration.beatIndex, 0)
     }
-    await assert.rejects(actors.execute({ ...request, participant: { assistantId: 2 } }), /does not match/)
+    await assert.rejects(actors.execute({ ...request, participant: { actorId: 2 } }), /does not match/)
     assert.equal(model.requests.length, 2)
   } finally { await actors.close(); db.close(); await model.close() }
 })
@@ -63,7 +63,7 @@ test('actor shutdown cancels and drains a live request and concurrent actors are
   const actors = new ActorExecutionService(sessions)
   const session = sessions.create('Cancel actor')
   const request = { input: { id: randomUUID(), sessionId: session.id, turnId: randomUUID(), text: 'Wait', state: 'running' },
-    plan: parseDirectorPlan('{}', [{ assistantId: 1 }], 'test'), beatIndex: 0, participant: { assistantId: 1 },
+    plan: parseDirectorPlan('{}', [{ actorId: 1 }], 'test'), beatIndex: 0, participant: { actorId: 1 },
     model: model.config, tools: [], conversation: [], signal: new AbortController().signal }
   const task = actors.execute(request)
   const rejected = assert.rejects(task)

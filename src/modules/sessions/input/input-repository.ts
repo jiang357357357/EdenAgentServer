@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import { randomUUID } from 'node:crypto'
 import { jsonValue } from '@eden/api'
 import type { JsonValue } from '@eden/api'
@@ -117,7 +118,7 @@ export class InputRepository {
       const row = this.database.connection.prepare("SELECT * FROM inputs WHERE session_id=? AND state='queued' ORDER BY created_at, rowid LIMIT 1").get(sessionId)
       if (!row || (expectedInputId !== undefined && row.id !== expectedInputId)) return undefined
       const input: SessionInput = { id: String(row.id), sessionId, turnId: String(row.turn_id), text: String(row.text), state: 'running',
-        metadata: jsonValue.parse(JSON.parse(String(row.metadata_json))), kind: row.kind === 'compact' ? 'compact' : 'prompt' }
+        metadata: jsonValue.parse(parseStoredIdentity(String(row.metadata_json))), kind: row.kind === 'compact' ? 'compact' : 'prompt' }
       const now = Date.now()
       this.database.connection.prepare("UPDATE inputs SET state='running' WHERE id=?").run(input.id)
       this.database.connection.prepare('INSERT INTO turns VALUES (?, ?, ?, ?, ?, ?)').run(input.turnId, sessionId, 'running', null, now, now)

@@ -9,7 +9,7 @@ import { CompanionTurnCoordinator, DirectorRunRepository } from '../src/modules/
 import { publicMessage } from '../src/modules/sessions/history/public-message.ts'
 
 async function fixture(wait = false) {
-  const director = await recordedModel([{ text: '{"beats":[{"assistantId":1},{"assistantId":2}]}' }])
+  const director = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' }])
   const first = await recordedModel([wait ? { wait: true } : { text: 'First actor public reply' }])
   const second = await recordedModel([{ text: 'Second actor public reply' }])
   const db = new EdenDatabase(':memory:', 'mon')
@@ -20,15 +20,15 @@ async function fixture(wait = false) {
   const controller = new AbortController()
   return { director, first, second, db, sessions, runs, coordinator, controller,
     request: { input: { id: randomUUID(), sessionId: session.id, turnId: randomUUID(), text: 'Work together', state: 'running' },
-      participants: [{ assistantId: 1 }, { assistantId: 2 }], directorModel: director.config,
+      participants: [{ actorId: 1 }, { actorId: 2 }], directorModel: director.config,
       actorModels: new Map([['1', first.config], ['2', second.config]]), tools: () => [], signal: controller.signal },
     async close() { controller.abort(); await coordinator.close(); db.close(); await Promise.all([director.close(), first.close(), second.close()]) } }
 }
 
 test('shared conversation excludes private reasoning, tool arguments and unrecognized actor fields', () => {
-  const result = publicMessage({ actor: { assistantID: 1, secret: 'private-actor' }, message: { role: 'assistant',
+  const result = publicMessage({ actor: { actorId: 1, secret: 'private-actor' }, message: { role: 'assistant',
     content: [{ type: 'thinking', thinking: 'private-reasoning' }, { type: 'toolCall', arguments: { secret: 'private-tool' } }, { type: 'text', text: 'Public reply' }] } })
-  assert.deepEqual(result, { role: 'assistant', text: 'Public reply', assistantID: 1 })
+  assert.deepEqual(result, { role: 'assistant', text: 'Public reply', actorId: 1 })
   assert.equal(publicMessage({ message: { role: 'toolResult', content: [{ type: 'text', text: 'private-result' }] } }), null)
 })
 
@@ -45,8 +45,8 @@ test('one director plan executes both actor models and shares only public replie
     const messages = setup.sessions.events.messages(setup.request.input.sessionId, undefined, 100).items
     assert.equal(messages.length, 3)
     assert.match(JSON.stringify(messages[0]?.payload), /"role":"user"/)
-    assert.match(JSON.stringify(messages[1]?.payload), /"assistantID":1/)
-    assert.match(JSON.stringify(messages[2]?.payload), /"assistantID":2/)
+    assert.match(JSON.stringify(messages[1]?.payload), /"actorId":1/)
+    assert.match(JSON.stringify(messages[2]?.payload), /"actorId":2/)
   } finally { await setup.close() }
 })
 

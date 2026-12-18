@@ -25,7 +25,7 @@ function messageEvent(event: SessionEvent, payload: Record<string, unknown> | un
     const text = contentText(message)
     if (!text && event.eventType !== 'agent.message_start') return undefined
     const speaker = record(message.speaker)
-    const name = typeof speaker?.assistantName === 'string' ? speaker.assistantName : '智能体'
+    const name = typeof speaker?.actorName === 'string' ? speaker.actorName : '智能体'
     const messageId = typeof payload?.messageId === 'string' ? payload.messageId : event.id
     return { label: message.role === 'user' ? '你' : displayText(name), text: text || '…',
       key: `message:${messageId}`, complete: event.eventType === 'agent.message_end', time: event.createdAt }

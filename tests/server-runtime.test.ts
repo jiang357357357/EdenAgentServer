@@ -31,7 +31,7 @@ async function rpc(client: WebSocket, method: string, params: unknown): Promise<
   })
 }
 
-const initialize = (origin: string) => ({ protocolVersion: 2, runtimeOrigin: origin, clientName: 'test', clientVersion: '1', capabilities: [] })
+const initialize = (origin: string) => ({ protocolVersion: 3, runtimeOrigin: origin, clientName: 'test', clientVersion: '1', capabilities: [] })
 
 test('authenticated websocket runs a durable turn and restores it after restart', async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'eden-server-'))

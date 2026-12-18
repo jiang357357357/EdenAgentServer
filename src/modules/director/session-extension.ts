@@ -9,7 +9,7 @@ import { CompanionTurnCoordinator } from './turn-coordinator.ts'
 import { directorRoster } from './roster.ts'
 
 const metadataSchema = z.object({ participants: z.array(z.record(z.string(), jsonValue)),
-  companion: z.object({ actors: z.array(z.object({ assistantId: z.string(), model: jsonValue })), director: jsonValue }) })
+  companion: z.object({ actors: z.array(z.object({ actorId: z.string(), model: jsonValue })), director: jsonValue }) })
 
 export class CompanionSessionExtension implements SessionTurnExtension {
   constructor(private readonly coordinator: CompanionTurnCoordinator, private readonly models: ModelService,
@@ -18,9 +18,9 @@ export class CompanionSessionExtension implements SessionTurnExtension {
   private capture(sessionId: string, participants: JsonValue[]): Map<string, RuntimeModel> | undefined {
     const result = new Map<string, RuntimeModel>()
     for (const actor of directorRoster(participants)) {
-      const model = this.models.resolveActorModel(sessionId, actor.assistantId)
+      const model = this.models.resolveActorModel(sessionId, actor.actorId)
       if (!model) return undefined
-      result.set(String(actor.assistantId), structuredClone(model))
+      result.set(String(actor.actorId), structuredClone(model))
     }
     return result
   }
@@ -28,7 +28,7 @@ export class CompanionSessionExtension implements SessionTurnExtension {
   snapshot(sessionId: string, participants: JsonValue[]): JsonValue | undefined {
     const models = this.capture(sessionId, participants)
     const director = this.models.resolveDirector(sessionId)
-    return models && director ? { actors: [...models].map(([assistantId, model]) => ({ assistantId, model: modelDescriptor(model) })),
+    return models && director ? { actors: [...models].map(([actorId, model]) => ({ actorId, model: modelDescriptor(model) })),
       director: modelDescriptor(director) } : undefined
   }
 
@@ -39,7 +39,7 @@ export class CompanionSessionExtension implements SessionTurnExtension {
     const actorModels = this.capture(input.sessionId, metadata.participants)
     if (!actorModels || actorModels.size !== metadata.companion.actors.length) throw new Error('Queued actor model configuration changed; review and resubmit')
     for (const saved of metadata.companion.actors) {
-      const model = actorModels.get(saved.assistantId)
+      const model = actorModels.get(saved.actorId)
       if (!model) throw new Error('Queued actor binding changed; review and resubmit')
       assertModelSnapshot({ model: saved.model }, model)
     }

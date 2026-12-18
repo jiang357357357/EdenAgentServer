@@ -12,7 +12,7 @@ export function modelHistoryReceipts(database: EdenDatabase, sessionId: string, 
     const name = String(row.tool_name), revision = String(row.revision)
     const id = String(row.id), turnPrefix = `${row.turn_id}:`
     const callId = row.tool_call_id == null ? (id.startsWith(turnPrefix) ? id.slice(turnPrefix.length) : id) : String(row.tool_call_id)
-    const source = revision.startsWith('skill:') ? 'skill' : name.startsWith('mcp__') ? 'mcp'
+    const source = revision.startsWith('custom:') ? 'custom' : revision.startsWith('skill:') ? 'skill' : name.startsWith('mcp__') ? 'mcp'
       : name.startsWith('plugin_') ? 'plugin' : revision.startsWith('eden.') ? 'builtin' : null
     return toJson({ modelInput: row.request_json === null ? {} : JSON.parse(String(row.request_json)),
       message: { role: 'toolResult', toolName: name, modelSource: source, toolCallId: callId,

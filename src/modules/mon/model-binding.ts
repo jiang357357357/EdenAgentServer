@@ -1,17 +1,10 @@
 import { recentSharedTopics } from '../sessions/index.ts'
-import { monLegacyReplaySchema } from '@eden/api'
-import { replayLegacyDelivery } from './legacy-replay.ts'
-import { LegacyReplayRepository } from './legacy-replay-repository.ts'
-import { resolveLegacySync } from './legacy-sync-review.ts'
 import { prepareLegacyIdentity } from './legacy-identity.ts'
 import { readOwnerQqHistory } from './contact-history.ts'
 import { deliverOwnerQq, ownerQqTarget } from './qq-contact.ts'
 import { qqChannelReadiness } from './qq-bot-readiness.ts'
 import { deliverOwnerQqFile, type OwnerQqFile } from './qq-file-delivery.ts'
 import { deliverOwnerEmail } from './email-contact.ts'
-import { MonSyncStatus } from './sync-status.ts'
-import { MonSyncWorker } from './sync-worker.ts'
-import { MonSessionProjection } from './session-projection.ts'
 import { synthesizeMonSpeech } from './speech.ts'
 import type { VoiceSynthesizeInput } from '@eden/api'
 import { MonClient, MonHttpError } from '@eden/integrations'
@@ -19,22 +12,18 @@ import { toJson } from '@eden/api'
 import type { JsonValue, MonOperationQuery, ModelSelectionTarget, AssistantTarget } from '@eden/api'
 import type { ModelService } from '../models/index.ts'
 import type { SessionService } from '../sessions/index.ts'
-import { loadMonCatalog } from './model-catalog.ts'
-import { coreEntities, resolveCoreModel } from './model-schema.ts'
+import { loadMonCatalog, type CheckedModel } from './model-catalog.ts'
+import { coreEntities, participantCharacterId, resolveCoreModel } from './model-schema.ts'
 import { prepareModelSelection } from './model-selection.ts'
 import { MonOperationRepository } from './operation-repository.ts'
-import { loadActorCatalog } from './actor-catalog.ts'
+import { sessionCatalog } from './binding-catalog.ts'
 import { assistantCatalog, assistantSummary, resolveAssistantTarget } from './assistant-catalog.ts'
 import { selectionTarget } from './selection-target.ts'
-import { commitMonModels } from './commit-models.ts'
 import { MonConnectionRepository } from './connection-repository.ts'
 import { issueEsp32Command } from './esp32-command.ts'
 import { MonClientFactory } from './client-factory.ts'
-import { monDestination } from './destination.ts'
 import type { MonServiceIdentity } from '@eden/integrations'
 import type { Account } from '../accounts/index.ts'
-import { resumeProjection } from './projection-recovery.ts'
-import { refreshParticipantVoiceBindings } from './participant-voice-bindings.ts'
 
 interface CatalogRequest { coreBaseUrl: string; coreToken: string; sessionId?: string | null | undefined; serviceCredential?: boolean }
 
@@ -44,23 +33,28 @@ export class MonBindingService {
   private readonly connections: MonConnectionRepository | undefined
   private closed = false
   private selectionTail: Promise<void> = Promise.resolve()
-  private readonly sync: MonSyncWorker | undefined
-  private readonly projection: MonSessionProjection
   private readonly operations: MonOperationRepository
   private readonly clients: MonClientFactory
   constructor(private readonly models: ModelService, private readonly sessions: SessionService, identity?: MonServiceIdentity, account?: Account) {
     sessions.repository.database.connection.prepare("UPDATE mon_contact_deliveries SET state='unknown',error='Host restarted before contact receipt confirmation' WHERE state='running'").run()
-    new LegacyReplayRepository(sessions.repository).recover()
-    this.projection = new MonSessionProjection(sessions.repository)
     this.operations = new MonOperationRepository(sessions.repository)
     this.connections = sessions.repository.origin === 'mon' ? new MonConnectionRepository(sessions.repository.database) : undefined
     this.clients = new MonClientFactory(sessions.repository, identity, account,
       (id, base, previous, next) => this.models.monChildProfiles().renewCredential(id, base, previous, next))
-    this.sync = this.connections ? new MonSyncWorker(sessions.repository, this.connections, this.projection, (id, connection) => this.clients.create(id, connection)) : undefined
   }
 
   async catalog(params: CatalogRequest): Promise<JsonValue> {
     return this.run(params, signal => this.load(params, signal))
+  }
+
+  async options(params: CatalogRequest): Promise<JsonValue> {
+    return this.run(params, async signal => {
+      const sessionId = params.sessionId ?? undefined
+      if (sessionId && this.sessions.repository.read(sessionId).executionStatus !== 'idle')
+        throw new Error('Wait for the session to become idle before configuration')
+      await this.verify(params, signal)
+      return sessionCatalog(new MonClient(params.coreBaseUrl, params.coreToken), signal, this.sessions.repository, this.models, sessionId)
+    }, true)
   }
 
   /** Revalidate the source account connection before binding a newly created background context. */
@@ -120,15 +114,14 @@ export class MonBindingService {
 
   private async applySelection(params: CatalogRequest & { aiEntityId: string | number; target?: ModelSelectionTarget | undefined }, signal: AbortSignal): Promise<JsonValue> {
       signal.throwIfAborted()
-      await this.clients.validateConnection(params, signal, params.serviceCredential === true)
-      await prepareLegacyIdentity(this.sessions.repository.database, params.sessionId ?? undefined, params.coreBaseUrl, params.coreToken, signal)
+      const reconcile = await this.verify(params, signal)
       const client = new MonClient(params.coreBaseUrl, params.coreToken)
       const participants = params.sessionId ? this.sessions.repository.read(params.sessionId).participants : []
       const target = selectionTarget(params.target, params.sessionId ?? undefined, participants)
-      const selection = await prepareModelSelection(client, params.aiEntityId, target.assistantId, signal, target.forceCharacter)
+      const { selection, checked } = await prepareModelSelection(client, params.aiEntityId, target.characterId, signal, target.forceCharacter)
       signal.throwIfAborted()
       const operationId = this.operations.begin(params.sessionId ?? undefined, selection.endpoint, toJson({ coreBaseUrl: params.coreBaseUrl, body: selection.body, target: params.target ?? null }))
-      try { await client.patch(selection.endpoint, toJson(selection.body), signal) }
+      try { await client.patch(selection.endpoint, toJson(selection.body), signal, 'model') }
       catch (error) {
         const rejected = error instanceof MonHttpError && [400, 401, 403, 404, 422].includes(error.status)
         if (!rejected) this.models.bind(params.sessionId ?? undefined, undefined)
@@ -137,29 +130,33 @@ export class MonBindingService {
       }
       this.models.bind(params.sessionId ?? undefined, undefined)
       this.operations.finish(operationId, 'applied')
-      return this.load(params, signal)
+      return this.load(params, signal, reconcile, checked)
   }
 
-  private async run(params: CatalogRequest, work: (signal: AbortSignal) => Promise<JsonValue>): Promise<JsonValue> {
+  private async run(params: CatalogRequest, work: (signal: AbortSignal) => Promise<JsonValue>, readOnly = false): Promise<JsonValue> {
     if (this.closed) throw new Error('Mon integration is shutting down')
     if (this.sessions.repository.origin !== 'mon') throw new Error('Model catalogue is only available in Mon')
     const controller = new AbortController()
     this.controllers.add(controller)
     const load = () => work(controller.signal)
-    const task = params.sessionId ? this.sessions.configureWhileIdle(params.sessionId, load) : load()
+    const task = params.sessionId && !readOnly ? this.sessions.configureWhileIdle(params.sessionId, load) : load()
     this.tasks.add(task)
     try {
       const result = await task
-      this.sessions.resumePending(); return result
+      if (!readOnly) this.sessions.resumePending()
+      return result
     }
     finally { controller.abort(); this.controllers.delete(controller); this.tasks.delete(task) }
   }
 
-  private async load(params: CatalogRequest, signal: AbortSignal): Promise<JsonValue> {
+  private async verify(params: CatalogRequest, signal: AbortSignal) {
     await this.clients.validateConnection(params, signal, params.serviceCredential === true)
+    return prepareLegacyIdentity(this.sessions.repository.database, params.sessionId ?? undefined, params.coreBaseUrl, params.coreToken, signal)
+  }
+
+  private async load(params: CatalogRequest, signal: AbortSignal, verified?: () => void, checked?: CheckedModel): Promise<JsonValue> {
     const sessionId = params.sessionId ?? undefined
-    const participants = sessionId ? this.sessions.repository.read(sessionId).participants : []
-    const reconcileIdentity = await prepareLegacyIdentity(this.sessions.repository.database, sessionId, params.coreBaseUrl, params.coreToken, signal)
+    const reconcileIdentity = verified ?? await this.verify(params, signal)
     const saveConnection = () => {
       reconcileIdentity()
       if (sessionId) {
@@ -167,31 +164,13 @@ export class MonBindingService {
         this.clients.bindService(sessionId, params, params.serviceCredential === true)
       }
     }
-    if (sessionId && participants.length > 1) {
-      const result = await loadActorCatalog(new MonClient(params.coreBaseUrl, params.coreToken), participants, signal)
-      signal.throwIfAborted()
-      commitMonModels(this.models, this.sessions.repository, sessionId, { mode: 'multi', director: result.directorBinding.model,
-        actors: result.bindings.map(actor => ({ ...actor, vision: actor.vision ?? null })) },
-      'session.actor_models.bound', toJson({ actors: result.actors, director: result.catalog.director }), saveConnection)
-      refreshParticipantVoiceBindings(this.sessions.repository, sessionId, result.voiceBindings)
-      return toJson(result.catalog)
-    }
-    const result = await loadMonCatalog(new MonClient(params.coreBaseUrl, params.coreToken), this.assistantId(sessionId), signal)
-    signal.throwIfAborted()
-    commitMonModels(this.models, this.sessions.repository, sessionId, { mode: 'single', main: result.binding ?? null,
-      vision: result.visionBinding?.model ?? null, visionEntityId: result.visionBinding?.entityId ?? null }, 'model.bound', {
-      entityId: result.binding?.entityId ?? null, model: result.binding?.model.id ?? null, provider: result.binding?.model.provider ?? null,
-    }, saveConnection)
-    if (sessionId) refreshParticipantVoiceBindings(this.sessions.repository, sessionId, [result.voiceBinding])
-    return toJson(result.catalog)
+    return sessionCatalog(new MonClient(params.coreBaseUrl, params.coreToken), signal, this.sessions.repository, this.models, sessionId, saveConnection, checked)
   }
 
-  private assistantId(sessionId: string | undefined): string | number | undefined {
+  private characterId(sessionId: string | undefined): string | number | undefined {
     const participants = sessionId ? this.sessions.repository.read(sessionId).participants : []
     if (participants.length > 1) throw new Error('Multi-actor model binding is not migrated yet')
-    const first = participants[0]
-    const actorId = first && typeof first === 'object' && !Array.isArray(first) ? first.assistantId : undefined
-    return typeof actorId === 'string' || typeof actorId === 'number' ? actorId : undefined
+    return participants.length ? participantCharacterId(participants[0]) : undefined
   }
 
   readContactHistory(sessionId: string, raw: unknown, signal: AbortSignal) {
@@ -237,7 +216,7 @@ export class MonBindingService {
   }
 
   async issueEsp32Command(sessionId: string, raw: JsonValue, signal: AbortSignal) {
-    return issueEsp32Command(() => this.assistantClient(sessionId), raw, () => this.assistantId(sessionId), signal)
+    return issueEsp32Command(() => this.assistantClient(sessionId), raw, () => this.characterId(sessionId), signal)
   }
 
   esp32CommandStatus(sessionId: string, commandId: string, signal: AbortSignal) {
@@ -248,12 +227,10 @@ export class MonBindingService {
 
   async synthesizeSpeech(input: VoiceSynthesizeInput, signal: AbortSignal) {
     const client = this.assistantClient(input.sessionId)
-    const connection = this.connections!.read(input.sessionId)!
     const environment = this.sessions.repository.read(input.sessionId).environment
     if (environment && typeof environment === 'object' && !Array.isArray(environment) && environment.sessionPurpose === 'self_awake') {
-      throw new Error('Background sessions do not publish a conversational speech projection')
+      throw new Error('Background sessions do not support conversational speech')
     }
-    await this.projection.ensure(client, input.sessionId, monDestination(connection), signal)
     return synthesizeMonSpeech(client, this.operations, input, signal)
   }
 
@@ -285,7 +262,7 @@ export class MonBindingService {
       const session = this.sessions.repository.read(sessionId)
       if (session.status !== 'active') throw new Error('Sticker operations require an active session')
       return session.participants.find(value => value && typeof value === 'object' && !Array.isArray(value)
-        && (actorId === undefined ? session.participants.length === 1 : String(value.assistantId) === String(actorId)))
+        && (actorId === undefined ? session.participants.length === 1 : String(value.actorId) === String(actorId)))
     }
     const actor = select()
     if (!actor || typeof actor !== 'object' || Array.isArray(actor) || !/^[1-9]\d*$/.test(String(actor.characterId)))
@@ -300,33 +277,19 @@ export class MonBindingService {
     } }
   }
 
-  async prepareHandoff(sessionId: string, assistantId: string | number, signal: AbortSignal) {
+  async prepareHandoff(sessionId: string, characterId: string | number, signal: AbortSignal) {
     if (this.closed) throw new Error('Mon integration is shutting down')
     const connection = this.connections?.read(sessionId)
     if (!connection) return undefined
-    const result = await loadMonCatalog(this.clients.create(sessionId, connection), assistantId, signal)
+    const result = await loadMonCatalog(this.clients.create(sessionId, connection), characterId, signal)
     if (!result.binding) throw new Error('Target assistant has no active model')
     return { binding: result.binding, visionBinding: result.visionBinding }
   }
-
-  replayLegacySync(raw: unknown) {
-    const input = monLegacyReplaySchema.parse(raw)
-    const connection = this.connections?.read(input.sessionId)
-    if (!connection || !this.connections) throw new Error('Verified Mon connection required for historical replay')
-    return this.run({ ...connection, sessionId: input.sessionId }, signal => replayLegacyDelivery(this.sessions.repository, this.connections!, input, signal))
-  }
-
-  resolveLegacySync(raw: unknown) { return resolveLegacySync(this.sessions.repository, raw) }
-
-  syncStatus(raw: unknown) { return toJson(new MonSyncStatus(this.sessions.repository).read(raw)) }
-  resumeSync(sessionId: string) { return resumeProjection(this.sessions.repository, this.connections!, sessionId) }
-
-  startSync() { this.sync?.start() }
 
   async close(): Promise<void> {
     this.closed = true
     this.clients.close()
     for (const controller of this.controllers) controller.abort()
-    await Promise.allSettled([...this.tasks, this.sync?.close()])
+    await Promise.allSettled(this.tasks)
   }
 }

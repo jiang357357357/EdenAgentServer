@@ -27,7 +27,7 @@ export const reminderResult: ModelResult = (value, _input, hidden) => {
   const row = fields(value, ['id', 'title', 'message', 'state', 'createdAt', 'displayedAt', 'closedAt'], hidden, ['sessionId', 'turnId'])
   const author = resultObject(value).author
   if (author && typeof author === 'object' && !Array.isArray(author))
-    row.author = fields(author, ['assistantId', 'assistantID', 'assistantName', 'characterId', 'characterName', 'name'])
+    row.author = fields(author, ['actorId', 'actorName', 'characterId', 'characterName', 'name'])
   return row
 }
 
@@ -67,7 +67,7 @@ export const selfAwakeResult: ModelResult = (value, _input, hidden) => {
   if (Object.hasOwn(raw, 'run')) row.run = raw.run === null ? null : fields(raw.run!, ['status'], hidden, ['id', 'jobId', 'sessionId', 'eventId'])
   if (Array.isArray(raw.recent_conversation)) row.recent_conversation = raw.recent_conversation.map(item => topic(item, hidden))
   if (Array.isArray(raw.diaries)) row.diaries = raw.diaries.map(item => fields(item,
-    ['id', 'assistantId', 'characterId', 'title', 'content', 'contentAvailable', 'createdAt', 'updatedAt'], hidden, ['sessionId', 'runId']))
+    ['id', 'actorId', 'characterId', 'title', 'content', 'contentAvailable', 'createdAt', 'updatedAt'], hidden, ['sessionId', 'runId']))
   if (raw.trigger) row.trigger = fields(raw.trigger, ['type', 'source', 'reason', 'wake_reason', 'occurred_at', 'current_time', 'title', 'details'],
     hidden, ['requestId', 'request_id', 'eventId', 'jobId', 'sessionId', 'turnId'])
   if (raw.scope) row.scope = fields(raw.scope, ['kind', 'characterId', 'coverage'], hidden, ['accountKey', 'sessionId'])

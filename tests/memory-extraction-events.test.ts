@@ -17,7 +17,7 @@ function fixture(context: test.TestContext) {
   const bridge = new MemoryExtractionEvents(sessions.events, jobs, queue)
   context.after(async () => { await bridge.close().catch(() => {}); db.close() })
   const create = () => {
-    const participants = [{ assistantId: 1, characterId: 11 }]
+    const participants = [{ actorId: 1, characterId: 11 }]
     const session = sessions.create('Extraction event', participants)
     inputs.enqueue(session.id, 'Source', randomUUID(), { participants })
     const input = inputs.claim(session.id)!

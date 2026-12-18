@@ -26,7 +26,7 @@ function fixture(t: test.TestContext) {
   const account = { ...identity, key: accountKey(identity.coreBaseUrl, identity.userId) }
   db.connection.prepare("INSERT INTO realm_meta(key,value) VALUES('account_key',?)").run(account.key)
   const sessions = new SessionRepository(db, 'mon'), jobs = new JobRepository(db, true)
-  const create = () => withAccount(account, () => sessions.create('test', [{ assistantId: 1 }]))
+  const create = () => withAccount(account, () => sessions.create('test', [{ actorId: 1 }]))
   const a = create(), b = create(), state = path.join(root, 'state.json')
   writeFileSync(state, JSON.stringify({ enabled: true, next_wake_at: null, wake_anchor_at: new Date(0).toISOString() }))
   writeFileSync(path.join(root, 'session-protocol.json'), JSON.stringify({ protocolVersion: 2, sessionScopes: true, expiresAt: Date.now() + 30000 }))
@@ -46,7 +46,7 @@ test('status polling preserves unknown job and interrupted action outcomes for r
   await f.bridge.submit(f.request(f.a.id, job.id))
   f.db.connection.prepare("UPDATE jobs SET state='unknown',error='confirmation pending' WHERE id=?").run(job.id)
   assert.equal(f.store.status('2', job.id).status, 'unknown')
-  const run = f.repo.begin(job, {}, { assistantId: 1 })
+  const run = f.repo.begin(job, {}, { actorId: 1 })
   f.db.connection.prepare("UPDATE jobs SET state='dispatched' WHERE id=?").run(job.id)
   f.db.connection.prepare("UPDATE self_awake_runs SET state='action_interrupted',last_error='delivery uncertain' WHERE id=?").run(run)
   assert.equal(f.store.status('2', job.id).status, 'action_interrupted')

@@ -12,7 +12,7 @@ function extension(filename: string) {
   if (!extensions.has(value)) throw new Error('视频格式需为 MP4、WebM、MOV、MKV、AVI、M4V 或 MPEG')
   return value
 }
-export interface VideoInputScope { sessionId: string; turnId: string; actorId?: string | number; qq: boolean }
+export interface VideoInputScope { sessionId: string; turnId: string; actorId: string | number | undefined; qq: boolean }
 
 export class VideoSources {
   constructor(private readonly repository: AttachmentRepository, private readonly attachments: AttachmentService) {}

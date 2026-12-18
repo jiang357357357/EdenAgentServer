@@ -1,18 +1,10 @@
-import { cuaToolNames } from '@eden/api'
-
-export const CUA_SKILL_TOOLS = [
-  ...cuaToolNames.map(name => `cua_${name}`),
-  'desktop_list_windows', 'desktop_observe', 'desktop_read_text', 'desktop_click', 'desktop_type',
-  'desktop_key', 'desktop_scroll', 'desktop_drag', 'desktop_window', 'desktop_launch',
-]
-
 export const CUA_SKILL_GUIDE = `# Cua 本机应用与浏览器操作
 
 用于当前 Windows 宿主上的实际应用窗口、已登录浏览器及相关剪贴板、录制和配置任务。用户指定现有应用或浏览器时沿用其选择；未指定且仅需公开信息时优先网页搜索，独立无登录网页的渲染检查使用 eden-browser 技能。
 
 ## 按任务选择工具
 
-本技能包含全部 56 个公开 cua_* 工具及 10 个 desktop_* 兼容接口的流程说明。读取技能不批量展示工具参数，也不创建操作授权。已知名称和参数的工具可直接调用；需要参数契约时先 list_tools 查稳定 id，再 load_tools 仅展示本任务需要的几项。工具始终由 Eden 注册与执行，加载说明不等于安装或启用驱动。
+用 list_tools 查找当前会话中的 cua_* 工具或 desktop_* 兼容接口，只用 load_tools 展开本次操作需要的参数。已经知道名称和参数时可直接调用。读取本说明不会安装驱动或授予操作权限。
 
 | 任务 | 优先入口 |
 | --- | --- |

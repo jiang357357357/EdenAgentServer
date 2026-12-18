@@ -25,14 +25,14 @@ async function fixture(context: test.TestContext) {
 
 test('production multi-actor recall and search stay in each acting character scope', async context => withAccount({ userId: 'recall-test', coreBaseUrl: 'http://localhost:40011', key: accountKey('http://localhost:40011', 'recall-test') }, async () => {
   const f = await fixture(context)
-  const director = await recordedModel([{ text: '{"beats":[{"assistantId":1},{"assistantId":2}]}' }])
+  const director = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' }])
   const first = await recordedModel([{ tool: 'search_memories', input: {} }, { text: 'First public response' }])
   const second = await recordedModel([{ tool: 'search_memories', input: {} }, { text: 'Second public response' }])
   context.after(() => Promise.all([director.close(), first.close(), second.close()]))
-  const session = f.services.repository.create('Private recall', [{ assistantId: 1, characterId: 11 }, { assistantId: 2, characterId: 22 }])
+  const session = f.services.repository.create('Private recall', [{ actorId: 1, characterId: 11 }, { actorId: 2, characterId: 22 }])
   f.services.models.bindActors(session.id, [
-    { assistantId: 1, characterId: 11, main: { model: first.config, entityId: 1, label: 'First' } },
-    { assistantId: 2, characterId: 22, main: { model: second.config, entityId: 2, label: 'Second' } },
+    { actorId: 1, characterId: 11, main: { model: first.config, entityId: 1, label: 'First' } },
+    { actorId: 2, characterId: 22, main: { model: second.config, entityId: 2, label: 'Second' } },
   ], director.config)
   f.services.memories.create({ scopeType: 'agent_character', scopeKey: '11' }, 'FIRST_PRIVATE_MEMORY sharedtopic')
   f.services.memories.create({ scopeType: 'agent_character', scopeKey: '22' }, 'SECOND_PRIVATE_MEMORY sharedtopic')
@@ -55,7 +55,7 @@ test('single-actor recall refreshes between turns and a storage failure blocks t
   const f = await fixture(context)
   const model = await recordedModel([{ text: 'First response' }, { text: 'Second response' }])
   context.after(() => model.close())
-  const session = f.services.repository.create('Refresh recall', [{ assistantId: 1, characterId: 11 }])
+  const session = f.services.repository.create('Refresh recall', [{ actorId: 1, characterId: 11 }])
   f.services.models.bind(session.id, { model: model.config, entityId: 1, label: 'Memory model' })
   const scope = { scopeType: 'agent_character' as const, scopeKey: '11' }
   const initial = f.services.memories.create(scope, 'REMEMBERED_MARKER tea')

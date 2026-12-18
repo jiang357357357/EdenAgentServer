@@ -11,18 +11,18 @@ async function fixture(initiallyReady = true) {
   const next = await recordedModel([{ text: 'New assistant reply' }])
   const db = new EdenDatabase(':memory:', 'mon')
   const repository = new SessionRepository(db, 'mon')
-  const session = repository.create('Dispatch handoff', [{ assistantId: 1 }])
+  const session = repository.create('Dispatch handoff', [{ actorId: 1 }])
   const models = new ModelService('mon')
   models.bind(session.id, { model: first.config, entityId: 1, label: 'Old' })
   let ready = initiallyReady, attempts = 0
-  const dispatcher = new HandoffDispatcher(repository, models, async (_sessionId, assistantId) => {
+  const dispatcher = new HandoffDispatcher(repository, models, async (_sessionId, actorId) => {
     attempts++
-    assert.equal(assistantId, 2)
+    assert.equal(actorId, 2)
     return ready ? { binding: { model: next.config, entityId: 2, label: 'Next' } } : undefined
   })
   const sessions = new SessionService(repository, id => models.resolve(id), (sessionId, turnId) => [{
     name: 'schedule_switch', revision: 'test', description: 'Test scheduling boundary', parameters: { type: 'object' },
-    async execute() { dispatcher.repository.schedule(sessionId, turnId, { assistantId: 2, assistantName: 'Next' }); return { scheduled: true } },
+    async execute() { dispatcher.repository.schedule(sessionId, turnId, { actorId: 2, characterId: 2, actorName: 'Next' }); return { scheduled: true } },
   }], undefined, undefined, dispatcher)
   return { first, next, db, repository, session, models, dispatcher, sessions, attempts: () => attempts, enable: () => { ready = true },
     async close() { await sessions.close(); db.close(); await Promise.all([first.close(), next.close()]) } }

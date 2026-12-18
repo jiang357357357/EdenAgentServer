@@ -60,13 +60,13 @@ test('only latest chat contributes three user/reply rounds, without tool output 
   f.add(earlier.id, 'older chat')
   const events = new SessionRepository(f.db, 'mon').events
   for (let index = 0; index < 4; index++) {
-    const id = f.add(latest.id, `question-${index}`, { participants: [{ characterId: 27, assistantId: 7 }] })
+    const id = f.add(latest.id, `question-${index}`, { participants: [{ characterId: 27, actorId: 7 }] })
     f.db.connection.prepare('UPDATE inputs SET created_at=? WHERE id=?').run(Date.now() + index + 100, id)
     const row = f.db.connection.prepare('SELECT turn_id FROM inputs WHERE id=?').get(id)!
     const turn = String(row.turn_id)
-    events.append(latest.id, turn, 'agent.message_end', { actor: { assistantID: 7 }, message: { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'text', text: 'internal preamble' }] } })
-    events.append(latest.id, turn, 'agent.message_end', { actor: { assistantID: 7 }, message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'thinking', thinking: 'private' }, { type: 'text', text: `reply-${index}` }] } })
-    events.append(latest.id, turn, 'agent.message_end', { actor: { assistantID: 99 }, message: { role: 'assistant', stopReason: 'stop', content: 'other actor' } })
+    events.append(latest.id, turn, 'agent.message_end', { actor: { actorId: 7 }, message: { role: 'assistant', stopReason: 'toolUse', content: [{ type: 'text', text: 'internal preamble' }] } })
+    events.append(latest.id, turn, 'agent.message_end', { actor: { actorId: 7 }, message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'thinking', thinking: 'private' }, { type: 'text', text: `reply-${index}` }] } })
+    events.append(latest.id, turn, 'agent.message_end', { actor: { actorId: 99 }, message: { role: 'assistant', stopReason: 'stop', content: 'other actor' } })
   }
   const result = recentSharedTopics(f.db, current.id, { characterId: 27 })
   assert.deepEqual(result.map(r => [r.userText, r.assistantText]), [['question-1', 'reply-1'], ['question-2', 'reply-2'], ['question-3', 'reply-3']])

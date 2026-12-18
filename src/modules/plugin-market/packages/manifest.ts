@@ -1,4 +1,5 @@
 import { packageAssetFiles } from './asset-files.ts'
+import { extensionIconSchema } from '@eden/api'
 import { connectorDescriptor } from './connector-descriptor.ts'
 import { packageUiModules } from './ui-modules.ts'
 import { z } from 'zod'
@@ -9,6 +10,7 @@ const runtime = z.object({ id, kind: z.enum(['connector', 'native_worker', 'mcp_
 const ui = z.object({ id, entry: relative, enabledByDefault: z.boolean().default(false) }).strict()
 const hook = z.object({ id, event: z.string().min(1).max(128), skill: id, enabledByDefault: z.boolean().default(false) }).strict()
 export const packageManifestSchema = z.object({
+  icon: extensionIconSchema.optional(),
   schemaVersion: z.literal(1), id, name: z.string().min(1).max(256), description: z.string().max(4000), version: z.string().min(1).max(64),
   minHostVersion: z.string().max(64).optional(), maxHostVersion: z.string().max(64).optional(),
   components: z.object({ skills: z.array(skill).max(128).default([]), runtimes: z.array(runtime).max(128).default([]), ui: z.array(ui).max(128).default([]), hooks: z.array(hook).max(128).default([]) }).strict().default({ skills: [], runtimes: [], ui: [], hooks: [] }),

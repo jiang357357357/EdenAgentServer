@@ -8,6 +8,7 @@ import { rpcMethods } from '@eden/api'
 import { contractHandler } from './contract-handler.ts'
 import { inputRecoveryRoutes } from './input-recovery.routes.ts'
 import { DirectorRunRepository } from '../../modules/director/index.ts'
+import { withHistorySpeakers } from '../../modules/actors/index.ts'
 import type { RpcRoute } from './router.ts'
 
 export function wireEvent(event: DurableEvent): JsonValue {
@@ -23,10 +24,14 @@ export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): 
   })
   const handlers: Record<string, RpcRoute> = {
     ping: () => ({ pong: true }),
-    'tool.list': () => toJson(service.toolCatalog()),
+    'tool.list': value => {
+      const { sessionId } = rpcMethods['tool.list'].params.parse(value)
+      if (sessionId) repository.readMetadata(sessionId)
+      return toJson(service.toolCatalog(sessionId))
+    },
     'session.create': value => {
       const params = sessionCreateSchema.parse(value)
-      return toJson(summary(repository.create(params.title, params.participants, toJson(params.environment ?? null))))
+      return toJson(summary(repository.create(params.title, params.participants, toJson(params.environment ?? null), undefined, undefined, params.projectId)))
     },
     'session.list': async (value, signal) => {
       const params = sessionListSchema.parse(value)
@@ -97,7 +102,8 @@ export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): 
       const page = repository.events.messages(params.sessionId, params.before ?? undefined, params.limit)
       const turnIds = page.items.flatMap(event => event.turnId ? [event.turnId] : [])
       const directorRuns = new DirectorRunRepository(repository).listForTurns(params.sessionId, turnIds)
-      return toJson({ ...page, items: page.items.map(wireEvent), directorRuns })
+      const items = withHistorySpeakers(repository.database, params.sessionId, page.items)
+      return toJson({ ...page, items: items.map(wireEvent), directorRuns })
     },
     'message.delete': value => {
       const { sessionId, messageId, scope } = rpcMethods['message.delete'].params.parse(value)

@@ -27,7 +27,7 @@ for (const allowed of [true, false]) {
   test(`production remember_memory ${allowed ? 'commits after approval' : 'leaves no memory after denial'}`, async context => {
     const f = await fixture(context)
     const scope = { scopeType: 'agent_character' as const, scopeKey: '7' }
-    const session = f.services.repository.create('Memory', [{ assistantId: 1, characterId: 7 }])
+    const session = f.services.repository.create('Memory', [{ actorId: 1, characterId: 7 }])
     let approvals = 0
     f.services.repository.events.subscribe(event => {
       if (event.kind !== 'permission.requested') return
@@ -58,7 +58,7 @@ for (const allowed of [true, false]) {
 
 test('memory tools use the actual actor scope, enforce subagent read-only access and reject changes during approval', async context => {
   const f = await fixture(context)
-  const participants = [{ assistantId: 1, characterId: 11 }, { assistantId: 2, profile: { character: { id: 22 } } }]
+  const participants = [{ actorId: 1, characterId: 11 }, { actorId: 2, profile: { character: { id: 22 } } }]
   const session = f.services.repository.create('Actor scopes', participants)
   const inputs = new InputRepository(f.db, f.services.repository.events)
   inputs.enqueue(session.id, 'Scoped memory', 'manual', { participants })

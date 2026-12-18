@@ -50,7 +50,7 @@ export class SelfAwakeDuty {
     try {
       const token = await this.credentials.token(signal)
       const client = new MonClient(this.identity.coreBaseUrl, token, this.credentials)
-      const author = assistantParticipant(await client.get('/api/assistants/current/', signal))
+      const author = assistantParticipant(await client.get('/api/agent/characters/current/', signal))
       const role = wakeRoleFromAuthor('mon', this.account, author)
       if (!role) throw new Error('当前值日生缺少可识别的角色')
       this.select(role.key)

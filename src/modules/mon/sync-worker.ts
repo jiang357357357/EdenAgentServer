@@ -9,6 +9,7 @@ import type { MonConnection, MonConnectionRepository } from './connection-reposi
 import { MonProjectionConfigurationRequired, sessionProjectionKinds } from './session-projection.ts'
 import type { MonSessionProjection } from './session-projection.ts'
 import { messageProjection } from './message-projection.ts'
+import { MonSyncQueue } from './sync-queue.ts'
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 import { migrateDestination, monDestination } from './destination.ts'
 import { maxProjectionAttempts, permanentProjectionFailure, projectionError } from './projection-policy.ts'
@@ -18,13 +19,17 @@ interface SyncProgress { afterSeq: string; attempts: number; retryAt: number }
 interface WaitingMetadata { destination: string; configuration: string; observedSeq: string }
 export class MonSyncWorker {
   private readonly delivery: ProjectionDelivery
+  private readonly queue: MonSyncQueue
   private readonly abort = new AbortController()
   private timer: ReturnType<typeof setInterval> | undefined
   private task: Promise<void> | undefined
   private readonly waitingForMetadata = new Map<string, WaitingMetadata>()
   constructor(private readonly sessions: SessionRepository, private readonly connections: MonConnectionRepository,
     private readonly projection: MonSessionProjection,
-    private readonly clientFor: (id: string, connection: MonConnection) => MonClient = (_id, connection) => new MonClient(connection.coreBaseUrl, connection.coreToken)) { this.delivery = new ProjectionDelivery(sessions.database) }
+    private readonly clientFor: (id: string, connection: MonConnection) => MonClient = (_id, connection) => new MonClient(connection.coreBaseUrl, connection.coreToken)) {
+    this.delivery = new ProjectionDelivery(sessions.database)
+    this.queue = new MonSyncQueue(sessions, connections)
+  }
   start() {
     if (this.timer || this.abort.signal.aborted) return
     const tick = () => {
@@ -37,19 +42,25 @@ export class MonSyncWorker {
   /** One bounded pass; the timer and deterministic recovery checks share this path. */
   async syncPending() {
     if (!await this.yield()) return
+    try { await this.processSessions(this.queue.take()) }
+    catch (error) {
+      this.queue.reconcile()
+      throw error
+    }
+  }
+
+  private async processSessions(ids: string[]) {
     const db = this.sessions.database.connection
-    const rows = db.prepare(`SELECT c.session_id FROM mon_connections c JOIN sessions s ON s.id=c.session_id
-      WHERE s.status!='deleted' ORDER BY c.session_id`).all()
     let processed = 0, started = performance.now()
-    for (const row of rows) {
+    for (const sessionId of ids) {
       if (++processed > 32 || performance.now() - started >= 8) {
         if (!await this.yield()) return
         processed = 1; started = performance.now()
       }
       if (this.abort.signal.aborted) return
-      const sessionId = String(row.session_id), connection = this.connections.readForSync(sessionId)
-      if (db.prepare('SELECT 1 FROM qq_group_sessions WHERE session_id=?').get(sessionId)) continue
+      const connection = this.connections.readForSync(sessionId)
       if (!connection) continue
+      if (db.prepare('SELECT 1 FROM qq_group_sessions WHERE session_id=?').get(sessionId)) continue
       await this.syncSession(sessionId, connection)
     }
   }
@@ -59,7 +70,7 @@ export class MonSyncWorker {
     migrateDestination(this.sessions.database, sessionId, connection)
     const destination = monDestination(connection), key = createHash('sha256').update(destination).digest('hex')
     const progress = this.progress(sessionId, key)
-    if (progress.retryAt < 0 || progress.retryAt > Date.now()) return
+    if (!this.canSync(sessionId, progress.retryAt)) return
     let latest = 0n
     let configuration: string | undefined
     try {
@@ -76,6 +87,7 @@ export class MonSyncWorker {
       }
       db.prepare('UPDATE mon_sync_progress SET after_seq=?,attempts=0,retry_at=0,error=NULL WHERE session_id=? AND destination_key=?')
         .run(batch.throughSeq, sessionId, key)
+      if (BigInt(batch.throughSeq) < latest) this.queue.mark(sessionId)
     } catch (error) {
       if (this.abort.signal.aborted) return
       if (error instanceof MonProjectionConfigurationRequired && configuration !== undefined) {
@@ -86,11 +98,20 @@ export class MonSyncWorker {
       }
       const attempts = Math.min(maxProjectionAttempts, progress.attempts + 1)
       const paused = permanentProjectionFailure(error) || attempts >= maxProjectionAttempts
+      const retryAt = paused ? -1 : Date.now() + Math.min(300000, 2000 * 2 ** attempts)
       db.prepare('UPDATE mon_sync_progress SET attempts=?,retry_at=?,error=? WHERE session_id=? AND destination_key=?')
-        .run(attempts, paused ? -1 : Date.now() + Math.min(300000, 2000 * 2 ** attempts), projectionError(error), sessionId, key)
+        .run(attempts, retryAt, projectionError(error), sessionId, key)
       if (paused) this.sessions.events.append(sessionId, null, 'mon.sync.paused', { attempts, error: projectionError(error) })
+      else this.queue.retry(sessionId, retryAt)
     }
   }
+  private canSync(sessionId: string, retryAt: number): boolean {
+    if (retryAt < 0) return false
+    if (retryAt <= Date.now()) return true
+    this.queue.retry(sessionId, retryAt)
+    return false
+  }
+
   private projectionConfiguration(sessionId: string, destination: string, latest: bigint): string | undefined {
     const metadata = this.sessions.readMetadata(sessionId)
     const configuration = JSON.stringify({ participants: metadata.participants, environment: metadata.environment })
@@ -122,7 +143,12 @@ export class MonSyncWorker {
     try { await yieldToEventLoop(undefined, { signal: this.abort.signal }); return !this.abort.signal.aborted }
     catch (error) { if (this.abort.signal.aborted) return false; throw error }
   }
-  async close() { if (this.timer) clearInterval(this.timer); this.abort.abort(); await this.task }
+  async close() {
+    if (this.timer) clearInterval(this.timer)
+    this.abort.abort()
+    this.queue.close()
+    await this.task
+  }
 
   private async deliverEvents(events: ReturnType<SessionRepository['events']['list']>, client: MonClient, sessionId: string, key: string, remoteId: string) {
     for (const event of events) {

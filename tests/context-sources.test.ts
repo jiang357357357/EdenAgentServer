@@ -6,7 +6,7 @@ import { sessionPromptContent } from '../src/modules/sessions/turn/session-promp
 import { actorSystemContent } from '../src/modules/actors/actor-prompt.ts'
 
 test('historical host formats recover actual embedded profile, environment, memory and skill hints', () => {
-  const participant = { assistantId: 21, profile: { personality: 'fixture' } }
+  const participant = { actorId: 21, profile: { personality: 'fixture' } }
   for (const context of [sessionPromptContent({ participants: [participant] }), actorSystemContent(participant, {})]) {
     const memory = '\n# 相关长期记忆\nfixture memory', hint = 'fixture skills'
     const snapshot = toJson({ payload: { messages: [{ role: 'system', content: context.prompt + memory + '\n\n' + hint }] }, promptHints: [{ name: 'list_skills', text: hint }] })

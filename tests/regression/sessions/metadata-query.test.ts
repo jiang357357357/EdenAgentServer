@@ -9,7 +9,7 @@ function fixture(t: TestContext, title = '') {
   const database = new EdenDatabase(':memory:', 'mon')
   t.after(() => database.close())
   const sessions = new SessionRepository(database, 'mon')
-  const session = sessions.create(title, [{ assistantId: 1 }], { value: 'created' })
+  const session = sessions.create(title, [{ actorId: 1 }], { value: 'created' })
   return { database, sessions, session }
 }
 
@@ -25,15 +25,15 @@ test('metadata heads follow event sequence even when session timestamp and event
   const before = f.sessions.readMetadata(f.session.id)
   const originalUpdatedAt = f.database.connection.prepare('SELECT updated_at FROM sessions WHERE id=?').get(f.session.id)!.updated_at
   const event = f.sessions.events.append(f.session.id, null, 'session.metadata.updated', {
-    participants: [{ assistantId: 2 }], environment: { value: 'updated' },
+    participants: [{ actorId: 2 }], environment: { value: 'updated' },
   })
   f.database.connection.prepare('UPDATE events SET created_at=? WHERE id=?').run(1, event.id)
   assert.equal(f.database.connection.prepare('SELECT updated_at FROM sessions WHERE id=?').get(f.session.id)!.updated_at, originalUpdatedAt)
   const metadata = f.sessions.readMetadata(f.session.id)
-  assert.deepEqual(metadata, { participants: [{ assistantId: 2 }], environment: { value: 'updated' }, metadataSeq: event.seq, metadataUpdatedAt: 1 })
+  assert.deepEqual(metadata, { participants: [{ actorId: 2 }], environment: { value: 'updated' }, metadataSeq: event.seq, metadataUpdatedAt: 1 })
   assert.notEqual(metadata.metadataSeq, before.metadataSeq)
-  metadata.participants.push({ assistantId: 3 })
-  assert.deepEqual(f.sessions.read(f.session.id).participants, [{ assistantId: 2 }])
+  metadata.participants.push({ actorId: 3 })
+  assert.deepEqual(f.sessions.read(f.session.id).participants, [{ actorId: 2 }])
   assert.deepEqual(f.sessions.read(f.session.id).environment, { value: 'updated' })
 })
 
@@ -57,13 +57,13 @@ test('metadata and title candidate comparisons retain adjacent sequence values a
   const f = fixture(t)
   const insert = f.database.connection.prepare('INSERT INTO events VALUES(?,?,NULL,?,?,?,?)')
   const low = 9_007_199_254_740_992n, high = low + 1n
-  insert.run('large-created', f.session.id, low, 'session.created', JSON.stringify({ participants: [{ assistantId: 1 }] }), 99)
-  insert.run('large-metadata', f.session.id, high, 'session.metadata.updated', JSON.stringify({ participants: [{ assistantId: 2 }], environment: { selected: true } }), 1)
+  insert.run('large-created', f.session.id, low, 'session.created', JSON.stringify({ participants: [{ actorId: 1 }] }), 99)
+  insert.run('large-metadata', f.session.id, high, 'session.metadata.updated', JSON.stringify({ participants: [{ actorId: 2 }], environment: { selected: true } }), 1)
   insert.run('large-title', f.session.id, high + 3n, 'session.title_updated', JSON.stringify({ titleSource: 'generated' }), 99)
   insert.run('large-rename', f.session.id, high + 4n, 'session.renamed', '{}', 1)
   assert.equal(f.sessions.readMetadata(f.session.id).metadataSeq, String(high))
   assert.equal(f.sessions.readMetadata(f.session.id).metadataUpdatedAt, 1)
-  assert.deepEqual(f.sessions.read(f.session.id).participants, [{ assistantId: 2 }])
+  assert.deepEqual(f.sessions.read(f.session.id).participants, [{ actorId: 2 }])
   assert.equal(f.sessions.read(f.session.id).titleSource, 'user')
 })
 
@@ -82,7 +82,7 @@ test('lightweight metadata read never queries usage, titles or the input queue',
   const f = fixture(t)
   f.sessions.events.append(f.session.id, null, 'model.response', { usage: { input: 10, output: 20 } })
   const queries = traceQueries(t, f.database)
-  assert.deepEqual(f.sessions.readMetadata(f.session.id).participants, [{ assistantId: 1 }])
+  assert.deepEqual(f.sessions.readMetadata(f.session.id).participants, [{ actorId: 1 }])
   assert.equal(queries.length, 2)
   assert.match(queries[0]!, /SELECT created_at FROM sessions/)
   assert.match(queries[1]!, /WHERE session_id=\? AND kind=\? ORDER BY seq DESC LIMIT 1/)
@@ -120,13 +120,13 @@ test('lightweight and complete reads preserve account, origin and deleted-sessio
 
 test('sparse metadata and absent title kinds use exact index endpoints without statistics or stream scans', t => {
   const f = fixture(t)
-  f.sessions.setMetadata(f.session.id, [{ assistantId: 9 }], { value: 'early-update' })
+  f.sessions.setMetadata(f.session.id, [{ actorId: 9 }], { value: 'early-update' })
   f.database.connection.prepare(`WITH RECURSIVE stream(n) AS (SELECT 3 UNION ALL SELECT n+1 FROM stream WHERE n<120002)
     INSERT INTO events SELECT 'sparse-'||n,?,NULL,n,'agent.message_update','not JSON',n FROM stream`).run(f.session.id)
   assert.equal(f.database.connection.prepare("SELECT 1 FROM sqlite_master WHERE name='sqlite_stat1'").get(), undefined)
   const queries = traceQueries(t, f.database)
   const summary = f.sessions.read(f.session.id)
-  assert.deepEqual(summary.participants, [{ assistantId: 9 }])
+  assert.deepEqual(summary.participants, [{ actorId: 9 }])
   assert.deepEqual(summary.environment, { value: 'early-update' })
   assert.equal(summary.titleSource, 'pending')
   assert.equal(f.database.connection.prepare("SELECT 1 FROM sqlite_master WHERE name='sqlite_stat1'").get(), undefined)

@@ -1,3 +1,4 @@
+import { parseStoredIdentity } from '@eden/store'
 import type { EdenDatabase } from '@eden/store'
 import type { JsonValue } from '@eden/api'
 import type { SessionInput } from '../contracts.ts'
@@ -25,7 +26,7 @@ export function channelTaskState(database: EdenDatabase, input: SessionInput): J
     AND json_extract(metadata_json,'$.job') IS NULL`).get(input.sessionId, position,
       typeof channel.senderId === 'string' ? channel.senderId : null, typeof channel.kind === 'string' ? channel.kind : null)!.count)
   for (const row of rows) {
-    const previous = object(JSON.parse(String(row.metadata_json)) as JsonValue), context = object(previous.channelContext)
+    const previous = object(parseStoredIdentity(String(row.metadata_json)) as JsonValue), context = object(previous.channelContext)
     if (previous.sourceChannel !== 'douyin' || previous.job || context.senderId !== channel.senderId || context.kind !== channel.kind) continue
     const kind = mediaKind(previous)
     if (kind && media.length < 4) media.push({ kind, state: String(row.state), receivedAt: new Date(Number(row.created_at)).toISOString() })

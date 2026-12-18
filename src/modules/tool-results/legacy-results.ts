@@ -11,7 +11,7 @@ export function legacyModelEnvelope(value: Record<string, JsonValue>, hidden: Se
   const payload = resultObject(value.payload)
   if (value.kind === 'context.skill_snapshot') {
     hideFields(payload, ['snapshotID', 'snapshotId'], hidden)
-    const projected = resultFields(payload, ['assistantId', 'content'])
+    const projected = resultFields(payload, ['actorId', 'content'])
     if (typeof projected.content === 'string')
       projected.content = projected.content.replace(/^<active_skill_snapshot id=(?:"[^"]*"|'[^']*')>/, '<active_skill_snapshot>')
     row.payload = projected
@@ -21,7 +21,7 @@ export function legacyModelEnvelope(value: Record<string, JsonValue>, hidden: Se
   } else if (payload.message) {
     row.payload = { message: payload.message }
     const actor = payload.actor
-    if (actor && typeof actor === 'object') resultObject(row.payload).actor = resultFields(actor, ['assistantID'])
+    if (actor && typeof actor === 'object') resultObject(row.payload).actor = resultFields(actor, ['actorId'])
   }
   return row
 }

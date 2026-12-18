@@ -19,8 +19,8 @@ import { QqSharedBridge } from './shared-bridge.ts'
 import { qqSharedInput } from './turn-origin.ts'
 
 const qq = z.string().regex(/^\d{5,20}$/)
-const identity = { assistant_id: z.number().int().positive(), character_id: z.number().int().positive() }
-const submitInput = z.object({ schema_version: z.enum(['qq-turn.v2', 'qq-turn.v3']), user_id: z.string(), bot_qq: qq,
+const identity = { character_id: z.number().int().positive() }
+const submitInput = z.object({ schema_version: z.literal('qq-turn.v4'), user_id: z.string(), bot_qq: qq,
   contact_qq: qq, message_id: z.string().min(1).max(128), text: z.string().trim().min(1).max(4000),
   attachments: attachmentRefsSchema.default([]), reply_length: replyLengthSchema.default('medium'),
   prompt_mode_enabled: z.boolean().default(false), ...identity }).strict()
@@ -144,17 +144,17 @@ export class QqChannelBridge {
     const input = availabilityInput.parse(raw)
     if (input.user_id !== this.identity.userId) throw new Error('QQ channel owner mismatch')
     const token = await acquireMonServiceToken(this.identity, this.abort.signal)
-    const result = await loadMonCatalog(new MonClient(this.identity.coreBaseUrl, token), input.assistant_id, this.abort.signal)
+    const result = await loadMonCatalog(new MonClient(this.identity.coreBaseUrl, token), input.character_id, this.abort.signal)
     if (String(result.catalog.character.id) !== String(input.character_id)) throw new Error('QQ bound character does not match assistant')
     return { available: Boolean(result.binding), reason: result.binding ? null : 'NO_MODEL', qq_permission_protocol: 'conversation.v1',
       qq_shared_history_protocol: QQ_SHARED_HISTORY_PROTOCOL,
-      assistant_id: String(result.catalog.assistant.id) }
+      character_id: String(result.catalog.character.id) }
   }
 
   submit(raw: unknown): Promise<unknown> {
     if (raw && typeof raw === 'object' && 'group_qq' in raw) {
-      if (!('schema_version' in raw) || raw.schema_version !== 'qq-group-turn.v5')
-        throw new Error('QQ群聊仅支持共享历史协议 qq-group-turn.v5，请同步更新 Core')
+      if (!('schema_version' in raw) || raw.schema_version !== 'qq-group-turn.v6')
+        throw new Error('QQ群聊仅支持共享历史协议 qq-group-turn.v6，请同步更新 Core')
       return this.shared.submit(raw)
     }
     const input = submitInput.parse(raw)

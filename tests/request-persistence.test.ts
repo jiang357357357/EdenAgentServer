@@ -10,7 +10,7 @@ function fixture(context: test.TestContext) {
   context.after(() => db.close())
   const sessions = new SessionRepository(db, 'mon')
   const session = sessions.create('Request storage')
-  const snapshot = { model: 'fixture', provider: 'fixture', requestId: 'request', actor: { assistantID: 'actor' },
+  const snapshot = { model: 'fixture', provider: 'fixture', requestId: 'request', actor: { actorId: 'actor' },
     contextEstimate: { prefixGeneration: 3 }, tools: [{ name: 'tool', description: 'description'.repeat(200) }],
     payload: { messages: [{ role: 'system', content: 'system'.repeat(2000) }, { role: 'user', content: 'user'.repeat(1000) }],
       tools: [{ type: 'function', function: { name: 'tool', description: 'description'.repeat(200) } }], temperature: 0.5 } }
@@ -31,7 +31,7 @@ test('growing request histories reuse content and replay exact snapshots with SQ
   assert.deepEqual(live, expected.map(event => event.payload))
   const reopened = new SessionRepository(f.db, 'mon')
   assert.deepEqual(reopened.events.list(f.session.id, '1'), expected)
-  const rows = f.db.connection.prepare("SELECT json_extract(payload_json,'$.actor.assistantID') AS actor,json_extract(payload_json,'$.contextEstimate.prefixGeneration') AS generation FROM events WHERE kind='model.request'").all()
+  const rows = f.db.connection.prepare("SELECT json_extract(payload_json,'$.actor.actorId') AS actor,json_extract(payload_json,'$.contextEstimate.prefixGeneration') AS generation FROM events WHERE kind='model.request'").all()
   assert.ok(rows.every(row => row.actor === 'actor' && row.generation === 3))
   const original = expected.reduce((sum, event) => sum + Buffer.byteLength(JSON.stringify(event.payload)), 0)
   const bytes = Number(f.db.connection.prepare("SELECT sum(length(CAST(payload_json AS BLOB))) AS n FROM events WHERE kind='model.request'").get()?.n)

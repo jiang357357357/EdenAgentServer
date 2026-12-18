@@ -20,7 +20,7 @@ test('Mon catalogues bind distinct session models without returning or persistin
     assert.equal(request.headers.authorization, 'Token test-core-token')
     const url = request.url ?? ''
     let body: unknown
-    if (url.startsWith('/api/assistants/')) {
+    if (url.startsWith('/api/agent/characters/')) {
       const id = url.includes('/2/') ? 2 : 1
       body = { id, name: `Assistant ${id}`, character: { id, name: `Character ${id}`, ai_talk_entity_id: id } }
     } else if (url === '/api/agent/settings/my/') body = { default_model: '2' }
@@ -41,8 +41,8 @@ test('Mon catalogues bind distinct session models without returning or persistin
   const params = { coreBaseUrl: `http://127.0.0.1:${(core.address() as AddressInfo).port}`, coreToken: 'test-core-token' }
   try {
     await withAccount({ key: accountKey(params.coreBaseUrl, 'fixture-owner'), userId: 'fixture-owner', coreBaseUrl: params.coreBaseUrl }, async () => {
-    const first = repository.create('First', [{ assistantId: 1 }])
-    const second = repository.create('Second', [{ assistantId: 2 }])
+    const first = repository.create('First', [{ actorId: 1, characterId: 1 }])
+    const second = repository.create('Second', [{ actorId: 2, characterId: 2 }])
     assert.throws(() => sessions.start(first.id, 'No binding'), /No model configured/)
     const firstCatalog = await routes['model.catalog']!({ ...params, sessionId: first.id })
     const secondCatalog = await routes['model.catalog']!({ ...params, sessionId: second.id })
@@ -54,8 +54,8 @@ test('Mon catalogues bind distinct session models without returning or persistin
     assert.equal(models.read(first.id).id, 'model-1')
     const third = repository.create('Unbound')
     assert.equal(await mon.prepareHandoff(third.id, 2, new AbortController().signal), undefined)
-    await assert.rejects(mon.resolveAssistant(third.id, { assistantId: 2 }, new AbortController().signal), /bind Mon credentials/)
-    const resolvedAssistant = await mon.resolveAssistant(first.id, { assistantId: 2 }, new AbortController().signal)
+    await assert.rejects(mon.resolveAssistant(third.id, { characterId: 2 }, new AbortController().signal), /bind Mon credentials/)
+    const resolvedAssistant = await mon.resolveAssistant(first.id, { characterId: 2 }, new AbortController().signal)
     assert.equal(resolvedAssistant.summary.id, 2)
     assert.equal(models.read(first.id).id, 'model-1')
     await routes['model.catalog']!(params)
@@ -67,7 +67,7 @@ test('Mon catalogues bind distinct session models without returning or persistin
     assert.equal(secondModel.requests.length, 1)
     assert.equal(firstModel.requests[0]?.model, 'model-1')
     assert.equal(secondModel.requests[0]?.model, 'model-2')
-    const multi = repository.create('Multiple actors', [{ assistantId: 2 }, { assistantId: 1 }])
+    const multi = repository.create('Multiple actors', [{ actorId: 2, characterId: 2 }, { actorId: 1, characterId: 1 }])
     const actorCatalog = await routes['model.catalog']!({ ...params, sessionId: multi.id }) as Record<string, unknown>
     assert.equal((actorCatalog.actors as unknown[]).length, 2)
     assert.equal(models.resolveDirector(multi.id)?.id, 'model-1')
@@ -77,14 +77,14 @@ test('Mon catalogues bind distinct session models without returning or persistin
     assert.equal(models.resolveActor(first.id, 2), undefined)
     assert.doesNotMatch(JSON.stringify(actorCatalog), /private-key|vendor-secret|test-core-token|api_key/)
     assert.throws(() => sessions.start(multi.id, 'Do not collapse actors into one model'), /No model configured/)
-    const missingActor = repository.create('Wrong identity', [{ assistantId: 1 }, { assistantId: 3 }])
+    const missingActor = repository.create('Wrong identity', [{ actorId: 1, characterId: 1 }, { actorId: 3, characterId: 3 }])
     await assert.rejects(routes['model.catalog']!({ ...params, sessionId: missingActor.id }) as Promise<unknown>, /identity mismatch/)
     assert.equal(models.resolveActor(missingActor.id, 1), undefined)
     assert.ok(!repository.events.list(missingActor.id).some(event => event.kind === 'session.actor_models.bound'))
-    const duplicate = repository.create('Duplicate actors', [{ assistantId: 1 }, { assistantId: '1' }])
+    const duplicate = repository.create('Duplicate actors', [{ actorId: 1, characterId: 1 }, { actorId: '1' }])
     await assert.rejects(routes['model.catalog']!({ ...params, sessionId: duplicate.id }) as Promise<unknown>, /Duplicate/)
     database.connection.exec("CREATE TRIGGER reject_actor_binding BEFORE INSERT ON events WHEN NEW.kind='session.actor_models.bound' BEGIN SELECT RAISE(ABORT, 'actor disk failure'); END")
-    const failedActors = repository.create('Disk failure', [{ assistantId: 1 }, { assistantId: 2 }])
+    const failedActors = repository.create('Disk failure', [{ actorId: 1, characterId: 1 }, { actorId: 2, characterId: 2 }])
     await assert.rejects(routes['model.catalog']!({ ...params, sessionId: failedActors.id }) as Promise<unknown>, /actor disk failure/)
     assert.equal(models.resolveActor(failedActors.id, 1), undefined)
     assert.equal(models.resolveActor(failedActors.id, 2), undefined)

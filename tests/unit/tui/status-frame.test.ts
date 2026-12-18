@@ -34,6 +34,6 @@ test('pending approvals and reconnect state take precedence without losing the t
 })
 
 test('identity uses session participants and falls back safely for local or malformed metadata', () => {
-  assert.equal(participantLabel([{ assistantName: '阿罗娜' }, { characterName: '普拉娜' }]), '阿罗娜、普拉娜')
+  assert.equal(participantLabel([{ actorName: '阿罗娜' }, { characterName: '普拉娜' }]), '阿罗娜、普拉娜')
   assert.equal(participantLabel([null, 'invalid', {}]), '智能体')
 })

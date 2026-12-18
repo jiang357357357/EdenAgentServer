@@ -2,7 +2,7 @@ export { loadMonCatalog } from './model-catalog.ts'
 export { MonBindingService } from './model-binding.ts'
 export { assistantParticipant } from './assistant-participant.ts'
 export { assistantCatalog, assistantSummary, resolveAssistantTarget } from './assistant-catalog.ts'
-export { parseCoreAssistant } from './model-schema.ts'
+export { parseCoreAssistant, participantCharacterId } from './model-schema.ts'
 
 export { contactTools } from './contact-tools.ts'
 export { deviceTools } from './device-tools.ts'

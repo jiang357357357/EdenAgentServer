@@ -24,16 +24,16 @@ export class DouyinSessions {
       const saved = withAccount(account, () => this.sessions.repository.read(String(row.session_id)))
       const author = saved.participants[0]
       if (saved.status !== 'active' || !author || typeof author !== 'object' || Array.isArray(author)
-        || String(author.assistantId) !== String(input.assistant_id) || String(author.characterId) !== String(input.character_id))
-        throw new Error('抖音会话的助手绑定已变化，请重新保存助手')
+        || String(author.characterId) !== String(input.character_id))
+        throw new Error('抖音会话的角色绑定已变化，请重新保存角色')
       return saved.id
     }
     const token = await acquireMonServiceToken(this.identity, this.signal)
     const client = new MonClient(this.identity.coreBaseUrl, token)
-    const detail = parseCoreAssistant(await client.get(`/api/assistants/${input.assistant_id}/`, this.signal), input.assistant_id)
-    if (String(detail.character.id) !== String(input.character_id)) throw new Error('抖音助手的角色已变化，请重新保存助手')
-    const model = await loadMonCatalog(client, input.assistant_id, this.signal)
-    if (!model.binding) throw new Error('抖音助手尚未配置可用模型')
+    const detail = parseCoreAssistant(await client.get(`/api/agent/characters/${input.character_id}/`, this.signal), input.character_id)
+    if (String(detail.character.id) !== String(input.character_id)) throw new Error('抖音角色已变化，请重新绑定')
+    const model = await loadMonCatalog(client, input.character_id, this.signal)
+    if (!model.binding) throw new Error('抖音角色尚未配置可用模型')
     const session = withAccount(account, () => this.sessions.repository.create(
       input.kind === 'group' ? '抖音群聊' : '抖音私聊', [assistantParticipant(detail)],
       { sessionPurpose: 'user_chat', sourceChannel: 'douyin', channelAudience: input.kind === 'group' ? 'douyin_group' : 'douyin_private',

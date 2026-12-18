@@ -9,7 +9,7 @@ import { SessionRepository } from '../src/modules/sessions/index.ts'
 import { DirectorRunRepository, parseDirectorPlan } from '../src/modules/director/index.ts'
 import { directorRoutes } from '../src/transport/rpc/director.routes.ts'
 
-const plan = () => parseDirectorPlan('{"beats":[{"assistantId":1},{"assistantId":2}]}', [{ assistantId: 1 }, { assistantId: 2 }], 'test')
+const plan = () => parseDirectorPlan('{"beats":[{"actorId":1},{"actorId":2}]}', [{ actorId: 1 }, { actorId: 2 }], 'test')
 
 test('director progress is ordered and state and events commit atomically', async () => {
   const db = new EdenDatabase(':memory:', 'local')

@@ -12,6 +12,13 @@ export class WorkspaceRepository {
 
   revision(): string { return this.session?.revision() ?? String(JSON.parse(this.setting('workspace.selection.revision') ?? '"0"')) }
 
+  assertSelectable(): void { this.session?.assertSelectable() }
+
+  bumpSessionRevision(): string {
+    if (!this.session) throw new Error('Workspace revision change requires a session')
+    return this.session.bumpRevision()
+  }
+
   inherit(parentSessionId: string): void {
     if (!this.session) throw new Error('Workspace inheritance requires a child session')
     this.session.inherit(parentSessionId)

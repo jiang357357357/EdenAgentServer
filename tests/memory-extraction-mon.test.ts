@@ -19,7 +19,7 @@ test('Mon multi-actor extraction uses each accepted actor model and keeps candid
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-memory-mon-'))
   const db = new EdenDatabase(':memory:', 'mon')
   const services = createServices(db, loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: root }))
-  const director = await recordedModel([{ text: '{"beats":[{"assistantId":1},{"assistantId":2}]}' }])
+  const director = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' }])
   const first = await recordedModel([{ text: 'FIRST_PUBLIC_REPLY' }, { text: '{"memories":[{"kind":"fact","content":"FIRST_CANDIDATE","confidence":0.95}]}' }])
   const second = await recordedModel([{ text: 'SECOND_PUBLIC_REPLY' }, { text: '{"memories":[{"kind":"fact","content":"SECOND_CANDIDATE","confidence":0.95}]}' }])
   context.after(async () => {
@@ -30,10 +30,10 @@ test('Mon multi-actor extraction uses each accepted actor model and keeps candid
     await rm(root, { recursive: true, force: true })
   })
   await services.memoryExtractions.start()
-  const session = services.repository.create('Multi-actor memory', [{ assistantId: 1, characterId: 11 }, { assistantId: 2, characterId: 22 }])
+  const session = services.repository.create('Multi-actor memory', [{ actorId: 1, characterId: 11 }, { actorId: 2, characterId: 22 }])
   services.models.bindActors(session.id, [
-    { assistantId: 1, characterId: 11, main: { model: first.config, entityId: 1, label: 'First' } },
-    { assistantId: 2, characterId: 22, main: { model: second.config, entityId: 2, label: 'Second' } },
+    { actorId: 1, characterId: 11, main: { model: first.config, entityId: 1, label: 'First' } },
+    { actorId: 2, characterId: 22, main: { model: second.config, entityId: 2, label: 'Second' } },
   ], director.config)
   services.sessions.start(session.id, 'Both reply')
   await services.sessions.waitForIdle(session.id)

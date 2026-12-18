@@ -8,7 +8,7 @@ import { HandoffRepository } from '../src/modules/handoffs/index.ts'
 function fixture() {
   const db = new EdenDatabase(':memory:', 'mon')
   const sessions = new SessionRepository(db, 'mon')
-  const session = sessions.create('Handoff', [{ assistantId: 1 }])
+  const session = sessions.create('Handoff', [{ actorId: 1 }])
   const inputs = new InputRepository(db, sessions.events)
   inputs.enqueue(session.id, 'Please switch', 'source')
   const input = inputs.claim(session.id)!
@@ -19,12 +19,12 @@ function fixture() {
 test('handoff remains scheduled until its source completes and recovery only releases uncommitted claims', () => {
   const f = fixture()
   try {
-    const target = { assistantId: 2, assistantName: 'Next' }
+    const target = { actorId: 2, actorName: 'Next' }
     const job = f.handoffs.schedule(f.session.id, f.input.turnId, target)
     assert.equal(f.handoffs.schedule(f.session.id, f.input.turnId, target).id, job.id)
-    assert.throws(() => f.handoffs.schedule(f.session.id, f.input.turnId, { assistantId: 3 }), /different/)
+    assert.throws(() => f.handoffs.schedule(f.session.id, f.input.turnId, { actorId: 3, characterId: 3 }), /different/)
     assert.equal(f.handoffs.claim(f.session.id), undefined)
-    assert.deepEqual(f.sessions.read(f.session.id).participants, [{ assistantId: 1 }])
+    assert.deepEqual(f.sessions.read(f.session.id).participants, [{ actorId: 1 }])
     f.inputs.finish(f.input)
     assert.equal(f.handoffs.claim(f.session.id)?.state, 'claimed')
     assert.equal(f.handoffs.claim(f.session.id), undefined)
@@ -46,10 +46,10 @@ test('handoff request and claim event failures roll back their state changes', (
   const f = fixture()
   try {
     f.db.connection.exec("CREATE TRIGGER reject_handoff BEFORE INSERT ON events WHEN NEW.kind='session.assistant_handoff.requested' BEGIN SELECT RAISE(ABORT, 'request disk failure'); END")
-    assert.throws(() => f.handoffs.schedule(f.session.id, f.input.turnId, { assistantId: 2 }), /request disk failure/)
+    assert.throws(() => f.handoffs.schedule(f.session.id, f.input.turnId, { actorId: 2, characterId: 2 }), /request disk failure/)
     assert.equal(f.db.connection.prepare('SELECT COUNT(*) AS count FROM assistant_handoffs').get()?.count, 0)
     f.db.connection.exec('DROP TRIGGER reject_handoff')
-    const job = f.handoffs.schedule(f.session.id, f.input.turnId, { assistantId: 2 })
+    const job = f.handoffs.schedule(f.session.id, f.input.turnId, { actorId: 2, characterId: 2 })
     f.inputs.finish(f.input)
     f.db.connection.exec("CREATE TRIGGER reject_claim BEFORE INSERT ON events WHEN NEW.kind='session.assistant_handoff.claimed' BEGIN SELECT RAISE(ABORT, 'claim disk failure'); END")
     assert.throws(() => f.handoffs.claim(f.session.id), /claim disk failure/)
@@ -60,9 +60,9 @@ test('handoff request and claim event failures roll back their state changes', (
 test('cancelled source turns cannot trigger a handoff', () => {
   const f = fixture()
   try {
-    f.handoffs.schedule(f.session.id, f.input.turnId, { assistantId: 2 })
+    f.handoffs.schedule(f.session.id, f.input.turnId, { actorId: 2, characterId: 2 })
     f.inputs.finish(f.input, 'User cancelled')
     assert.equal(f.handoffs.claim(f.session.id), undefined)
-    assert.deepEqual(f.sessions.read(f.session.id).participants, [{ assistantId: 1 }])
+    assert.deepEqual(f.sessions.read(f.session.id).participants, [{ actorId: 1 }])
   } finally { f.db.close() }
 })

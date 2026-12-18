@@ -127,7 +127,7 @@ export class ModelService {
     if (this.origin !== 'mon') throw new Error('Local actor models cannot be configured from Mon')
     const actors = new Map<string, ActorModelBinding>()
     for (const binding of bindings) {
-      const key = String(binding.assistantId)
+      const key = String(binding.actorId)
       if (actors.has(key)) throw new Error('Duplicate actor model binding')
       actors.set(key, {
         ...binding, main: { ...binding.main, model: configuredModelSchema.parse(binding.main.model) },
@@ -146,17 +146,17 @@ export class ModelService {
     return this.withContext(sessionId, this.origin === 'local' ? this.configured : this.directors.get(sessionId))
   }
 
-  resolveActor(sessionId: string, assistantId: string | number): ActorModelBinding | undefined {
+  resolveActor(sessionId: string, actorId: string | number): ActorModelBinding | undefined {
     this.refresh(sessionId)
-    const actor = this.actors.get(sessionId)?.get(String(assistantId))
+    const actor = this.actors.get(sessionId)?.get(String(actorId))
     return actor ? {
       ...actor, main: { ...actor.main, model: this.withContext(sessionId, actor.main.model)! },
       ...(actor.vision ? { vision: { ...actor.vision, model: this.withRates(actor.vision.model)! } } : {})
     } : undefined
   }
 
-  resolveActorModel(sessionId: string, assistantId: string | number): RuntimeModel | undefined {
-    return this.origin === 'local' ? this.withContext(sessionId, this.configured) : this.resolveActor(sessionId, assistantId)?.main.model
+  resolveActorModel(sessionId: string, actorId: string | number): RuntimeModel | undefined {
+    return this.origin === 'local' ? this.withContext(sessionId, this.configured) : this.resolveActor(sessionId, actorId)?.main.model
   }
 
   bindVision(sessionId: string, model: RuntimeModel | undefined, entityId?: string | number | null): void {
@@ -197,8 +197,8 @@ export class ModelService {
 
   pricingModel(selection: ModelPricingTarget): RuntimeModel {
     const model = selection.target === 'main' ? this.resolve(selection.sessionId) : selection.target === 'director' ? this.resolveDirector(selection.sessionId) :
-      selection.target === 'vision' ? this.resolveVision(selection.sessionId) : selection.target === 'actor' ? this.resolveActorModel(selection.sessionId, selection.assistantId!) :
-        this.resolveActor(selection.sessionId, selection.assistantId!)?.vision?.model
+      selection.target === 'vision' ? this.resolveVision(selection.sessionId) : selection.target === 'actor' ? this.resolveActorModel(selection.sessionId, selection.actorId!) :
+        this.resolveActor(selection.sessionId, selection.actorId!)?.vision?.model
     if (!model) throw new Error('Selected model is not currently bound')
     return model
   }
@@ -235,7 +235,7 @@ export class ModelService {
       if (snapshot.vision) this.visionBindings.set(key, snapshot.vision)
       if (snapshot.visionEntityId != null) this.visionEntities.set(key, snapshot.visionEntityId)
     } else {
-      this.actors.set(key, new Map(snapshot.actors.map(actor => [String(actor.assistantId), { ...actor, vision: actor.vision ?? undefined }])))
+      this.actors.set(key, new Map(snapshot.actors.map(actor => [String(actor.actorId), { ...actor, vision: actor.vision ?? undefined }])))
       if (snapshot.director) this.directors.set(key, snapshot.director)
     }
   }
@@ -244,19 +244,19 @@ export class ModelService {
     this.refresh(sessionId ?? 'default')
     const binding = this.bindings.get(sessionId ?? 'default')
     const model = sessionId ? this.resolve(sessionId) : this.origin === 'local' ? this.configured : binding?.model
-    const roster = participants ?? [...(this.actors.get(sessionId ?? '')?.values() ?? [])].map(actor => ({ assistantId: actor.assistantId }))
+    const roster = participants ?? [...(this.actors.get(sessionId ?? '')?.values() ?? [])].map(actor => ({ actorId: actor.actorId }))
     if (!sessionId || roster.length < 2) return modelStatus(this.origin, model, binding)
     const actors = roster.map(participant => {
       const value = participant && typeof participant === 'object' && !Array.isArray(participant) ? participant : {}
-      const id = actorIdSchema.safeParse(value.assistantId)
+      const id = actorIdSchema.safeParse(value.actorId)
       const actor = id.success ? this.resolveActor(sessionId, id.data) : undefined
       return {
-        assistantID: id.success ? id.data : null,
+        actorId: id.success ? id.data : null,
         ...modelStatus(this.origin, id.success ? this.resolveActorModel(sessionId, id.data) : undefined, actor?.main)
       }
     })
     const director = modelStatus(this.origin, this.resolveDirector(sessionId))
-    const available = director.available && actors.length <= 32 && actors.every(actor => actor.available) && new Set(actors.map(actor => String(actor.assistantID))).size === actors.length
+    const available = director.available && actors.length <= 32 && actors.every(actor => actor.available) && new Set(actors.map(actor => String(actor.actorId))).size === actors.length
     return {
       ...modelStatus(this.origin), mode: 'multi_actor', actors, director, available,
       label: `${actors.filter(actor => actor.available).length}/${actors.length} actor models configured`,

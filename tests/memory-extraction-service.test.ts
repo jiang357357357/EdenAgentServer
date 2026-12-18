@@ -39,7 +39,7 @@ test('startup and live turn extraction do not wait for the historical scan', { t
   const ready = await fetch(`http://127.0.0.1:${f.server.port}/readyz`)
   assert.equal(ready.status, 200)
   assert.equal((await ready.json()).checks.memoryHistoryRecovery, 'running')
-  const session = f.server.sessions.repository.create('Live during recovery', [{ assistantId: 1, characterId: 11 }])
+  const session = f.server.sessions.repository.create('Live during recovery', [{ actorId: 1, characterId: 11 }])
   f.server.sessions.start(session.id, 'I prefer tea')
   await f.server.sessions.waitForIdle(session.id)
   await until(() => f.server.permissions.list().some(item => item.state === 'pending'))
@@ -51,7 +51,7 @@ test('startup and live turn extraction do not wait for the historical scan', { t
 
 test('production host extracts after completed turn, persists actual request and saves only after approval', async context => {
   const f = await fixture(context)
-  const session = f.server.sessions.repository.create('Automatic memory', [{ assistantId: 1, characterId: 11 }])
+  const session = f.server.sessions.repository.create('Automatic memory', [{ actorId: 1, characterId: 11 }])
   f.server.sessions.start(session.id, 'I prefer tea')
   await f.server.sessions.waitForIdle(session.id)
   await until(() => f.server.permissions.list().some(item => item.state === 'pending'))
@@ -76,7 +76,7 @@ test('production host extracts after completed turn, persists actual request and
 
 test('production shutdown cancels extraction approval and restart preserves candidates without another model request', async context => {
   const f = await fixture(context)
-  const session = f.server.sessions.repository.create('Pending memory', [{ assistantId: 1, characterId: 11 }])
+  const session = f.server.sessions.repository.create('Pending memory', [{ actorId: 1, characterId: 11 }])
   f.server.sessions.start(session.id, 'I prefer tea')
   await until(() => f.server.permissions.list().some(item => item.state === 'pending'))
   const row = f.server.sessions.repository.database.connection.prepare('SELECT id FROM memory_extractions').get()!
@@ -89,7 +89,7 @@ test('production shutdown cancels extraction approval and restart preserves cand
 test('production extraction scheduling faults make readiness fail and remain visible at shutdown', async context => {
   const f = await fixture(context)
   f.server.sessions.repository.database.connection.exec("CREATE TRIGGER deny_extraction BEFORE INSERT ON memory_extractions BEGIN SELECT RAISE(ABORT, 'extraction ledger failure'); END")
-  const session = f.server.sessions.repository.create('Faulting memory', [{ assistantId: 1, characterId: 11 }])
+  const session = f.server.sessions.repository.create('Faulting memory', [{ actorId: 1, characterId: 11 }])
   f.server.sessions.start(session.id, 'I prefer tea')
   await f.server.sessions.waitForIdle(session.id)
   assert.match(String(f.server.memoryExtractions.fault), /ledger failure/)
@@ -114,13 +114,13 @@ test('closing or deleting one session cancels its approval while another session
   ]).flat()
   const f = await fixture(context, replies)
   for (const state of ['closed', 'deleted'] as const) {
-    const session = f.server.sessions.repository.create('End during approval', [{ assistantId: 1, characterId: 11 }])
+    const session = f.server.sessions.repository.create('End during approval', [{ actorId: 1, characterId: 11 }])
     f.server.sessions.start(session.id, 'A fact')
     await until(() => f.server.permissions.list(session.id).some(item => item.state === 'pending'))
     await f.server.sessions.endSession(session.id, state)
     assert.equal(f.server.permissions.list(session.id)[0]!.state, 'cancelled')
   }
-  const remaining = f.server.sessions.repository.create('Continuing session', [{ assistantId: 2, characterId: 22 }])
+  const remaining = f.server.sessions.repository.create('Continuing session', [{ actorId: 2, characterId: 22 }])
   f.server.sessions.start(remaining.id, 'A confirmed fact')
   await until(() => f.server.permissions.list(remaining.id).some(item => item.state === 'pending'))
   f.server.permissions.resolve(f.server.permissions.list(remaining.id)[0]!.id, true)
@@ -133,7 +133,7 @@ test('closing or deleting one session cancels its approval while another session
 
 test('ending a session cancels an extraction already waiting for the model and persists interrupted state', async context => {
   const f = await fixture(context, [{ text: 'Public reply' }, { wait: true }])
-  const session = f.server.sessions.repository.create('Close during extraction', [{ assistantId: 1, characterId: 11 }])
+  const session = f.server.sessions.repository.create('Close during extraction', [{ actorId: 1, characterId: 11 }])
   f.server.sessions.start(session.id, 'A fact')
   await until(() => f.model.requests.length === 2)
   const row = f.server.sessions.repository.database.connection.prepare('SELECT id FROM memory_extractions').get()!
@@ -145,7 +145,7 @@ test('ending a session cancels an extraction already waiting for the model and p
 
 test('candidate RPC resumes persisted candidates with exact revision and session without another model request', async context => {
   const f = await fixture(context)
-  const session = f.server.sessions.repository.create('Resume candidate', [{ assistantId: 1, characterId: 11 }])
+  const session = f.server.sessions.repository.create('Resume candidate', [{ actorId: 1, characterId: 11 }])
   f.server.sessions.start(session.id, 'I prefer tea')
   await until(() => f.server.permissions.list(session.id).some(item => item.state === 'pending'))
   await f.restart()

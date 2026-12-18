@@ -34,8 +34,8 @@ async function fixture(interactive = false, progress?: string) {
   const identity = { coreBaseUrl: 'https://fixture.invalid', secret: 'synthetic-douyin-secret', userId: '7' }
   const account = { key: accountKey(identity.coreBaseUrl, identity.userId), coreBaseUrl: identity.coreBaseUrl, userId: '7' }
   const bridge = new DouyinChannelBridge(identity, database, sessions, { catalog: async () => {} } as unknown as MonBindingService, blobs, permissions, questions)
-  const input = { schema_version: 'douyin-turn.v1', user_id: '7', account_id: '100', kind: 'private', target_id: '200',
-    sender_id: '200', binding_id: randomUUID(), assistant_id: 1, character_id: 2, message_id: 'native-1', text: '第一个合成问题' }
+  const input = { schema_version: 'douyin-turn.v2', user_id: '7', account_id: '100', kind: 'private', target_id: '200',
+    sender_id: '200', binding_id: randomUUID(), character_id: 2, message_id: 'native-1', text: '第一个合成问题' }
   return { database, repository, model, sessions, identity, bridge, account, input, permissions, questions,
     async close() { await bridge.close(); await sessions.close(); questions.close(); await model.close(); database.close(); await rm(root, { recursive: true, force: true }) } }
 }
@@ -148,13 +148,13 @@ test('native binding creates real model turns without a connector; retries, chat
   const group = await f.bridge.submit({ ...f.input, kind: 'group', message_id: 'native-2', text: '群合成问题' }) as typeof first
   await f.sessions.waitForIdle(group.session_id)
   assert.notEqual(first.session_id, group.session_id)
-  catalog.assistant = 3; catalog.character = 4
-  const switched = await f.bridge.submit({ ...f.input, binding_id: randomUUID(), assistant_id: 3, character_id: 4,
+  catalog.character = 4
+  const switched = await f.bridge.submit({ ...f.input, binding_id: randomUUID(), character_id: 4,
     message_id: 'native-3', text: '换助手后的合成问题' }) as typeof first
   await f.sessions.waitForIdle(switched.session_id)
   assert.notEqual(first.session_id, switched.session_id)
   assert.equal(withAccount(f.account, () => f.repository.read(first.session_id)).sourceChannel, 'douyin')
-  assert.equal((withAccount(f.account, () => f.repository.read(switched.session_id)).participants[0] as { assistantId: number }).assistantId, 3)
+  assert.equal((withAccount(f.account, () => f.repository.read(switched.session_id)).participants[0] as { actorId: number }).actorId, 4)
   assert.doesNotMatch(JSON.stringify(f.model.requests[2]), /第一个合成问题|合成助手的回答一/)
   assert.match(JSON.stringify(f.model.requests[0]), /当前通过抖音/)
   assert.equal(f.model.requests.length, 3)

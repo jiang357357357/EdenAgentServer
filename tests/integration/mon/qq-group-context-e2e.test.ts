@@ -32,7 +32,7 @@ test('Core group store and reply projection reach the actual Agent through signe
   const account = { key: accountKey(identity.coreBaseUrl, '1'), userId: '1', coreBaseUrl: identity.coreBaseUrl }
   const sessions = new SessionService(repository, config)
   {
-    const session = withAccount(account, () => repository.create('Group', [{ assistantId: 1, characterId: 2 }],
+    const session = withAccount(account, () => repository.create('Group', [{ actorId: 1, characterId: 2 }],
       { sourceChannel: 'qq', channelAudience: 'qq_group', botQq: '100001', groupQq: '300001' },
       { purpose: 'user_chat', sourceChannel: 'qq' }))
     new QqSharedRepository(database).bind(session.id, '100001', '300001')

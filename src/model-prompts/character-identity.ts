@@ -33,7 +33,7 @@ export function characterIdentity(participant: JsonValue): string {
   const character = object(profile.character ?? value.character)
   const prompt = character.system_prompt ?? character.systemPrompt ?? profile.system_prompt ?? profile.systemPrompt
   if (typeof prompt === 'string' && prompt.trim()) return prompt.trim()
-  const name = character.name ?? value.characterName ?? profile.name ?? value.assistantName
+  const name = character.name ?? value.characterName ?? profile.name ?? value.actorName
   return typeof name === 'string' && name.trim() ? `你是${name.trim()}。` : ''
 }
 

@@ -55,7 +55,7 @@ async function connect(baseUrl, capabilityToken, coreToken, sockets) {
     socket.once('error', failed)
     socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }), error => { if (error) failed(error) })
   })
-  await request('initialize', { protocolVersion: 2, runtimeOrigin: 'mon', clientName: 'authentication-failure-regression',
+  await request('initialize', { protocolVersion: 3, runtimeOrigin: 'mon', clientName: 'authentication-failure-regression',
     clientVersion: '1', capabilities: [], coreToken })
   return { socket, events, closes, errors, request, initializedAt: Date.now() }
 }

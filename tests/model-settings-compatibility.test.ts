@@ -13,7 +13,7 @@ test('Core empty default selection is treated as unset while valid identities ar
 
 test('invalid Core settings report an upstream configuration error without leaking returned data', async () => {
   const client = new MonClient('http://127.0.0.1:1', 'fixture-only')
-  client.get = async endpoint => endpoint === '/api/assistants/current/'
+  client.get = async endpoint => endpoint === '/api/agent/characters/current/'
     ? { id: 1, name: 'Fixture', character: { id: 1, name: 'Fixture' } }
     : endpoint === '/api/agent/settings/my/' ? { default_model: { credential: 'private-fixture' } } : {}
   client.getCollection = async () => []
@@ -28,9 +28,9 @@ test('invalid Core settings report an upstream configuration error without leaki
 test('a removed session assistant is reported as an actionable identity error', async () => {
   const client = new MonClient('http://127.0.0.1:1', 'fixture-only')
   client.get = async endpoint => {
-    if (endpoint === '/api/assistants/21/') throw new MonHttpError(404)
+    if (endpoint === '/api/agent/characters/21/') throw new MonHttpError(404)
     return {}
   }
   client.getCollection = async () => []
-  await assert.rejects(loadMonCatalog(client, 21), /会话助手（ID：21）已不在 Mon Core 中，请为本会话重新选择助手。/)
+  await assert.rejects(loadMonCatalog(client, 21), /会话角色（ID：21）已不在 Mon Core 中，请为本会话重新选择角色。/)
 })

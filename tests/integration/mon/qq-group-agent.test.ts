@@ -31,7 +31,7 @@ function groupFixture(claim = true) {
     return Response.json({ data: { request_id: body.request_id, action: body.action, status: 'success', code: '', message: '',
       result: body.action === '__capabilities__' ? { protocol: 'napcat-action.v1', actions } : { group_name: '本群' } } })
   }
-  const session = repository.create('Group', [{ assistantId: 1, characterId: 2 }],
+  const session = repository.create('Group', [{ actorId: 1, characterId: 2 }],
     { channelAudience: 'qq_group', groupQq: '333333' }, { purpose: 'user_chat', sourceChannel: 'qq' })
   repository.ownership.assign(session.id, accountKey(identity.coreBaseUrl, identity.userId))
   new QqSharedRepository(database).bind(session.id, '111111', '333333')
@@ -89,7 +89,7 @@ test('group permission is isolated from app/private takeover and supports pendin
 for (const mode of ['restricted', 'full_access', 'takeover'] as const) {
   test(`private and group ${mode} use the same terminal approval behavior`, async t => {
     const f = groupFixture(); t.after(f.close)
-    const privateSession = f.repository.create('Private', [{ assistantId: 1, characterId: 2 }], null,
+    const privateSession = f.repository.create('Private', [{ actorId: 1, characterId: 2 }], null,
       { purpose: 'user_chat', sourceChannel: 'qq' })
     f.database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)')
       .run('111111', '222222', privateSession.id, Date.now())
@@ -113,7 +113,7 @@ for (const mode of ['restricted', 'full_access', 'takeover'] as const) {
 
 test('group bridge keeps input ownership while returning the shared progress stream', async t => {
   const f = groupFixture(false); t.after(f.close)
-  const privateSession = f.repository.create('Private', [{ assistantId: 1, characterId: 2 }], null,
+  const privateSession = f.repository.create('Private', [{ actorId: 1, characterId: 2 }], null,
     { purpose: 'user_chat', sourceChannel: 'qq' })
   f.database.connection.prepare('INSERT INTO qq_channel_conversations VALUES(?,?,?,?)')
     .run('111111', '222222', privateSession.id, Date.now())

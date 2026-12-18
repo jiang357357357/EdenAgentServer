@@ -12,7 +12,7 @@ import type { MemoryExtractionJob, MemoryCandidate } from '../src/modules/memori
 
 async function fixture(context: test.TestContext, candidates: MemoryCandidate[] = [
   { kind: 'fact', content: 'Likes tea', confidence: 0.95 }, { kind: 'preference', content: 'Likes coffee', confidence: 0.9 },
-], participants: { assistantId?: number; characterId: number }[] = [{ assistantId: 1, characterId: 11 }]) {
+], participants: { actorId?: number; characterId: number }[] = [{ actorId: 1, characterId: 11 }]) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-extraction-commit-'))
   const db = new EdenDatabase(path.join(root, 'test.sqlite'), 'local')
   context.after(async () => { db.close(); await rm(root, { recursive: true, force: true }) })
@@ -47,7 +47,7 @@ test('commit deduplicates within character, records provenance and never recreat
   assert.equal(ids[0], existing.id)
   assert.equal(f.memories.search(f.scope).length, 2)
   const added = f.memories.read(f.scope, ids[1]!)
-  assert.deepEqual(added.metadata, { source: 'automatic_extraction', sourceInputId: f.job.inputId, sourceAssistantId: '1',
+  assert.deepEqual(added.metadata, { source: 'automatic_extraction', sourceInputId: f.job.inputId, sourceActorId: '1',
     confidence: 0.9, extractionJobId: f.job.id, approvalId })
   assert.equal(f.ledger.read(f.job.id).state, 'completed')
   f.memories.forget(f.scope, added.id, added.updatedAt)

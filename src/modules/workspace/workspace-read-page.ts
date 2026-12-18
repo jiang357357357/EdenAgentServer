@@ -1,35 +1,54 @@
 import { open, type FileHandle } from 'node:fs/promises'
-import { constants } from 'node:fs'
+import { constants, type BigIntStats } from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { workspaceFile } from './workspace-path.ts'
 
+type PageVersion = { scope: string; expected: string | undefined }
+function pageRevision(stat: BigIntStats, filename: string, scope: string) {
+  return createHash('sha256').update(JSON.stringify([scope, filename, ...[
+    stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs,
+  ].map(String)])).digest('hex')
+}
+
+async function assertPageRevision(file: FileHandle, root: string, requested: string, filename: string,
+  scope: string, revision: string | undefined) {
+  if (revision !== pageRevision(await file.stat({ bigint: true }), filename, scope) ||
+    workspaceFile(root, requested) !== filename) throw new Error('文件已变化，请重新读取。')
+}
+
+function decodePage(available: Buffer, limit: number, offset: number, size: number, editorPreview: boolean) {
+  let length = Math.min(limit, available.length)
+  const maxTrim = editorPreview && offset + length === size ? 0 : 4
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: offset !== 0 })
+  for (let trim = 0; trim <= maxTrim; trim++, length--) {
+    try { return { content: decoder.decode(available.subarray(0, length)), length } }
+    catch { if (length === 0) break }
+  }
+  throw new Error(editorPreview ? '当前文件无法作为 UTF-8 文本打开。' : 'File page is not valid UTF-8 text')
+}
+
 /** Byte offsets keep paging stable even when a file contains multibyte text. */
-export async function readWorkspacePage(root: string, requested: string, offset: number, limit: number, remember?: (sha256: string) => void) {
+export async function readWorkspacePage(root: string, requested: string, offset: number, limit: number,
+  remember?: (sha256: string) => void, version?: PageVersion) {
   const filename = workspaceFile(root, requested)
   const file = await open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   try {
-    const stat = await file.stat()
+    const stat = await file.stat({ bigint: true })
     if (!stat.isFile()) throw new Error('Workspace path is not a regular file')
-    if (offset > stat.size) throw new Error('Read offset exceeds file size')
-    const available = await pageBytes(file, stat.size, offset, limit, remember)
-    const bytesRead = available.length
-    const binary = available.includes(0)
-    if (binary) return { name: path.basename(filename), path: filename, size: stat.size,
-      binary: true, truncated: stat.size > offset, content: '', offset, nextOffset: null, offsetUnit: 'bytes' }
-    let length = Math.min(limit, bytesRead)
-    let content = ''
-    for (let trim = 0; trim <= 4; trim++) {
-      try { content = new TextDecoder('utf-8', { fatal: true }).decode(available.subarray(0, length)); break }
-      catch {
-        if (trim === 4 || length === 0) throw new Error('File page is not valid UTF-8 text')
-        length--
-      }
-    }
-    if (length === 0 && offset < stat.size) throw new Error('Read offset cuts through a UTF-8 character or the file contains invalid text')
-    const nextOffset = offset + length < stat.size ? offset + length : null
-    return { name: path.basename(filename), path: filename, size: stat.size,
-      binary: false, truncated: nextOffset !== null, content, offset, nextOffset, offsetUnit: 'bytes' }
+    const size = Number(stat.size)
+    const revision = version && pageRevision(stat, filename, version.scope)
+    if (version?.expected && revision !== version.expected) throw new Error('文件已变化，请重新读取。')
+    if (!Number.isSafeInteger(size)) throw new Error('Workspace file exceeds supported byte offsets')
+    if (offset > size) throw new Error('Read offset exceeds file size')
+    const available = await pageBytes(file, size, offset, limit, remember)
+    if (version) await assertPageRevision(file, root, requested, filename, version.scope, revision)
+    const metadata = { name: path.basename(filename), path: filename, size, offset, offsetUnit: 'bytes', ...(revision ? { revision } : {}) }
+    if (available.includes(0)) return { ...metadata, binary: true, truncated: size > offset, content: '', nextOffset: null }
+    const { content, length } = decodePage(available, limit, offset, size, !!version)
+    if (length === 0 && offset < size) throw new Error('Read offset cuts through a UTF-8 character or the file contains invalid text')
+    const nextOffset = offset + length < size ? offset + length : null
+    return { ...metadata, binary: false, truncated: nextOffset !== null, content, nextOffset }
   } finally { await file.close() }
 }
 

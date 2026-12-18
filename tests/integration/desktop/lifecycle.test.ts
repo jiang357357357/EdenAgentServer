@@ -32,8 +32,8 @@ test('session release cancels a request still preparing the native driver', asyn
 test('QQ and self-awake sessions do not inherit local desktop authorization', async t => {
   const f = await desktopFixture(); t.after(() => f.close())
   const a = f.account('mon'); a.permissions.setMode('full_access')
-  const qq = a.sessions.create('QQ fixture', [{ assistantId: 1 }], null, { purpose: 'user_chat', sourceChannel: 'qq' })
-  const awake = a.sessions.create('Awake fixture', [{ assistantId: 1 }], { sessionPurpose: 'self_awake' })
+  const qq = a.sessions.create('QQ fixture', [{ actorId: 1 }], null, { purpose: 'user_chat', sourceChannel: 'qq' })
+  const awake = a.sessions.create('Awake fixture', [{ actorId: 1 }], { sessionPurpose: 'self_awake' })
   for (const sessionId of [qq.id, awake.id]) await assert.rejects(a.service.authorize(a.permissions, {
     sessionId, turnId: randomUUID(), callId: randomUUID(), signal: new AbortController().signal,
   }), /不继承|没有本机桌面/)

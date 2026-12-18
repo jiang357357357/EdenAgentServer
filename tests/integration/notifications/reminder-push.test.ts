@@ -155,7 +155,7 @@ test('real reminder connections push changes, catch up after reconnect and isola
 })
 
 test('reminder event mode is control-only and cannot request session replay', () => {
-  const base = { protocolVersion: 2, runtimeOrigin: 'local', clientName: 'fixture', clientVersion: 'fixture', capabilities: [], eventMode: 'reminders' }
+  const base = { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'fixture', clientVersion: 'fixture', capabilities: [], eventMode: 'reminders' }
   assert.equal(initializeSchema.safeParse(base).success, true)
   assert.equal(initializeSchema.safeParse({ ...base, sessionId: 'ba7403f3-b9d8-42af-8e73-17f38ae52c1c' }).success, false)
   assert.equal(initializeSchema.safeParse({ ...base, afterSeq: '0' }).success, false)

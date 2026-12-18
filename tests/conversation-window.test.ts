@@ -4,7 +4,7 @@ import { conversationWindow } from '../src/modules/sessions/history/conversation
 
 test('shared context keeps recent messages in order and bounds serialized JSON including escaped Unicode text', () => {
   const old = { message: { role: 'user', content: 'OLD_PREFIX ' + '😀\n"'.repeat(1000) + ' RECENT_TAIL' } }
-  const newest = { actor: { assistantID: 2 }, message: { role: 'assistant', content: [{ type: 'text', text: 'Newest reply' }] } }
+  const newest = { actor: { actorId: 2 }, message: { role: 'assistant', content: [{ type: 'text', text: 'Newest reply' }] } }
   const result = conversationWindow([old, newest], 240) as Record<string, unknown>[]
   assert.ok(JSON.stringify(result).length <= 240)
   assert.equal(result.length, 2)
@@ -12,7 +12,7 @@ test('shared context keeps recent messages in order and bounds serialized JSON i
   assert.match(String(result[0]?.text), /RECENT_TAIL$/)
   assert.doesNotMatch(String(result[0]?.text), /OLD_PREFIX/)
   assert.equal(result[1]?.text, 'Newest reply')
-  assert.equal(result[1]?.assistantID, 2)
+  assert.equal(result[1]?.actorId, 2)
   assert.equal(Buffer.from(String(result[0]?.text), 'utf8').toString('utf8'), result[0]?.text)
 })
 

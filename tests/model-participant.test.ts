@@ -9,7 +9,7 @@ import { requestContext } from '../src/modules/sessions/turn/request-context.ts'
 const character = { name: '测试角色', personality: '认真', system_prompt: '保留角色正文', speechStyle: '简洁',
   example_dialogue: [{ user: '你好', assistant: '老师好' }], setting_summary: { world: '学校', spine_assets: ['UI_ONLY'] },
   visual_actions: Array.from({ length: 1800 }, () => ({ name: 'UI_ONLY' })), costumes: ['UI_ONLY'], spine_assets: ['UI_ONLY'] }
-const participant = { assistantId: 21, assistantName: '测试', avatarUrl: 'UI_ONLY', profile: { id: 21, api_key: 'UI_ONLY', character } }
+const participant = { actorId: 21, actorName: '测试', avatarUrl: 'UI_ONLY', profile: { id: 21, api_key: 'UI_ONLY', character } }
 
 test('model projection keeps narrative fields, omits UI resources and leaves original unchanged', () => {
   const original = JSON.stringify(participant)
@@ -19,7 +19,7 @@ test('model projection keeps narrative fields, omits UI resources and leaves ori
   assert.deepEqual(modelParticipant(result), result)
   assert.equal(JSON.stringify(participant), original)
   assert.ok(JSON.stringify(result).length < original.length / 20)
-  const local = modelParticipant({ assistantId: 'local', profile: { personality: '认真', systemPrompt: '正文', avatarPath: 'UI_ONLY' } })
+  const local = modelParticipant({ actorId: 'local', profile: { personality: '认真', systemPrompt: '正文', avatarPath: 'UI_ONLY' } })
   assert.ok(JSON.stringify(local).includes('正文'))
   assert.ok(!JSON.stringify(local).includes('UI_ONLY'))
 })

@@ -25,11 +25,12 @@ test('real Core HTTP business failure is failed, opaque server failure remains u
     assert.match(error.message, /reference audio missing/); assert.ok(error.cause instanceof Error); return true
   })
   assert.equal(post.mock.calls[0]!.arguments[3], 75_000)
+  assert.deepEqual(post.mock.calls[0]!.arguments[1], { text: input.text, config_id: 1, mode: 'all' })
   assert.equal(db.connection.prepare('SELECT state FROM mon_operations').get()!.state, 'failed')
   status = 502; body = { detail: 'gateway lost upstream response' }
   await assert.rejects(speech(), error => error instanceof OperationFailure && error.details.outcome === 'unknown' && !error.details.retryable)
   const router = new RpcRouter('mon', { 'fixture.speech': speech as unknown as () => Promise<import('@eden/api').JsonValue> })
-  await router.dispatch({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 2, runtimeOrigin: 'mon', clientName: 'fixture', clientVersion: '1', capabilities: [] } })
+  await router.dispatch({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 3, runtimeOrigin: 'mon', clientName: 'fixture', clientVersion: '1', capabilities: [] } })
   const result = await router.dispatch({ jsonrpc: '2.0', id: 2, method: 'fixture.speech', params: {} }) as { error: { data: { status: number; outcome: string; retryable: boolean }; message: string } }
   assert.equal(result.error.data.status, 502); assert.equal(result.error.data.outcome, 'unknown'); assert.equal(result.error.data.retryable, false)
   assert.match(result.error.message, /gateway lost upstream response/)

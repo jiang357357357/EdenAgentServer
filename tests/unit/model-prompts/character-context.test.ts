@@ -5,7 +5,7 @@ import { characterContext, characterIdentity } from '../../../src/model-prompts/
 test('character context removes exact summary duplicates and retains unique or conflicting details without editing the card', () => {
   const character = { name: '角色', system_prompt: '角色身份', personality: '开朗、天真',
     setting_summary: { name: '角色', personality: '开朗、天真', background: '仅摘要提供的背景', note: '摘要版本' }, note: '详情版本' }
-  const participant = { assistantId: 3, profile: { character } }, original = structuredClone(participant)
+  const participant = { actorId: 3, profile: { character } }, original = structuredClone(participant)
   const actual = characterContext(participant) as typeof participant
   assert.deepEqual(actual.profile.character.setting_summary, { background: '仅摘要提供的背景', note: '摘要版本' })
   assert.equal(JSON.stringify(actual).split('开朗、天真').length - 1, 1)
