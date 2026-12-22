@@ -14,6 +14,7 @@ import type { MonBindingService } from '../mon/index.ts'
 import { z } from 'zod'
 import { qqTurnStatus } from './reply-status.ts'
 import { QqPrivateSessionBindings } from './private-session.ts'
+import { rememberPeer } from '../sessions/channel-peer.ts'
 import { resolveQqPermission } from './permission-bridge.ts'
 import { QqSharedBridge } from './shared-bridge.ts'
 import { qqSharedInput } from './turn-origin.ts'
@@ -21,6 +22,7 @@ import { qqSharedInput } from './turn-origin.ts'
 const qq = z.string().regex(/^\d{5,20}$/)
 const identity = { character_id: z.number().int().positive() }
 const submitInput = z.object({ schema_version: z.literal('qq-turn.v4'), user_id: z.string(), bot_qq: qq,
+  peer: z.object({ name: z.string().max(200) }).strict().optional(),
   contact_qq: qq, message_id: z.string().min(1).max(128), text: z.string().trim().min(1).max(4000),
   attachments: attachmentRefsSchema.default([]), reply_length: replyLengthSchema.default('medium'),
   prompt_mode_enabled: z.boolean().default(false), ...identity }).strict()
@@ -103,13 +105,23 @@ export class QqChannelBridge {
       sha256: info.sha256, byteLength: info.byteLength }
   }
 
+  private privateTurn(input: { input_id: string; bot_qq: string; contact_qq: string }) {
+    // The current contact binding moves on archive. Completed deliveries retain
+    // the bot and contact in their original channel key.
+    return this.database.connection.prepare(`SELECT i.session_id,i.turn_id,i.state,t.error FROM inputs i
+      JOIN session_classification c ON c.session_id=i.session_id AND c.source_channel='qq'
+      LEFT JOIN qq_channel_conversations q ON q.session_id=i.session_id
+      LEFT JOIN turns t ON t.id=i.turn_id
+      WHERE i.id=? AND ((q.bot_qq=? AND q.contact_qq=?) OR
+        (q.session_id IS NULL AND instr(i.idempotency_key,?)=1))`)
+      .get(input.input_id, input.bot_qq, input.contact_qq, `qq:${input.bot_qq}:${input.contact_qq}:`)
+  }
+
   async file(raw: unknown): Promise<unknown> {
     const input = fileInput.parse(raw)
     if (input.user_id !== this.identity.userId) throw new Error('QQ channel owner mismatch')
     const row = input.group_qq ? qqSharedInput(this.database, input.input_id, input.bot_qq, input.group_qq, input.contact_qq)
-      : this.database.connection.prepare(`SELECT i.session_id,i.turn_id FROM inputs i
-      JOIN qq_channel_conversations q ON q.session_id=i.session_id
-      WHERE i.id=? AND q.bot_qq=? AND q.contact_qq=?`).get(input.input_id, input.bot_qq, input.contact_qq)
+      : this.privateTurn(input)
     if (!row) throw new Error('QQ channel input not found')
     const event = this.database.connection.prepare(`SELECT payload_json FROM events
       WHERE session_id=? AND turn_id=? AND kind='qq.file_requested'
@@ -163,12 +175,14 @@ export class QqChannelBridge {
       this.abort.signal.throwIfAborted()
       const account = { key: accountKey(this.identity.coreBaseUrl, input.user_id),
         userId: input.user_id, coreBaseUrl: this.identity.coreBaseUrl }
-      const sessionId = await this.privateSessions.resolve(input)
-      withAccount(account, () => this.sessions.repository.ownership.assert(sessionId))
       const key = `qq:${input.bot_qq}:${input.contact_qq}:${input.message_id}`
-      const previous = this.database.connection.prepare('SELECT id,turn_id,state,text,metadata_json FROM inputs WHERE session_id=? AND idempotency_key=?')
-        .get(sessionId, key)
+      // A delivery retry may refer to an earlier, archived conversation.
+      const previous = this.database.connection.prepare(`SELECT i.* FROM inputs i
+        JOIN session_owners o ON o.session_id=i.session_id
+        JOIN session_classification c ON c.session_id=i.session_id
+        WHERE o.account_key=? AND c.source_channel='qq' AND i.idempotency_key=?`).get(account.key, key)
       if (previous) {
+        const sessionId = String(previous.session_id)
         if (previous.text !== input.text) throw new Error('QQ message ID was used with different content')
         const saved = JSON.parse(String(previous.metadata_json)) as { attachments?: { blobId: string; mime: string; filename?: string }[] }
         const refs = (saved.attachments ?? []).map(item => ({ blobId: item.blobId, mime: item.mime,
@@ -178,6 +192,9 @@ export class QqChannelBridge {
         return { accepted: true, session_id: sessionId, input_id: String(previous.id),
           turn_id: String(previous.turn_id), status: String(previous.state) }
       }
+      const sessionId = await this.privateSessions.resolve(input)
+      withAccount(account, () => this.sessions.repository.ownership.assert(sessionId))
+      rememberPeer(this.database, sessionId, { accountId: input.bot_qq, targetId: input.contact_qq, name: input.peer?.name })
       const expired = this.database.connection.prepare(`SELECT attachments_json FROM qq_channel_pending_files
         WHERE owner_id=? AND bot_qq=? AND contact_qq=? AND created_at<?`)
         .all(input.user_id, input.bot_qq, input.contact_qq, Date.now() - pendingLifetime)
@@ -209,10 +226,7 @@ export class QqChannelBridge {
     if (raw && typeof raw === 'object' && 'group_qq' in raw) return this.shared.status(raw)
     const input = statusInput.parse(raw)
     if (input.user_id !== this.identity.userId) throw new Error('QQ channel owner mismatch')
-    const row = this.database.connection.prepare(`SELECT i.session_id,i.turn_id,i.state,t.error FROM inputs i
-      JOIN qq_channel_conversations q ON q.session_id=i.session_id
-      LEFT JOIN turns t ON t.id=i.turn_id
-      WHERE i.id=? AND q.bot_qq=? AND q.contact_qq=?`).get(input.input_id, input.bot_qq, input.contact_qq)
+    const row = this.privateTurn(input)
     if (!row) throw new Error('QQ channel turn not found')
     const sessionId = String(row.session_id)
     const turnId = String(row.turn_id)

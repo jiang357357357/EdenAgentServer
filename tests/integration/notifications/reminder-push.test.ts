@@ -139,6 +139,30 @@ test('real reminder connections push changes, catch up after reconnect and isola
     assert.equal(JSON.stringify(messages).includes('fixture-private-stream-must-not-enter-reminders'), false)
     assert.deepEqual(warnings, [])
     service!.close(); await until(() => worlds.every(world => world.server.clients.size === 0))
+    const target = capability('local')
+    const client = new WebSocket(target.baseUrl.replace('http:', 'ws:') + '/rpc',
+      ['eden-agent-rpc-v3', 'eden-agent-token.' + target.token])
+    await once(client, 'open')
+    const received: any[] = []
+    client.on('message', raw => received.push(JSON.parse(raw.toString())))
+    async function request(id: number, method: string, params: object) {
+      client.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
+      await until(() => received.some(message => message.id === id))
+      const message = received.find(message => message.id === id)
+      assert.equal(message.error ?? null, null)
+      return message.result
+    }
+    await request(1, 'initialize', { protocolVersion: 3, runtimeOrigin: 'local', clientName: 'test', clientVersion: '1', capabilities: [], eventMode: 'discovery' })
+    createReminder(localRuntime, 'inbox-push')
+    await until(() => received.some(message => message.method === 'inbox.changed'))
+    assert.deepEqual(received.find(message => message.method === 'inbox.changed').params, { runtimeOrigin: 'local' })
+    const feed = await request(2, 'inbox.list', {})
+    assert.equal(feed.items[0].title, 'inbox-push')
+    received.length = 0
+    await request(3, 'inbox.read', { through: feed.through })
+    await until(() => received.some(message => message.method === 'inbox.changed'))
+    assert.equal((await request(4, 'inbox.list', {})).unread, 0)
+    client.close()
   } finally {
     service?.close(); rpc?.close()
     for (const world of worlds) {

@@ -7,7 +7,7 @@ import type { SessionRepository } from '../sessions/index.ts'
 export class DesktopReminderRepository {
   constructor(private readonly sessions: SessionRepository) {}
 
-  create(sessionId: string, turnId: string, raw: unknown, operationKey: string) {
+  create(sessionId: string, turnId: string, raw: unknown, operationKey: string, actorId?: string | number) {
     const input = desktopReminderCreateSchema.parse(raw)
     const session = this.sessions.read(sessionId)
     if (session.status !== 'active' && !this.sessions.isRunningJobTurn(sessionId, turnId, ['memo.reminder', 'memo.reminder.redelivery']))
@@ -16,10 +16,13 @@ export class DesktopReminderRepository {
       const existing = this.sessions.database.connection.prepare('SELECT id FROM desktop_reminders WHERE operation_key=?').get(operationKey)
       if (existing) return { reminder: this.read(String(existing.id)) }
       const id = randomUUID(), now = Date.now()
-      const participant = session.participants[0]
+      const participant = actorId == null || session.participants.length === 1 ? session.participants[0]
+        : session.participants.find(item => item && typeof item === 'object' && !Array.isArray(item) && String(item.actorId) === String(actorId))
       const author = participant && typeof participant === 'object' && !Array.isArray(participant)
         ? { actorId: participant.actorId ?? null, characterId: participant.characterId ?? null,
-          actorName: participant.actorName ?? '', characterName: participant.characterName ?? '' } : {}
+          actorName: participant.actorName ?? '', characterName: participant.characterName ?? '',
+          ...(typeof participant.avatarUrl === 'string' && participant.avatarUrl.length <= 2048 && participant.avatarUrl
+            ? { avatarUrl: participant.avatarUrl } : {}) } : {}
       this.sessions.database.connection.prepare(`INSERT INTO desktop_reminders(id,session_id,turn_id,title,message,state,author_json,operation_key,created_at)
         VALUES(?,?,?,?,?,'pending',?,?,?)`).run(id, sessionId, turnId, input.title, input.message, JSON.stringify(author), operationKey, now)
       const reminder = this.read(id)
@@ -40,8 +43,31 @@ export class DesktopReminderRepository {
 
   list(raw: unknown) {
     const input = desktopReminderListSchema.parse(raw)
-    return this.sessions.database.connection.prepare(`SELECT id FROM desktop_reminders WHERE ${accountFilter(this.sessions.database, 'session_id')} AND (? OR state IN ('pending','displayed')) ORDER BY created_at,id LIMIT ?`)
-      .all(Number(input.includeClosed), input.limit).map(row => this.read(String(row.id)))
+    const db = this.sessions.database.connection
+    let chats: ReturnType<SessionRepository['list']> | undefined
+    return db.prepare(`SELECT id FROM desktop_reminders WHERE ${accountFilter(this.sessions.database, 'session_id')} AND (? OR state IN ('pending','displayed')) ORDER BY created_at,id LIMIT ?`)
+      .all(Number(input.includeClosed), input.limit).map(row => {
+        const item = this.read(String(row.id))
+        const source = db.prepare('SELECT purpose,source_channel FROM session_classification WHERE session_id=?').get(item.sessionId)
+        const app = source?.purpose === 'user_chat' && source.source_channel === 'app'
+        if (app && db.prepare("SELECT 1 FROM sessions WHERE id=? AND status='deleted'").get(item.sessionId))
+          return { ...item, chatSessionId: null }
+        if (app) {
+          const chat = this.sessions.read(item.sessionId)
+          if (chat.participants.length <= 1 && !chat.archived && chat.status === 'active') return item
+        }
+        // Internal wake sessions are not chat destinations. Resolve only an owned, single-role app conversation.
+        const author = item.author
+        const id = author && typeof author === 'object' && !Array.isArray(author) ? author.characterId : null
+        if ((!app && source?.purpose !== 'self_awake') || id == null || !String(id).trim()) return { ...item, chatSessionId: null }
+        chats ??= this.sessions.list(100, false, false, 'user_chat', 'app', false)
+        const match = chats.find(chat => {
+          const actor = chat.participants[0]
+          return chat.participants.length === 1 && actor && typeof actor === 'object' && !Array.isArray(actor)
+            && String(actor.characterId) === String(id)
+        })
+        return { ...item, chatSessionId: match?.id ?? null, ...(!match ? { canReply: true } : {}) }
+      })
   }
 
   transition(id: string, state: 'displayed' | 'closed') {

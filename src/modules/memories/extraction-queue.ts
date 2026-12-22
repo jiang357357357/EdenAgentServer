@@ -11,7 +11,7 @@ export class MemoryExtractionQueue {
   private failure: unknown
 
   constructor(private readonly jobs: Pick<MemoryExtractionRepository, 'queued'>,
-    private readonly runner: Pick<MemoryExtractionRunner, 'run' | 'close'>,
+    private readonly runner: Pick<MemoryExtractionRunner, 'run' | 'close'> & Partial<Pick<MemoryExtractionRunner, 'isRunning'>>,
     private readonly report: (id: string, error: unknown) => void, private readonly concurrency = 2) {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) throw new Error('Invalid extraction queue concurrency')
   }
@@ -30,12 +30,12 @@ export class MemoryExtractionQueue {
 
   resume(job: MemoryExtractionJob): void {
     if (this.closed) throw new Error('Memory extraction queue is closed')
-    if (this.active.has(job.id)) return
+    if (this.isRunning(job.id)) return
     if (this.active.size >= this.concurrency) throw new Error('Memory extraction queue is busy')
     this.launch(job)
   }
 
-  isRunning(id: string): boolean { return this.active.has(id) }
+  isRunning(id: string): boolean { return this.active.has(id) || !!this.runner.isRunning?.(id) }
 
   private schedule(): void {
     if (this.closed || this.scheduled || this.cursor === null || this.active.size >= this.concurrency) return
@@ -50,7 +50,7 @@ export class MemoryExtractionQueue {
     const page = this.jobs.queued(this.cursor, 1)
     this.cursor = page.nextCursor
     for (const job of page.items) {
-      if (this.active.has(job.id)) continue
+      if (this.isRunning(job.id)) continue
       this.launch(job)
     }
     this.schedule()

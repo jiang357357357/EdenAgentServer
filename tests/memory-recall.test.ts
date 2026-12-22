@@ -8,14 +8,13 @@ import { EdenDatabase } from '@eden/store'
 import { recordedModel } from '@eden/runtime-pi/testing'
 import { loadConfig } from '../src/bootstrap/config.ts'
 import { createServices } from '../src/bootstrap/services.ts'
-import { selectMemories } from '../src/modules/memories/index.ts'
+import { InputRepository } from '../src/modules/sessions/input/input-repository.ts'
+import { MemoryRecall, MemoryScopes, selectMemories } from '../src/modules/memories/index.ts'
 
 async function fixture(context: test.TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-memory-recall-'))
   const db = new EdenDatabase(':memory:', 'mon')
-  const services = createServices(db, loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: root }), {
-    memoryRetrieval: async input => selectMemories(input.candidates, input.query).map(memory => ({ id: memory.id, similarity: 1 })),
-  })
+  const services = createServices(db, loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: root }))
   context.after(async () => {
     await Promise.all([services.sessions.close(), services.plugins.close(), services.companion.close(), services.mon.close()])
     services.questions.close(); db.close(); await rm(root, { recursive: true, force: true })
@@ -90,3 +89,50 @@ test('recall prioritizes query fragments and bounds count and Unicode content wi
   assert.deepEqual(selectMemories(candidates, 'unrelated'), [])
   assert.equal(JSON.stringify(candidates), saved)
 }))
+
+test('automatic BM25 finds older records before tools, preserves recent context and isolates sources', async context =>
+  withAccount({ userId: 'recall-test', coreBaseUrl: 'http://localhost:40011', key: accountKey('http://localhost:40011', 'recall-test') }, async () => {
+    const { db, services } = await fixture(context)
+    const participants = [{ actorId: 1, characterId: 11 }]
+    const session = services.repository.create('BM25', participants)
+    const inputs = new InputRepository(db, services.repository.events)
+    inputs.enqueue(session.id, 'Question', 'manual', { participants })
+    const input = inputs.claim(session.id)!
+    const scope = { scopeType: 'agent_character' as const, scopeKey: '11' }
+    const memories = services.memories
+    const cat = memories.create(scope, '家里养的猫叫栗子球。')
+    memories.create(scope, '书房叫松风阁。')
+    memories.create(scope, '每周五晚上喝无糖桂花乌龙。')
+    memories.create(scope, '书房已失效', 'fact', '', { validUntil: 1 })
+    memories.create({ ...scope, scopeKey: '22' }, '书房不属于我')
+    for (let i = 1; i <= 103; i++) memories.create(scope, '旅行杂志第' + i + '期')
+    let sent = ''
+    const recall = new MemoryRecall(memories, new MemoryScopes(db), async (_, __, ___, body) => {
+      sent = JSON.stringify(body)
+      return { items: [{ id: 1, content: '置顶约定', kind: 'fact', core: true }] }
+    })
+    const prompt = (text: string) => recall.prompt(session.id, input.turnId, text, 1)
+    const result = await prompt('我的猫叫什么？书房叫什么？周五喝什么？密码=synthetic_secret_091')
+    assert.match(sent, /书房/)
+    assert.doesNotMatch(sent, /synthetic_secret|松风阁/)
+    for (const word of ['栗子球', '松风阁', '桂花乌龙', '置顶约定', '第103期']) assert.ok(result.includes(word), word)
+    assert.doesNotMatch(result, /已失效|不属于我/)
+    assert.equal(result.match(/栗子球/g)?.length, 1)
+    assert.doesNotMatch(await prompt('unrelated'), /栗子球/)
+    memories.forget(scope, cat.id, cat.updatedAt)
+    assert.doesNotMatch(await prompt('猫'), /栗子球/)
+    inputs.finish(input)
+  }))
+
+test('BM25 favors rare terms and concise evidence over repeated filler', async context =>
+  withAccount({ userId: 'recall-test', coreBaseUrl: 'http://localhost:40011', key: accountKey('http://localhost:40011', 'recall-test') }, async () => {
+    const { services } = await fixture(context)
+    const scope = { scopeType: 'agent_character' as const, scopeKey: '11' }
+    const rare = services.memories.create(scope, 'ESP32')
+    const short = services.memories.create(scope, 'sensor')
+    const long = services.memories.create(scope, 'sensor ' + 'other '.repeat(80))
+    for (let i = 0; i < 10; i++) services.memories.create(scope, 'sensor sensor sensor ' + i)
+    const rows = services.memories.recallCandidates(scope)
+    assert.equal(selectMemories(rows, 'ｅｓｐ３２ sensor')[0]!.id, rare.id)
+    assert.equal(selectMemories([long, short], 'sensor')[0]!.id, short.id)
+  }))

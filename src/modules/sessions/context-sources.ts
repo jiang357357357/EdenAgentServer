@@ -1,7 +1,6 @@
 import { characterIdentity } from '../../model-prompts/character-identity.ts'
 import type { JsonValue } from '@eden/api'
-import { SESSION_SYSTEM_RULES } from '../../model-prompts/session.ts'
-import { ACTOR_SYSTEM_RULES } from '../../model-prompts/actors.ts'
+import { SESSION_HOST_RULES, SESSION_SYSTEM_RULES } from '../../model-prompts/session.ts'
 import { ATTACHMENT_HISTORY_RULES } from '../../model-prompts/runtime-context.ts'
 
 const object = (value: JsonValue | undefined): Record<string, JsonValue> => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
@@ -29,8 +28,8 @@ const previousActorHeader = [
   '使用 read_attachment 列出并读取当前输入附带的文件。', '',
 ].join('\n')
 const historicalHeaders = [SESSION_SYSTEM_RULES + '\n' + ATTACHMENT_HISTORY_RULES + '\n',
-  ACTOR_SYSTEM_RULES + '\n' + ATTACHMENT_HISTORY_RULES + '\n',
-  SESSION_SYSTEM_RULES + '\n', ACTOR_SYSTEM_RULES + '\n', previousPermissionHeader, previousContactHeader,
+  SESSION_HOST_RULES + '\n' + ATTACHMENT_HISTORY_RULES + '\n',
+  SESSION_SYSTEM_RULES + '\n', SESSION_HOST_RULES + '\n', previousPermissionHeader, previousContactHeader,
   historicalChineseSessionHeader, historicalChineseActorHeader, previousSessionHeader, previousActorHeader]
   .sort((left, right) => right.length - left.length)
 

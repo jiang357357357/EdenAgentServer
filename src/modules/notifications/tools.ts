@@ -6,7 +6,7 @@ import type { PermissionService } from '../permissions/index.ts'
 import type { DesktopReminderRepository } from './repository.ts'
 import { toolDescription } from '../../model-prompts/tool-descriptions.ts'
 
-export function desktopReminderTools(repository: DesktopReminderRepository, permissions: PermissionService, sessionId: string, turnId: string): RuntimeTool[] {
+export function desktopReminderTools(repository: DesktopReminderRepository, permissions: PermissionService, sessionId: string, turnId: string, actorId?: string | number): RuntimeTool[] {
   return [{ name: 'show_desktop_reminder', revision: 'eden.desktop-reminder.v1', executionMode: 'sequential',
     description: toolDescription('show_desktop_reminder'),
     parameters: toJson(z.toJSONSchema(desktopReminderCreateSchema)) as Record<string, JsonValue>,
@@ -14,7 +14,7 @@ export function desktopReminderTools(repository: DesktopReminderRepository, perm
       const input = desktopReminderCreateSchema.parse(raw)
       await permissions.request({ ...context, sessionId, turnId }, 'desktop.notify', sessionId, toJson(input))
       context.signal.throwIfAborted()
-      return toJson(repository.create(sessionId, turnId, input, `tool:${sessionId}:${turnId}:${context.callId}`))
+      return toJson(repository.create(sessionId, turnId, input, `tool:${sessionId}:${turnId}:${context.callId}`, actorId))
     },
   }, { name: 'get_desktop_reminder', revision: 'eden.desktop-reminder.v1', executionMode: 'sequential',
     description: toolDescription('get_desktop_reminder'),

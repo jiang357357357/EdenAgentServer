@@ -26,7 +26,10 @@ export class DouyinSessions {
       if (saved.status !== 'active' || !author || typeof author !== 'object' || Array.isArray(author)
         || String(author.characterId) !== String(input.character_id))
         throw new Error('抖音会话的角色绑定已变化，请重新保存角色')
-      return saved.id
+      if (!saved.archived) return saved.id
+      if (this.sessions.isRunning(saved.id) || this.database.connection.prepare(
+        "SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running','held') LIMIT 1").get(saved.id))
+        throw new Error('请等待当前抖音任务结束后再切换会话')
     }
     const token = await acquireMonServiceToken(this.identity, this.signal)
     const client = new MonClient(this.identity.coreBaseUrl, token)
@@ -41,8 +44,15 @@ export class DouyinSessions {
     try {
       await this.mon.catalog({ sessionId: session.id, coreBaseUrl: this.identity.coreBaseUrl, coreToken: token, serviceCredential: true })
       this.signal.throwIfAborted()
-      this.database.connection.prepare('INSERT INTO douyin_conversations VALUES(?,?,?,?,?,?)')
-        .run(input.user_id, input.account_id, input.kind, input.target_id, input.binding_id, session.id)
+      const scope = [input.user_id, input.account_id, input.kind, input.target_id, input.binding_id]
+      if (row) {
+        const updated = this.database.connection.prepare(`UPDATE douyin_conversations SET session_id=?
+          WHERE user_id=? AND account_id=? AND kind=? AND target_id=? AND binding_id=? AND session_id=?`)
+          .run(session.id, ...scope, String(row.session_id))
+        if (updated.changes !== 1) throw new Error('抖音会话绑定已变化')
+      } else {
+        this.database.connection.prepare('INSERT INTO douyin_conversations VALUES(?,?,?,?,?,?)').run(...scope, session.id)
+      }
       return session.id
     } catch (error) {
       await withAccount(account, () => this.sessions.endSession(session.id, 'closed'))

@@ -13,7 +13,10 @@ const child = new Set(['send_parent_message', 'read_agent_messages'])
 
 export function defaultTool(tool: RuntimeTool, profile: string, hasWorkspace: boolean, sourceChannel?: SessionSourceChannel): boolean {
   if (tool.source !== 'builtin') return false
+  if (tool.name === 'attach_session_file') return hasWorkspace && profile === 'user_chat' && sourceChannel === 'app'
   if (tool.name === 'switch_assistant') return profile === 'user_chat' && sourceChannel === 'app'
+  if (profile === 'user_chat' && sourceChannel === 'esp32' &&
+    ['list_esp32_devices', 'control_esp32_device', 'get_esp32_command_status', 'desktop_launch', 'desktop_observe', 'desktop_window', 'desktop_click', 'desktop_scroll', 'desktop_key', 'desktop_type'].includes(tool.name)) return true
   if (common.has(tool.name)) return true
   if (hasWorkspace && workspace.has(tool.name)) return true
   if (profile === 'self_awake') return awake.has(tool.name)

@@ -7,7 +7,7 @@ export function connectorPluginGuide() {
     package: 'package/plugin.json：包含 schemaVersion=1、id/name/description/version、components.runtimes=[{id,kind:"connector",manifest:"connector.json"}] 和 permissions。package/connector.json：包含 runtime="node"、entrypoints.node={path:"worker/main.mjs",args:[]}、id/name/description/icon/version、settingsSchema、permissions、events/queries/actions。',
     sessionBinding: '业务设置按 settingsSchema.properties 严格校验。boundSessionId 和 selfAwakeOnEvent 由宿主保留，无需在清单中声明；创建时自动绑定当前会话，需要事件触发时可设置 selfAwakeOnEvent=true。拥有会话可经审批共享给同账号其他活动应用会话。安装包不会创建或连接实例。',
     build: '优先调用 build_connector_plugin({source:<源码目录>,output:<尚不存在的工作区目录>})，由宿主提供连接器 SDK 并打包依赖及 package 文件；构建需审批，不覆盖现有输出。源码开发环境也可使用 node Script/Project/package_connector.mjs --source <source-root> <built-package-root>。旧客户制品可能没有新工具，不能假定它已更新；仅需独立本地业务后端时可选择 backends 的 MCP stdio 协议。',
-    ui: '可在同一 package/plugin.json 同时声明 components.runtimes 中的连接器和 components.ui 中的界面，并将 UI 文件放入 package 目录参与构建。组合开发和实例绑定流程见内置技能 eden-ui-development；当前 UI SDK 及模板以 manage_ui_plugins.describe 为准。',
+    ui: '可在同一 package/plugin.json 同时声明 components.runtimes 中的连接器和 components.ui 中的界面，并将 UI 文件放入 package 目录参与构建。组合开发和实例绑定流程见内置技能 ui-development；当前 UI SDK 及模板以 manage_ui_plugins.describe 为准。',
     backends: JSON.stringify(pluginBackendGuide()),
     test: '使用 WorkerFrameReader/encodeWorkerFrame 和宿主进程运行器编写 node:test。覆盖 initialize/health/query/execute/event/shutdown、分段帧、错误身份、取消和资源拒绝场景；夹具使用临时目录。',
     workflow: '编写源码和清单；构建；inspect({path:built-package-root})；在当前回合用检查结果中的包 id 执行 install({id})；manage_plugin_grants 读取并申请包权限；enable({id})；manage_connector_instances 的 catalog、create、authorize、connect 和 status 配置当前会话的实例。各审批和版本校验由宿主执行。安装、授权、实例启动和业务操作成功是不同状态。',

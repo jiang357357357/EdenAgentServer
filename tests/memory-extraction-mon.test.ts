@@ -1,3 +1,4 @@
+import { MemoryExtractionRepository } from '../src/modules/memories/index.ts'
 import { test } from './fixtures/mon-test-account.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -16,9 +17,14 @@ async function until(check: () => boolean) {
 }
 
 test('Mon multi-actor extraction uses each accepted actor model and keeps candidates and approvals in its character scope', async context => {
+  // Advance only the scheduler clock past the idle threshold.
+  context.mock.method(MemoryExtractionRepository.prototype, 'schedulerNow', () => {
+    return Date.now() + 6 * 60 * 60 * 1000
+  })
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-memory-mon-'))
   const db = new EdenDatabase(':memory:', 'mon')
   const services = createServices(db, loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: root }))
+  services.permissions.setAutomaticMemory(false)
   const director = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' }])
   const first = await recordedModel([{ text: 'FIRST_PUBLIC_REPLY' }, { text: '{"memories":[{"kind":"fact","content":"FIRST_CANDIDATE","confidence":0.95}]}' }])
   const second = await recordedModel([{ text: 'SECOND_PUBLIC_REPLY' }, { text: '{"memories":[{"kind":"fact","content":"SECOND_CANDIDATE","confidence":0.95}]}' }])

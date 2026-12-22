@@ -1,3 +1,4 @@
+import { invalidateInbox } from '../../foundation/inbox-events.ts'
 import { recordFilter } from '../accounts/index.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -15,6 +16,7 @@ export class MemoNotifications {
     if (!this.database.inTransaction) throw new Error('Memo notification requires an owning transaction')
     this.database.connection.prepare(`INSERT INTO memo_notifications(id,memo_id,job_id,memo_json,created_at)
       VALUES(?,?,?,?,?) ON CONFLICT(job_id) DO NOTHING`).run(randomUUID(), memo.id, jobId, JSON.stringify(memo), Date.now())
+    invalidateInbox(this.database)
   }
   list(limit = 80) {
     const count = memoListSchema.parse({ limit }).limit
@@ -27,6 +29,7 @@ export class MemoNotifications {
     z.uuid().parse(id)
     const result = this.database.connection.prepare(`UPDATE memo_notifications SET read_at=COALESCE(read_at,?) WHERE ${recordFilter(this.database, 'memo', 'memo_id')} AND id=?`).run(Date.now(), id)
     if (result.changes !== 1) throw new Error('Memo notification not found')
+    invalidateInbox(this.database)
     return toJson({ id, acknowledged: true })
   }
 }

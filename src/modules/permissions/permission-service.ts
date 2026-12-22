@@ -6,6 +6,21 @@ import type { PermissionContext, PermissionRequest, PermissionEventSink } from '
 import { PermissionRepository } from './permission-repository.ts'
 import { createDeadline, DeadlineExceeded } from '../../foundation/deadline.ts'
 
+function characterWrite(request: PermissionRequest) {
+  return request.capability === 'memory.write' && (request.resource.startsWith('memory-extraction:') ||
+    (request.resource.startsWith('character:') && request.resource.includes(':memory:')))
+}
+
+function deviceRestart(request: PermissionRequest) {
+  const d = request.details
+  return request.capability === 'device.control' && !!d && typeof d === 'object' && !Array.isArray(d)
+    && d.action === 'device.set' && d.setting === 'restart'
+}
+
+function onceOnly(request: PermissionRequest) {
+  return deviceRestart(request) || characterWrite(request) || request.capability === 'contact.qq' && request.resource === 'qq-friend-file'
+}
+
 interface Waiter { resolve(): void; reject(error: Error): void }
 
 export class PermissionService {
@@ -32,7 +47,7 @@ export class PermissionService {
     context.assertCurrent?.()
     const channel = this.database.connection.prepare('SELECT source_channel FROM session_classification WHERE session_id=?')
       .get(context.sessionId)?.source_channel
-    if (channel !== 'qq') return this.requestWithIdNow(context, capability, resource, details, false)
+    if (channel !== 'qq') return this.requestWithIdNow(context, capability, resource, details, false, channel === 'esp32' || channel === 'core_call')
     const release = await this.waitForQqApprovalSlot(context.sessionId, context.signal)
     try {
       context.signal.throwIfAborted()
@@ -72,12 +87,24 @@ export class PermissionService {
   }
 
   private async requestWithIdNow(context: PermissionContext, capability: string, resource: string,
-    details: JsonValue, qqChannel: boolean): Promise<string> {
+    details: JsonValue, qqChannel: boolean, externalVoice = false): Promise<string> {
     const request: PermissionRequest = { id: randomUUID(), sessionId: context.sessionId, turnId: context.turnId,
       operationId: `${context.turnId}:${context.callId}`, capability, resource, details, state: 'pending', createdAt: Date.now() }
-    // QQ uses its own per-conversation mode; app grants do not cross channels.
-    if (qqChannel ? this.modeStore.allowsQq(context.sessionId, capability, context.turnId)
-      : this.modeStore.allows(capability) || this.repository.granted(request)) request.state = 'allowed'
+    const data = details && typeof details === 'object' && !Array.isArray(details) ? details : undefined
+    const memory = characterWrite(request)
+    const app = memory && this.database.connection.prepare(
+      "SELECT 1 FROM session_classification WHERE session_id=? AND source_channel='app' AND purpose='user_chat'"
+    ).get(context.sessionId)
+    if (app) {
+      const automatic = resource.startsWith('memory-extraction:')
+        ? Array.isArray(data?.candidates) && resource === `memory-extraction:${data.jobId}`
+        : data?.action === 'remember_memory' || data?.action === 'update_memory'
+      if (automatic && this.automaticMemory()) request.state = 'allowed'
+    }
+    // An external microphone cannot inherit desktop takeover. Keep explicit session grants.
+    if (!app && !deviceRestart(request) && !(memory && data?.action === 'forget_memory') &&
+      !(capability === 'contact.qq' && resource === 'qq-friend-file') && (qqChannel ? this.modeStore.allowsQq(context.sessionId, capability, context.turnId)
+      : (!externalVoice && this.modeStore.allows(capability)) || this.repository.granted(request))) request.state = 'allowed'
     const event = this.repository.insert(request)
     if (request.state === 'allowed') { this.repository.events.publish(event); context.assertCurrent?.(); return request.id }
     if (!this.interactiveApprovalAvailable(context.sessionId)) {
@@ -114,6 +141,9 @@ export class PermissionService {
     return request.id
   }
 
+  automaticMemory() { return this.modeStore.automaticMemory() }
+  setAutomaticMemory(enabled: boolean) { return this.modeStore.setAutomaticMemory(enabled) }
+
   mode(): PermissionMode { return this.modeStore.read() }
 
   setMode(mode: PermissionMode): PermissionMode { return this.modeStore.set(mode) }
@@ -129,6 +159,7 @@ export class PermissionService {
   resolve(id: string, allowed: boolean, deniedState = 'denied', persistGrant = false, message: string | null = null): void {
     const request = this.find(id)
     if (request.state !== 'pending') throw new Error('Permission request already resolved')
+    if (persistGrant && onceOnly(request)) throw new Error(deviceRestart(request) ? '设备重启仅允许本次授权' : characterWrite(request) ? '记忆操作仅允许本次授权' : '发送好友附件仅允许本次授权')
     if (persistGrant && !allowed) throw new Error('Only an allowed request can create a grant')
     const event = this.repository.finish(request, allowed ? 'allowed' : deniedState, persistGrant, message)
     const waiter = this.pending.get(id)

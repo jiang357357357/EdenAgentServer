@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { ServerConfig } from "../../bootstrap/config.ts"
 import type { AccountRuntimes } from "../../bootstrap/account-runtimes.ts"
+import { voiceChannelPath } from './voice-channel.ts'
 import { douyinChannelPaths } from './douyin-channel.ts'
 import { MobileSessionsHttp, mobileSessionsPath } from './mobile-sessions.ts'
 import { qqChannelPaths } from './qq-channel.ts'
@@ -24,7 +25,7 @@ export class AccountHttp {
       selfAwake = selfAwakePaths.has(url),
       qqChannel = qqChannelPaths.has(url),
       mobileSessions = url === mobileSessionsPath,
-      internal = selfAwake || qqChannel || douyinChannelPaths.has(url)
+      internal = selfAwake || qqChannel || url === voiceChannelPath || douyinChannelPaths.has(url)
     if (!blob && !internal && !mobileSessions) return false
     if (this.closing || this.tasks.size >= 64) {
       this.reject(response, 503)
@@ -99,7 +100,8 @@ export class AccountHttp {
     return true
   }
   private dispatchInternal(runtime: ReturnType<AccountRuntimes['defaultRuntime']>, request: IncomingMessage, response: ServerResponse, qqChannel: boolean) {
-    if (douyinChannelPaths.has(request.url ?? '')) runtime.douyinChannelHttp.handle(request, response)
+    if (request.url === voiceChannelPath) runtime.voiceChannelHttp.handle(request, response)
+    else if (douyinChannelPaths.has(request.url ?? '')) runtime.douyinChannelHttp.handle(request, response)
     else if (qqChannel) runtime.qqChannelHttp.handle(request, response)
     else runtime.selfAwakeHttp.handle(request, response)
   }

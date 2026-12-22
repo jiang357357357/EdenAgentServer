@@ -6,7 +6,7 @@ import { generateCallGreeting } from './call-greeting.ts'
 
 const callLifetime = 30 * 60_000
 const maxCalls = 32
-type CallOwner = 'desktop' | `mobile:${string}`
+type CallOwner = 'desktop' | `mobile:${string}` | `esp32:${string}` | `core_call:${string}`
 type Accepted = ReturnType<SessionService['start']>
 type Call = { sessionId: string; owner: CallOwner; expiresAt: number;
   greeting?: { controller: AbortController; answer: VoiceCallAnswer };
@@ -32,35 +32,35 @@ export class VoiceCallService {
     private readonly models: Pick<ModelService, 'resolve' | 'resolveActorModel'>) {}
 
   configuration(sessionId: string, callId?: string, owner: CallOwner = 'desktop') {
-    const participant = this.session(sessionId, true).participants[0]
+    const participant = this.session(sessionId, owner).participants[0]
     if (callId) this.assertAnswered(this.call(sessionId, callId, owner))
     const value = participantRecord(participant)
     return { stt_config: configId(value.sttConfigId), tts_config: configId(value.ttsConfigId) }
   }
 
-  open(sessionId: string, callId: string, owner: CallOwner = 'desktop', awaitAnswer = false) {
-    const session = this.session(sessionId, owner !== 'desktop')
+  open(sessionId: string, callId: string, owner: CallOwner = 'desktop', awaitAnswer = false, opening?: string) {
+    const session = this.session(sessionId, owner)
     this.expire()
     const existing = this.calls.get(callId)
     if (existing) this.call(sessionId, callId, owner)
     else {
       if (this.calls.size >= maxCalls) throw new VoiceCallRejected(429, '语音通话服务忙碌')
       const call: Call = { sessionId, owner, expiresAt: Date.now() + callLifetime }
-      if (awaitAnswer) this.ring(call, session.participants, session.runtimeOrigin === 'local')
+      if (awaitAnswer) this.ring(call, session.participants, session.runtimeOrigin === 'local', opening)
       this.calls.set(callId, call)
     }
     return { callId }
   }
 
   answer(sessionId: string, callId: string, owner: CallOwner = 'desktop'): VoiceCallAnswer {
-    this.session(sessionId, owner !== 'desktop')
+    this.session(sessionId, owner)
     const greeting = this.call(sessionId, callId, owner).greeting
     if (!greeting) throw new VoiceCallRejected(409, '此通话没有拨号记录，请重新拨打')
     return greeting.answer
   }
 
   submit(sessionId: string, callId: string, requestId: string, text: string, environment: JsonValue | undefined, owner: CallOwner = 'desktop') {
-    this.session(sessionId, owner !== 'desktop')
+    this.session(sessionId, owner)
     const call = this.call(sessionId, callId, owner)
     const greeting = this.assertAnswered(call)
     if (call.last?.requestId === requestId) {
@@ -77,7 +77,7 @@ export class VoiceCallService {
   }
 
   speechTurn(sessionId: string, callId: string, owner: CallOwner, inputId: string) {
-    const participant = this.session(sessionId, true).participants[0]
+    const participant = this.session(sessionId, owner).participants[0]
     const call = this.call(sessionId, callId, owner)
     this.assertAnswered(call)
     const last = call.last
@@ -97,12 +97,12 @@ export class VoiceCallService {
 
   close(): void { for (const [id, call] of this.calls) this.remove(id, call) }
 
-  private ring(call: Call, participants: JsonValue[], local: boolean): void {
+  private ring(call: Call, participants: JsonValue[], local: boolean, opening?: string): void {
     const { sessionId } = call
     if (this.sessions.isRunning(sessionId)) throw new VoiceCallRejected(409, '会话正在回复，请稍后拨打')
     const people = participants.map(participantRecord)
     const participant = people.find(person => configId(person.ttsConfigId) !== null) ?? people[0] ?? {}
-    const tts = local ? 0 : configId(participant.ttsConfigId)
+    const tts = local || call.owner.startsWith('esp32:') || call.owner.startsWith('core_call:') ? 0 : configId(participant.ttsConfigId)
     if (tts === null) throw new VoiceCallRejected(409, '接听角色尚未配置语音合成')
     const assistant = participant.actorId
     const model = people.length > 1 && (typeof assistant === 'number' || typeof assistant === 'string')
@@ -114,7 +114,7 @@ export class VoiceCallService {
     const deadline = AbortSignal.timeout(45_000)
     const signal = AbortSignal.any([controller.signal, deadline])
     void this.sessions.runIdleAction(sessionId, signal, combined =>
-      generateCallGreeting(this.sessions.repository, sessionId, participant, model, tts, combined), { reportBusy: false }).then(answer => {
+      generateCallGreeting(this.sessions.repository, sessionId, participant, model, tts, combined, opening), { reportBusy: false }).then(answer => {
       if (!controller.signal.aborted) greeting.answer = answer
     }).catch(error => {
       if (controller.signal.aborted) return
@@ -136,11 +136,12 @@ export class VoiceCallService {
     this.calls.delete(id)
   }
 
-  private session(sessionId: string, mobile: boolean) {
+  private session(sessionId: string, owner: CallOwner) {
+    const channel = owner.startsWith('esp32:') ? 'esp32' : owner.startsWith('core_call:') ? 'core_call' : 'app'
     const session = this.sessions.repository.read(sessionId)
-    if (session.status !== 'active' || session.archived || session.purpose !== 'user_chat' || session.sourceChannel !== 'app')
+    if (session.status !== 'active' || session.archived || session.purpose !== 'user_chat' || session.sourceChannel !== channel)
       throw new VoiceCallRejected(404, '此会话无法开启语音通话')
-    if (mobile && session.participants.length !== 1)
+    if (owner !== 'desktop' && session.participants.length !== 1)
       throw new VoiceCallRejected(409, session.participants.length === 0 ? '当前会话没有可通话的角色' : '手机语音通话目前只支持单角色会话')
     return session
   }

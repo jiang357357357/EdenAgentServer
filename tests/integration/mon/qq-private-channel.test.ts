@@ -18,7 +18,9 @@ import { accountKey, withAccount } from '../../../src/modules/accounts/index.ts'
 import { QqChannelBridge } from '../../../src/modules/qq-channel/bridge.ts'
 import { qqFileTool } from '../../../src/modules/qq-channel/file-tool.ts'
 import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repository.ts'
-import { claimGroupFixture } from './qq-shared-support.ts'
+import { claimGroupFixture, account as sharedAccount, identity as sharedIdentity, sharedFixture } from './qq-shared-support.ts'
+import { mockSharedCatalog } from './qq-shared-catalog.ts'
+import { sessionRoutes } from '../../../src/transport/rpc/session.routes.ts'
 
 const identity = { coreBaseUrl: 'https://core.example', userId: '7', secret: 'test-only' }
 const contact = { user_id: '7', bot_qq: '111111', contact_qq: '222222' }
@@ -98,7 +100,44 @@ test('private bridge keeps staging transactional, deduplicates input and refuses
   assert.equal((await f.bridge.submit(input) as { input_id: string }).input_id, first.input_id)
   await assert.rejects(f.bridge.submit({ ...input, text: '另一个问题' }), /different content/)
   await assert.rejects(f.bridge.submit({ ...input, message_id: 'text-2', character_id: 3 }), /current QQ turn/)
+  withAccount(account, () => f.repository.setArchived(first.session_id, true))
+  assert.equal((await f.bridge.submit(input) as typeof first).input_id, first.input_id)
+  await assert.rejects(f.bridge.submit({ ...input, message_id: 'text-2' }), /current QQ turn/)
   assert.equal(f.database.connection.prepare('SELECT COUNT(*) AS n FROM inputs').get()?.n, 1)
+})
+
+test('archived QQ private chats rotate once on new delivery and preserve old turns', async t => {
+  const f = await sharedFixture([{ text: '旧私聊回答' }, { text: '新私聊回答' }, { text: '继续' }])
+  mockSharedCatalog(t, f.model.config)
+  const bridge = new QqChannelBridge(sharedIdentity, f.database, f.sessions, { catalog: async () => {} } as unknown as MonBindingService,
+    new PermissionService(f.database, f.repository.events), {} as BlobService, {} as AttachmentService)
+  t.after(async () => { await bridge.close(); await f.close() })
+  const input = { ...contact, schema_version: 'qq-turn.v4', character_id: 2 }
+  const send = async (message_id: string, text: string) => {
+    const accepted = await bridge.submit({ ...input, message_id, text, peer: { name: message_id === '1' ? '旧昵称' : '新昵称' } }) as { session_id: string; input_id: string }
+    await f.sessions.waitForIdle(accepted.session_id)
+    return accepted
+  }
+  const old = await send('1', '旧私聊问题')
+  withAccount(sharedAccount, () => f.repository.setArchived(old.session_id, true))
+  assert.equal((await send('1', '旧私聊问题')).input_id, old.input_id)
+  const next = await send('2', '新问题')
+  assert.notEqual(next.session_id, old.session_id)
+  const list = await withAccount(sharedAccount, () => sessionRoutes(f.sessions)['session.list']!({ sourceChannel: 'qq' })) as { id: string; channelPeer: unknown }[]
+  assert.deepEqual(list.find(item => item.id === old.session_id)?.channelPeer,
+    { accountId: contact.bot_qq, targetId: contact.contact_qq, name: '旧昵称' })
+  assert.deepEqual(list.find(item => item.id === next.session_id)?.channelPeer,
+    { accountId: contact.bot_qq, targetId: contact.contact_qq, name: '新昵称' })
+  assert.doesNotMatch(JSON.stringify(f.model.requests[1]), /新昵称/)
+  const status = { ...contact, input_id: old.input_id }
+  assert.equal((bridge.status(status) as { text: string }).text, '旧私聊回答')
+  assert.throws(() => bridge.status({ ...status, contact_qq: '222223' }), /not found/)
+  assert.equal(withAccount(sharedAccount, () => f.repository.read(old.session_id)).archived, true)
+  assert.doesNotMatch(JSON.stringify(f.model.requests[1]), /旧私聊/)
+  assert.equal((await send('1', '旧私聊问题')).input_id, old.input_id)
+  withAccount(sharedAccount, () => f.repository.setArchived(old.session_id, false))
+  assert.equal((await send('3', '接着说')).session_id, next.session_id)
+  assert.match(JSON.stringify(f.model.requests[2]), /新私聊回答/)
 })
 
 test('private status preserves final text, tool/approval/file updates and restricts file retrieval to its contact', async t => {

@@ -6,6 +6,8 @@ import type { PermissionService } from '../../modules/permissions/index.ts'
 
 export function permissionRoutes(permissions: PermissionService): Record<string, (value: JsonValue) => JsonValue | Promise<JsonValue>> {
   const handlers: Record<string, (value: JsonValue) => JsonValue | Promise<JsonValue>> = {
+    'permission.memory.get': () => ({ enabled: permissions.automaticMemory() }),
+    'permission.memory.set': value => ({ enabled: permissions.setAutomaticMemory(rpcMethods['permission.memory.set'].params.parse(value).enabled) }),
     'permission.mode.get': () => ({ mode: permissions.mode() }),
     'permission.mode.set': value => ({ mode: permissions.setMode(permissionModeInfoSchema.parse(value).mode) }),
     'permission.list': value => toJson(permissions.list(permissionListSchema.parse(value).sessionId ?? undefined).map(item => ({ ...item, request: item.details }))),

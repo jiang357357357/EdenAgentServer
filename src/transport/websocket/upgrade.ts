@@ -1,4 +1,5 @@
 import { maintenanceActive } from '../../modules/maintenance/index.ts'
+import { deviceRoutes } from '../rpc/device.routes.ts'
 import { pluginUiRoutes } from '../rpc/plugin-ui.routes.ts'
 import { AccountConnection, AccountAuthentication, withAccount } from "../../modules/accounts/index.ts"
 import { timingSafeEqual } from "node:crypto"
@@ -11,6 +12,7 @@ import type { RuntimeScope } from "../../bootstrap/runtime-scope.ts"
 import { RpcRouter, type RpcRoute } from "../rpc/router.ts"
 import { sessionRoutes } from "../rpc/session.routes.ts"
 import { AccountEventDelivery } from "./account-event-delivery.ts"
+import { observeInbox } from "../../foundation/inbox-events.ts"
 import { reminderEventNotifier } from "./reminder-event-notifier.ts"
 import { sendWebsocketEvent } from "./event-sender.ts"
 import { assertSessionChannel } from "./session-channel.ts"
@@ -139,6 +141,7 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
     closeBrowserHost = browserHost?.close
     const handlers: Record<string, RpcRoute> = browserHost ? browserHostRoutes(browserHost) :
       { ...sessionRoutes(runtime.services.sessions, lifetime.signal), ...runtime.routes,
+        ...(account && !sessionId ? deviceRoutes(token) : {}),
         ...pluginUiRoutes(runtime.services.pluginUi, lifetime.signal) }
     const routes = Object.fromEntries(
       Object.entries(handlers).map(([method, handler]) => [
@@ -183,10 +186,19 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
     const discovered = new Set<string>()
     const notifyReminder = reminderEventNotifier(config.origin, () => delivery.refresh(),
       () => initialized && !lifetime.signal.aborted, send)
-    unsubscribe = runtime.services.repository.events.subscribe((event) => {
+    const changed = () => {
+      if (!initialized || lifetime.signal.aborted) return
+      void delivery.refresh().then(() => {
+        if (initialized && !lifetime.signal.aborted)
+          send({ jsonrpc: "2.0", method: "inbox.changed", params: { runtimeOrigin: config.origin } })
+      }).catch(() => {})
+    }
+    const stopInbox = input.eventMode === "discovery" ? observeInbox(runtime.services.repository.database, changed) : undefined
+    const stopEvents = runtime.services.repository.events.subscribe((event) => {
       if (!initialized || (sessionId && event.sessionId !== sessionId)) return
       if (input.eventMode === "reminders") { notifyReminder(event); return }
       if (input.eventMode !== "discovery") { delivery.publish(event); return }
+      if (event.kind.startsWith("desktop.reminder.") || ["turn.completed","turn.failed","input.interrupted","session.archive_updated","session.deleted"].includes(event.kind)) changed()
       if (discovered.has(event.sessionId) && !['turn.started', 'input.queued', 'permission.requested',
         'question.requested', 'media.requested', 'workspace.changed', 'session.archive_updated', 'session.pin_updated'].includes(event.kind)) return
       discovered.add(event.sessionId)
@@ -198,6 +210,7 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
         } })
       }).catch(() => {}) // AccountEventDelivery owns authentication failure and connection closure.
     })
+    unsubscribe = () => { stopInbox?.(); stopEvents() }
     beginEvents = () => {
       if (sessionId && firstSequence !== undefined) withAccount(runtime.config.account, () => {
         delivery.replay(sessionId, firstSequence, String(runtime.services.repository.events.latestSequence(sessionId)))

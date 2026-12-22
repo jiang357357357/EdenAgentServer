@@ -27,6 +27,7 @@ async function fixture(context: test.TestContext, wait = false, failCapture = fa
   const inputs = new InputRepository(db, sessions.events)
   const jobs = new MemoryExtractionRepository(db)
   const permissions = new PermissionService(db, sessions.events)
+  permissions.setAutomaticMemory(false)
   const captureFailure = new Error('capture disk failure')
   const runner = new MemoryExtractionRunner(jobs, new MemoryExtractionCommitRepository(db), permissions, {
     async resolve() { return model.config },
@@ -154,4 +155,66 @@ test('real queue shutdown drains approval and leaves unstarted source jobs queue
     assert.deepEqual(f.memories.search(f.scope), [])
     assert.deepEqual(failures, [])
   } finally { await queue.close() }
+})
+
+test('active chats never trigger by count; idle history shares a request and keeps exact evidence', async context => {
+  const db = new EdenDatabase(':memory:', 'local')
+  const model = await recordedModel([{ text: JSON.stringify({ memories: [
+    { kind: 'preference', content: 'Likes tea', turn: 11, basis: 'user_statement', sourceQuote: 'prefer tea', confidence: 0.98 },
+    { kind: 'fact', content: 'Wrong turn', turn: 3, basis: 'user_statement', sourceQuote: 'prefer tea', confidence: 0.98 },
+  ] }) }])
+  const sessions = new SessionRepository(db, 'local')
+  const inputs = new InputRepository(db, sessions.events)
+  const jobs = new MemoryExtractionRepository(db)
+  const permissions = new PermissionService(db, sessions.events)
+  const writes: unknown[] = []
+  const runner = new MemoryExtractionRunner(jobs, new MemoryExtractionCommitRepository(db), permissions, {
+    batch: true, async resolve() { return model.config }, async record() {},
+    async bank(_, actor, character, body) {
+      assert.equal(actor, '1')
+      assert.equal(character, '11')
+      writes.push(body)
+      return { ids: [875] }
+    },
+  })
+  context.after(async () => { await runner.close(); await model.close(); db.close() })
+  const participants = [{ actorId: 1, characterId: 11 }]
+  const session = sessions.create('Batch', participants)
+  const entries = Array.from({ length: 12 }, (_, index) => {
+    inputs.enqueue(session.id, index === 11 ? 'I prefer tea' : 'hello ' + index, 'source' + index,
+      { participants, model: { id: 'fixture' } })
+    const input = inputs.claim(session.id)!
+    sessions.events.append(session.id, input.turnId, 'agent.message_end', { message: { role: 'assistant', content: 'reply' } })
+    inputs.finish(input)
+    const job = jobs.schedule(input.id)!
+    assert.equal(jobs.due().items.length, 0)
+    return job
+  })
+  const last = Number(db.connection.prepare('SELECT max(updated_at) AS ts FROM turns').get()!.ts)
+  const deadline = last + 6 * 60 * 60 * 1000
+  assert.equal(jobs.due('0', 1, deadline - 1).items.length, 0)
+  assert.deepEqual(jobs.due('0', 1, deadline).items.map(x => x.id), [entries[0]!.id])
+  // A new turn arriving between scan and claim vetoes the entire batch.
+  context.mock.method(jobs, 'schedulerNow', () => deadline + 1000)
+  inputs.enqueue(session.id, 'new input', 'later', { participants, model: { id: 'other' } })
+  assert.equal(jobs.due().items.length, 0)
+  assert.deepEqual(await runner.run(entries[0]!.id, new AbortController().signal), [])
+  assert.equal(model.requests.length, 0)
+  const latest = inputs.claim(session.id)!
+  assert.equal(jobs.due().items.length, 0)
+  inputs.finish(latest)
+  db.connection.prepare('UPDATE turns SET updated_at=? WHERE id=?').run(last + 500, latest.turnId)
+  assert.equal(jobs.due('0', 1, deadline).items.length, 0)
+  assert.equal(jobs.due().items.length, 1)
+  const pending = runner.run(entries[0]!.id, new AbortController().signal)
+  await pending
+  const approval = permissions.list()[0]!
+  assert.equal(approval.state, 'allowed')
+  assert.match(JSON.stringify(approval.details), /角色共享记忆/)
+  assert.equal(model.requests.length, 1)
+  assert.deepEqual(writes, [{ action: 'save', reference: entries[11]!.id, items: [
+    { kind: 'preference', content: 'Likes tea', confidence: 0.98 },
+  ] }])
+  assert.ok(entries.every(job => jobs.read(job.id).state === 'completed'))
+  assert.equal(db.connection.prepare('SELECT count(*) AS n FROM memories').get()!.n, 0)
 })

@@ -46,11 +46,11 @@ export class MemoryRepository {
     return record(row)
   }
 
-  search(scope: MemoryScope, query = '', limit = 20): MemoryRecord[] {
+  search(scope: MemoryScope, query = '', limit = 20, offset = 0): MemoryRecord[] {
     const parsed = memoryScopeSchema.parse(scope)
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || query.length > 1000) throw new Error('Invalid memory search bounds')
+    if (!Number.isInteger(offset) || offset < 0 || offset > 100000 || !Number.isInteger(limit) || limit < 1 || limit > 100 || query.length > 1000) throw new Error('Invalid memory search bounds')
     return this.database.connection.prepare(`SELECT * FROM memories WHERE ${recordFilter(this.database, 'memory', 'id')} AND scope_type=? AND scope_key=? AND instr(lower(content), lower(?)) > 0
-      ORDER BY updated_at DESC, id DESC LIMIT ?`).all(parsed.scopeType, parsed.scopeKey, query.trim(), limit).map(record)
+      ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`).all(parsed.scopeType, parsed.scopeKey, query.trim(), limit, offset).map(record)
   }
 
   recallCandidates(scope: MemoryScope): MemoryRecord[] {

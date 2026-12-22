@@ -5,7 +5,7 @@ import { withAccount, accountKey } from '../../../src/modules/accounts/index.ts'
 import { MemoryRepository, MemoryRecall, MemoryScopes } from '../../../src/modules/memories/index.ts'
 import { SessionRepository } from '../../../src/modules/sessions/index.ts'
 import { InputRepository } from '../../../src/modules/sessions/input/input-repository.ts'
-import type { MemoryRetriever } from '../../../src/modules/memories/index.ts'
+import type { CharacterBank } from '../../../src/modules/memories/character-bank.ts'
 
 const account = (id: string) => ({ userId: id, coreBaseUrl: 'http://localhost:40011', key: accountKey('http://localhost:40011', id) })
 const scope = { scopeType: 'agent_character' as const, scopeKey: '11' }
@@ -18,11 +18,11 @@ function fixture(context: test.TestContext) {
   const inputs = new InputRepository(db, sessions.events)
   inputs.enqueue(session.id, 'query', 'fixture', { participants: session.participants })
   const input = inputs.claim(session.id)!
-  const recall = (retrieve: MemoryRetriever) => new MemoryRecall(memories, new MemoryScopes(db), retrieve)
+  const recall = (retrieve?: CharacterBank) => new MemoryRecall(memories, new MemoryScopes(db), retrieve)
   return { db, sessions, session, memories, input, recall }
 }
 
-test('recall passes all owned candidates, excludes expiry, and injects only a verified matching excerpt', async context => withAccount(account('first'), async () => {
+test('recent overview excludes expired and foreign rows, old content stays searchable', async context => withAccount(account('first'), async () => {
   const f = fixture(context)
   const old = f.memories.create(scope, '背景。'.repeat(800) + '用户不吃辣。')
   for (let index = 0; index < 105; index++) f.memories.create(scope, `noise ${index}`)
@@ -30,13 +30,10 @@ test('recall passes all owned candidates, excludes expiry, and injects only a ve
   f.memories.create(scope, 'invalid expiry', 'fact', '', { validUntil: 'invalid' })
   f.memories.create({ ...scope, scopeKey: '22' }, 'other character')
   await withAccount(account('second'), async () => { f.memories.create(scope, 'other account') })
-  const result = await f.recall(async request => {
-    assert.equal(request.candidates.length, 106)
-    assert.ok(request.candidates.every(memory => !/expired|invalid expiry|other/.test(memory.content)))
-    return [{ id: old.id, similarity: 0.99, excerpt: '用户不吃辣。' }]
-  }).prompt(f.session.id, f.input.turnId, '晚餐')
-  assert.match(result, /用户不吃辣/)
-  assert.doesNotMatch(result, /背景/)
+  const result = await f.recall().prompt(f.session.id, f.input.turnId, '晚餐')
+  assert.match(result, /noise 104/)
+  assert.doesNotMatch(result, /expired|invalid expiry|other|背景/)
+  assert.equal(f.memories.search(scope, '用户不吃辣')[0]?.id, old.id)
   assert.match(f.memories.read(scope, old.id).content, /背景/)
 }))
 
@@ -46,19 +43,16 @@ test('changed and deleted candidates are rejected after asynchronous retrieval',
   const result = await f.recall(async () => {
     f.memories.update(scope, changed.id, changed.updatedAt, 'new content')
     f.memories.forget(scope, removed.id, removed.updatedAt)
-    return [{ id: changed.id, similarity: 1 }, { id: removed.id, similarity: 1 }]
+    return { items: [] }
   }).prompt(f.session.id, f.input.turnId, 'query')
-  assert.equal(result, '')
+  assert.match(result, /new content/)
+  assert.doesNotMatch(result, /old content|deleted content/)
 }))
 
-test('unavailable retrieval reports unavailable, weak retrieval returns empty, cancellation propagates', async context => withAccount(account('first'), async () => {
+test('shared outage keeps local overview and cancellation propagates', async context => withAccount(account('first'), async () => {
   const f = fixture(context)
-  const memory = f.memories.create(scope, 'PRIVATE_OLD_DIAGNOSTIC')
-  const failed = await f.recall(async () => { throw new Error('fixture timeout') }).prompt(f.session.id, f.input.turnId, 'query')
-  assert.match(failed, /暂时不可用/); assert.doesNotMatch(failed, /PRIVATE_OLD_DIAGNOSTIC/)
-  assert.equal(await f.recall(async () => []).prompt(f.session.id, f.input.turnId, 'query'), '')
-  const invalid = await f.recall(async () => [{ id: memory.id, similarity: 1, excerpt: 'fabricated content' }]).prompt(f.session.id, f.input.turnId, 'query')
-  assert.match(invalid, /暂时不可用/)
-  const controller = new AbortController()
-  await assert.rejects(f.recall(async () => { controller.abort(); return [] }).prompt(f.session.id, f.input.turnId, 'query', undefined, controller.signal), /abort/i)
+  f.memories.create(scope, 'local only')
+  const recall = f.recall(async () => { throw new Error('offline') })
+  assert.match(await recall.prompt(f.session.id, f.input.turnId, 'query'), /local only/)
+  await assert.rejects(recall.prompt(f.session.id, f.input.turnId, 'query', undefined, AbortSignal.abort()))
 }))

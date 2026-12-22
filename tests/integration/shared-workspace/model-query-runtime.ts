@@ -20,7 +20,7 @@ export async function exerciseSharedModelQueries(services: ReturnType<typeof cre
     { tool: 'read_shared_file', input: { path: 'skill-written.txt' } }, { text: '已读取并编辑共享资料。' }])
   try {
     services.permissions.setMode('takeover')
-    assert.ok(builtinSkillSnapshots().some(skill => skill.name === 'eden-shared-library'))
+    assert.ok(builtinSkillSnapshots().some(skill => skill.name === 'shared-library'))
     const audit = callbacks(), operations: string[] = []
     const runtime = createRuntime({ sessionId, systemPrompt: '', model: model.config,
       tools: [sharedWorkspaceTool(services.sharedWorkspace, sessionId),

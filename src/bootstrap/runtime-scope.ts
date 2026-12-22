@@ -17,7 +17,10 @@ import { pluginMarketRoutes } from "../transport/rpc/plugin-market.routes.ts"
 import { skillRoutes } from "../transport/rpc/skill.routes.ts"
 import { SelfAwakeHttp } from "../transport/http/self-awake.ts"
 import { QqChannelHttp } from "../transport/http/qq-channel.ts"
+import { VoiceChannelHttp } from "../transport/http/voice-channel.ts"
+import { VoiceChannelBridge } from "../modules/voice/channel.ts"
 import { DouyinChannelHttp } from "../transport/http/douyin-channel.ts"
+import { NotificationInbox } from "../modules/notifications/inbox.ts"
 import { notificationRoutes } from "../transport/rpc/notification.routes.ts"
 import { selfAwakeRoutes } from "../transport/rpc/self-awake.routes.ts"
 import { jobRoutes } from "../transport/rpc/job.routes.ts"
@@ -41,7 +44,6 @@ import { logDiagnostic } from '../modules/logging/index.ts'
 import { BlobHttp } from "../transport/http/blobs.ts"
 import { healthHandler } from "../transport/http/health.ts"
 import { memoryExtractionRoutes } from "../transport/rpc/memory-extraction.routes.ts"
-import { memoryModelRoutes } from "../transport/rpc/memory-model.routes.ts"
 
 export async function openRuntime(config: ServerConfig) {
   const releaseProcessLock = acquireProcessLock(config.dataRoot)
@@ -92,6 +94,8 @@ export async function openRuntime(config: ServerConfig) {
     services
   const selfAwakeHttp = new SelfAwakeHttp(config.origin, services.selfAwakeBridge)
   const qqChannelHttp = new QqChannelHttp(config.origin, services.qqChannelBridge)
+  const voiceChannelHttp = new VoiceChannelHttp(config.origin, config.monIdentity ?
+    new VoiceChannelBridge(config.monIdentity, database, sessions, mon, services.voiceCalls, permissions) : undefined)
   const douyinChannelHttp = new DouyinChannelHttp(config.origin, services.douyinChannelBridge)
   const blobHttp = new BlobHttp(services.blobs, config)
   const drainServices = () => {
@@ -119,14 +123,13 @@ export async function openRuntime(config: ServerConfig) {
       services.skills.close(),
       selfAwakeHttp.close(),
       qqChannelHttp.close(),
+      voiceChannelHttp.close(),
       douyinChannelHttp.close(),
       services.selfAwakeActions.close(),
       memoryExtractions.close(),
       blobHttp.close(),
       plugins.close(),
       sessions.close(),
-      services.localMemory?.close(),
-      services.memoryModel?.close(),
       mon.close(),
       companion.close(),
       Promise.resolve().then(() => services.media.close()),
@@ -171,11 +174,10 @@ export async function openRuntime(config: ServerConfig) {
     ...voiceRoutes(services.voiceConfig, services.voice, services.speech, services.voiceCalls),
     ...subagentRoutes(services.subagents),
     ...memoryExtractionRoutes(memoryExtractions),
-    ...memoryModelRoutes(services.memoryModel),
     ...memoRoutes(services.memos, services.memoNotifications),
     ...uiPreferenceRoutes(new UiPreferenceRepository(database)),
     ...promptModeRoutes(new PromptModeRepository(database)),
-    ...notificationRoutes(services.desktopReminders),
+    ...notificationRoutes(services.desktopReminders, new NotificationInbox(database), services.sessions),
     ...selfAwakeRoutes(services.selfAwake.repository, services.selfAwakeActions, services.selfAwake),
     ...directorRoutes(directors),
     ...jobRoutes(services.jobs, services.memoJobRecovery),
@@ -199,6 +201,7 @@ export async function openRuntime(config: ServerConfig) {
     blobHttp,
     selfAwakeHttp,
     qqChannelHttp,
+    voiceChannelHttp,
     douyinChannelHttp,
     health,
     async start() {

@@ -10,7 +10,7 @@ import { DEFAULT_PANEL_OPACITY, rpcMethods } from "@eden/api"
 import { withAccount } from "../../../src/modules/accounts/index.ts"
 
 const defaultAppearance = { chatFontScale: 100, componentFontScale: 100, panelOpacity: DEFAULT_PANEL_OPACITY,
-  baseTheme: "night", backgroundMode: "wallpaper", accentTheme: "mist" }
+  baseTheme: "gray", backgroundMode: "wallpaper", accentTheme: "graphite" }
 
 test("interface preferences survive restart, reject invalid values and stay within their realm", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eden-ui-pref-"))
@@ -77,11 +77,11 @@ test("new light and dark themes persist through RPC and restart without crossing
   let database = new EdenDatabase(path.join(root, "mon.db"), "mon")
   const local = new EdenDatabase(path.join(root, "local.db"), "local")
   const account = (key: string) => ({ key, userId: key, coreBaseUrl: "https://fixture.invalid" })
-  const themes = ["sky", "pink", "teal", "white", "navy", "forest"] as const
+  const themes = ["gray", "sky", "pink", "teal", "white", "navy", "forest", "night"] as const
   try {
     let routes = uiPreferenceRoutes(new UiPreferenceRepository(database))
     for (const baseTheme of themes) {
-      const input = { ...defaultAppearance, baseTheme, backgroundMode: "theme", panelOpacity: 67, chatFontScale: 112 }
+      const input = { ...defaultAppearance, baseTheme, accentTheme: baseTheme === "night" ? "mist" : "graphite", backgroundMode: "theme", panelOpacity: 67, chatFontScale: 112 }
       assert.deepEqual(await withAccount(account(baseTheme), () => routes["ui.appearance.update"](input)), input)
     }
     await assert.rejects(withAccount(account("sky"), () => routes["ui.appearance.update"]({ ...defaultAppearance, baseTheme: "invalid-theme" })))
@@ -91,7 +91,7 @@ test("new light and dark themes persist through RPC and restart without crossing
     for (const baseTheme of themes) {
       const value = await withAccount(account(baseTheme), () => routes["ui.appearance.get"]({}))
       assert.deepEqual(rpcMethods["ui.appearance.get"].result.parse(value),
-        { ...defaultAppearance, baseTheme, backgroundMode: "theme", panelOpacity: 67, chatFontScale: 112 })
+        { ...defaultAppearance, baseTheme, accentTheme: baseTheme === "night" ? "mist" : "graphite", backgroundMode: "theme", panelOpacity: 67, chatFontScale: 112 })
       assert.deepEqual(await withAccount(account(baseTheme), () => uiPreferenceRoutes(new UiPreferenceRepository(local))["ui.appearance.get"]({})), defaultAppearance)
     }
     assert.deepEqual(await withAccount(account("unconfigured"), () => routes["ui.appearance.get"]({})), defaultAppearance)

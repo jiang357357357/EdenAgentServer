@@ -151,7 +151,7 @@ test('independent selection persists, validates revisions and account ownership,
 })
 
 test('the shared guide describes operations without requiring writes for read-only subagents', () => {
-  const guide = builtinSkillSnapshots().find(item => item.name === 'eden-shared-library')!
+  const guide = builtinSkillSnapshots().find(item => item.name === 'shared-library')!
   assert.ok(guide)
   assert.deepEqual(guide.tools, [])
   const content = Buffer.from(guide.files['SKILL.md']!, 'base64').toString('utf8')

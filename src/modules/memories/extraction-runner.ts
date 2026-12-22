@@ -1,3 +1,4 @@
+import { saveShared, type CharacterBank } from './character-bank.ts'
 import { toJson, type JsonValue } from '@eden/api'
 import type { RuntimeModel } from '@eden/runtime-pi'
 import type { PermissionService } from '../permissions/index.ts'
@@ -7,6 +8,8 @@ import type { MemoryExtractionRepository, MemoryExtractionJob } from './extracti
 import type { MemoryExtractionCommitRepository } from './extraction-commit-repository.ts'
 
 interface ExtractionExecution {
+  batch?: boolean
+  bank?: CharacterBank
   resolve(job: MemoryExtractionJob, signal: AbortSignal): Promise<RuntimeModel>
   record(job: MemoryExtractionJob, snapshot: JsonValue): Promise<void>
 }
@@ -19,6 +22,9 @@ export class MemoryExtractionRunner {
     private readonly permissions: PermissionService, private readonly execution: ExtractionExecution, private readonly concurrency = 2) {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) throw new Error('Invalid extraction concurrency')
   }
+
+  private readonly batchMembers = new Set<string>()
+  isRunning(id: string) { return this.batchMembers.has(id) }
 
   run(id: string, signal: AbortSignal): Promise<number[]> {
     if (this.closed) return Promise.reject(new Error('Memory extraction runner is closed'))
@@ -35,32 +41,55 @@ export class MemoryExtractionRunner {
 
   private async execute(id: string, signal: AbortSignal): Promise<number[]> {
     signal.throwIfAborted()
-    let job = this.jobs.read(id)
+    const job = this.jobs.read(id)
     if (job.state === 'completed') return job.savedIds
-    if (job.state === 'queued') job = await this.extract(job, signal)
+    const batch = job.state === 'queued' ? await this.extract(job, signal) : [job]
+    for (const entry of batch) this.batchMembers.add(entry.id)
+    const ids: number[] = []
+    const failures: unknown[] = []
+    // Finish empty entries before any interactive approval can block the batch.
+    for (const entry of batch.sort((a, b) => a.candidates.length - b.candidates.length)) {
+      try {
+        const saved = await this.approve(entry, signal)
+        if (entry.id === id) ids.push(...saved)
+      } catch (error) { failures.push(error) } finally { this.batchMembers.delete(entry.id) }
+    }
+    if (failures.length) throw failures[0]
+    return ids
+  }
+
+  private async approve(job: MemoryExtractionJob, signal: AbortSignal) {
     if (job.state !== 'candidates') throw new Error(`Memory extraction cannot run from ${job.state}`)
     signal.throwIfAborted()
-    const approval = extractionApproval(job)
+    const bank = this.execution.bank && this.jobs.singleApp(job) ? this.execution.bank : undefined
+    const approval = extractionApproval(job, !!bank)
     const approvalId = approval.details.candidates.length ? await this.permissions.requestWithId({
       sessionId: job.sessionId, turnId: job.turnId, callId: `memory-extraction:${job.id}`, signal,
     }, approval.capability, approval.resource, toJson(approval.details)) : undefined
     signal.throwIfAborted()
-    return this.commits.commit(id, approvalId)
+    if (bank && approvalId) {
+      const { candidates } = this.commits.verify(job.id, approvalId, true)
+      const ids = await saveShared(bank, job.sessionId, job.actorId, job.scopeKey, candidates, signal, job.id)
+      return this.commits.commit(job.id, approvalId, ids)
+    }
+    return this.commits.commit(job.id, approvalId)
   }
 
-  private async extract(job: MemoryExtractionJob, signal: AbortSignal): Promise<MemoryExtractionJob> {
+  private async extract(job: MemoryExtractionJob, signal: AbortSignal) {
     const model = await this.execution.resolve(job, signal)
     signal.throwIfAborted()
-    const claimed = this.jobs.claim(job.id)
-    if (!claimed) throw new Error('Memory extraction could not be claimed')
+    const batch = this.execution.batch ? this.jobs.claimBatch(job) : [this.jobs.claim(job.id)].filter(entry => entry !== undefined)
+    if (!batch.length && this.execution.batch) return []
+    if (!batch.length) throw new Error('Memory extraction could not be claimed')
     try {
-      const candidates = await extractMemoryCandidates({ model, ...this.jobs.modelSource(claimed),
-        actionEvidence: this.jobs.actionEvidence(claimed), signal, record: snapshot => this.execution.record(claimed, snapshot) })
+      const turns = batch.map(entry => ({ ...this.jobs.modelSource(entry), actionEvidence: this.jobs.actionEvidence(entry) }))
+      const candidates = await extractMemoryCandidates({ model, ...turns[0]!, turns, signal,
+        record: snapshot => this.execution.record(job, snapshot) })
       signal.throwIfAborted()
-      return this.jobs.saveCandidates(job.id, candidates)
+      return this.jobs.saveBatch(batch, batch.map((_, turn) =>
+        candidates.filter(candidate => batch.length === 1 || candidate.turn === turn)))
     } catch (error) {
-      try { this.jobs.fail(job.id, error instanceof Error ? error.message : String(error), signal.aborted) }
-      catch (persistence) { throw new AggregateError([error, persistence], 'Memory extraction failure could not be persisted') }
+      for (const entry of batch) this.jobs.fail(entry.id, error instanceof Error ? error.message : String(error), signal.aborted)
       throw error
     }
   }

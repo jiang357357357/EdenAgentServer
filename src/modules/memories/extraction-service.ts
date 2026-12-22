@@ -1,3 +1,4 @@
+import type { CharacterBank } from './character-bank.ts'
 import type { EdenDatabase } from '@eden/store'
 import type { DurableEvent, JsonValue } from '@eden/api'
 import { memoryCandidatesPageSchema } from '@eden/api'
@@ -23,23 +24,30 @@ interface ExtractionStore {
 
 export class MemoryExtractionService {
   readonly jobs: MemoryExtractionRepository
+  private idleTimer?: NodeJS.Timeout
   private readonly queue: MemoryExtractionQueue
   private readonly controller = new AbortController()
   private events: MemoryExtractionEvents | undefined
   private starting: Promise<void> | undefined
   private historyStatus: 'idle' | 'running' | 'completed' | 'failed' = 'idle'
 
-  constructor(private readonly sessions: ExtractionStore, models: ModelService, permissions: PermissionService) {
+  constructor(private readonly sessions: ExtractionStore, models: ModelService, permissions: PermissionService, private readonly bank?: CharacterBank) {
     this.jobs = new MemoryExtractionRepository(sessions.database)
     const bindings = new MemoryExtractionModels(this.jobs, models)
     const runner = new MemoryExtractionRunner(this.jobs, new MemoryExtractionCommitRepository(sessions.database), permissions, {
+      batch: true, ...(bank ? { bank } : {}),
       resolve: (job, signal) => bindings.resolve(job, signal),
       async record(job, snapshot) {
         sessions.events.append(job.sessionId, job.turnId, 'memory.extraction.model_request', { jobId: job.id, actorId: job.actorId, snapshot })
       },
     })
-    this.queue = new MemoryExtractionQueue(this.jobs, runner, (id, error) => {
+    const reportedBindings = new Set<string>()
+    this.queue = new MemoryExtractionQueue({ queued: (after, limit) => this.jobs.due(after, limit) }, runner, (id, error) => {
       const job = this.jobs.read(id)
+      if (job.state === 'queued') {
+        if (reportedBindings.has(id)) return
+        reportedBindings.add(id)
+      }
       sessions.events.append(job.sessionId, job.turnId, 'memory.extraction.failed', {
         jobId: id, actorId: job.actorId, state: job.state, message: (error instanceof Error ? error.message : String(error)).slice(0, 1000),
       })
@@ -51,6 +59,8 @@ export class MemoryExtractionService {
     if (this.starting) return this.starting
     // Abandoned claims must be reset before any live extraction can take work.
     this.jobs.recover()
+    this.idleTimer = setInterval(() => this.queue.wake(), 60_000)
+    this.idleTimer.unref()
     this.events = new MemoryExtractionEvents(this.sessions.events, this.jobs, this.queue)
     this.queue.wake()
     this.historyStatus = 'running'
@@ -79,19 +89,20 @@ export class MemoryExtractionService {
   candidates(sessionId: string, after?: string, limit?: number) {
     const page = this.jobs.candidates(sessionId, after, limit)
     return memoryCandidatesPageSchema.parse({ items: page.items.map(job => ({ id: job.id, sessionId: job.sessionId, turnId: job.turnId, actorId: job.actorId,
-      scopeKey: job.scopeKey, candidates: job.candidates, revision: extractionApproval(job).details.revision,
+      scopeKey: job.scopeKey, candidates: job.candidates, revision: extractionApproval(job, !!this.bank && this.jobs.singleApp(job)).details.revision,
       processing: this.queue.isRunning(job.id), createdAt: job.createdAt, updatedAt: job.updatedAt })), nextCursor: page.nextCursor })
   }
 
   resume(sessionId: string, id: string, revision: string) {
     if (!this.events || this.controller.signal.aborted || this.fault !== undefined) throw new Error('Memory extraction service is not available')
     const job = this.jobs.resumable(sessionId, id)
-    if (extractionApproval(job).details.revision !== revision) throw new Error('Memory candidates changed; review the current version')
+    if (extractionApproval(job, !!this.bank && this.jobs.singleApp(job)).details.revision !== revision) throw new Error('Memory candidates changed; review the current version')
     this.queue.resume(job)
     return { jobId: id, state: 'accepted' as const }
   }
 
   async close(): Promise<void> {
+    clearInterval(this.idleTimer)
     this.controller.abort(new Error('Memory extraction service is closing'))
     const drain = this.events ? this.events.close() : this.queue.close()
     const results = await Promise.allSettled([drain, this.starting])

@@ -3,7 +3,7 @@ import { open, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { QQ_FILE_MAX_BYTES } from '@eden/api'
 
-/** Read only after approval, checking both the selected path and the opened file. */
+/** Check on each read, verifying both the selected path and the opened file. */
 export async function readQqWorkspaceFile(root: string, target: string): Promise<Buffer> {
   if (await realpath(target) !== target) throw new Error('QQ file path contains a symbolic link')
   const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))

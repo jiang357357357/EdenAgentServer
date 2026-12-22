@@ -125,3 +125,17 @@ test('a QQ role can choose App notification and wait for its display receipt', a
   assert.equal(f.jobs.read(job.id).state, 'completed')
   assert.equal(f.writes.length, 0)
 })
+
+test('device reminder only accepts the chosen phone and call action', async t => {
+  const f = await roleReminderFixture(t, 'app')
+  const step = (deviceId: number, action: string) => ({ name: 'control_esp32_device', input: { deviceId, action } })
+  f.plans.deviceStatus = 'succeeded'
+  f.plans.steps = [step(9, 'call.start'), step(7, 'device.status'), step(7, 'call.start')]
+  f.create({ delivery: { channel: 'device', deviceId: 7, deviceAction: 'call.start' } })
+  const job = f.stage()
+  await f.finish()
+  assert.equal(f.jobs.read(job.id).state, 'completed')
+  const effects = f.database.connection.prepare('SELECT request_id FROM memo_delivery_effects WHERE job_id=?').all(job.id)
+  assert.equal(effects.length, 1)
+  assert.match(String(effects[0]?.request_id), /choice-2/)
+})

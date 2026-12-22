@@ -33,7 +33,7 @@ export function qqGroupOrigin(database: EdenDatabase, sessionId: string, turnId?
 
 export function qqSharedInput(database: EdenDatabase, inputId: string, bot: string, group: string, operator: string) {
   return database.connection.prepare(`SELECT i.session_id,i.turn_id,i.state,t.error FROM qq_group_inputs q
-    JOIN inputs i ON i.id=q.input_id JOIN qq_shared_rooms g ON g.session_id=q.session_id
+    JOIN inputs i ON i.id=q.input_id JOIN qq_group_sessions g ON g.session_id=q.session_id AND g.operator_qq=''
     LEFT JOIN turns t ON t.id=i.turn_id WHERE q.input_id=? AND g.bot_qq=? AND g.group_qq=? AND q.operator_qq=?`)
     .get(inputId, bot, group, operator)
 }

@@ -94,3 +94,19 @@ test('ESP32 call starts a bounded incoming-call invitation', async () => {
     ttl_seconds: 30,
   })
 })
+
+test('device controls validate limits before asking and do not use contact payloads', async () => {
+  const approvals: unknown[][] = [], commands: unknown[][] = []
+  const permissions = { async request(...args: unknown[]) { approvals.push(args) } } as unknown as PermissionService
+  const mon = { async issueEsp32Command(...args: unknown[]) { commands.push(args); return { status: 'accepted' } } } as unknown as MonBindingService
+  const control = deviceTools(mon, permissions, 's', 't').find(t => t.name === 'control_esp32_device')!
+  const ctx = { callId: 'c', signal: new AbortController().signal }
+  for (const [setting, value] of [['volume', 101], ['brightness', 9], ['timeout', 12], ['dnd', 3], ['restart', 0], ['wallpaper', 3]]) {
+    await assert.rejects(control.execute({ action: 'device.set', deviceId: 1, setting, value }, ctx))
+  }
+  assert.equal(approvals.length, 0)
+  await control.execute({ action: 'device.set', deviceId: 1, setting: 'volume', value: 40 }, ctx)
+  await control.execute({ action: 'device.status', deviceId: 1 }, { ...ctx, callId: 'd' })
+  assert.deepEqual(approvals.map(a => a[1]), ['device.control', 'device.read'])
+  assert.deepEqual(commands.map(a => (a[1] as { arguments: unknown }).arguments), [{ setting: 'volume', value: 40 }, {}])
+})

@@ -1,3 +1,4 @@
+import type { FileHandle } from 'node:fs/promises'
 import { blobMimeSchema, type BlobInfo } from '@eden/api'
 import { BlobFiles, digest } from './files.ts'
 import type { BlobRepository } from './repository.ts'
@@ -12,6 +13,17 @@ export class BlobService {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 1024 * 1024 * 1024) throw new Error('Invalid blob size limit')
     this.files = new BlobFiles(root, maxBytes)
     this.synchronous = new SynchronousBlobFiles(root, maxBytes)
+  }
+
+  async putFile(source: FileHandle, mime: string, size: number, signal: AbortSignal) {
+    blobMimeSchema.parse(mime)
+    const hash = await this.files.snapshot(source, size, signal)
+    return this.repository.put(hash, mime, size)
+  }
+
+  async chunk(id: string, offset: number, length: number) {
+    const info = this.info(id)
+    return this.files.chunk(info.sha256, info.byteLength, offset, length)
   }
 
   async put(content: Uint8Array, mime: string): Promise<BlobInfo> {

@@ -24,12 +24,14 @@ test('real host uses a reduced default catalog while retaining deferred capabili
   await server.sessions.waitForIdle(session.id)
   const system = JSON.stringify((model.requests[0]!.messages as { role: string; content: unknown }[]).filter(message => message.role === 'system'))
   const messages = JSON.stringify(model.requests[0]!.messages)
-  for (const name of ['eden-memory', 'eden-reminders', 'eden-workspace']) {
-    assert.equal(system.split(name).length - 1, 0, 'skill inventory belongs to the sourced runtime snapshot')
-    assert.equal(messages.split(name).length - 1, 1, 'the model still receives each enabled skill once')
+  for (const name of ['memory', 'reminders', 'workspace', 'esp32']) {
+    const marker = JSON.stringify(`"name":"${name}"`).slice(1, -1)
+    assert.equal(system.split(marker).length - 1, 0, 'skill inventory belongs to the sourced runtime snapshot')
+    assert.equal(messages.split(marker).length - 1, 1, 'the model still receives each enabled skill once')
   }
-  assert.doesNotMatch(system, /eden-self-awake/)
-  assert.doesNotMatch(messages, /douyin_query|douyin_execute|send_douyin_file|send_douyin_blob|eden-self-awake/)
+  assert.doesNotMatch(system, /self-awake/)
+  assert.doesNotMatch(messages, /douyin_query|douyin_execute|send_douyin_file|send_douyin_blob|self-awake/)
+  assert.doesNotMatch(messages, /响铃不等于接听/)
   assert.doesNotMatch(system, /保存新记忆前检查是否已有相同记录/)
   const all = server.sessions.toolCatalog()
   const listTools = sessionRoutes(server.sessions)['tool.list']!

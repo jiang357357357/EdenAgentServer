@@ -5,7 +5,9 @@ import { serviceSignature } from '@eden/integrations'
 import { z } from 'zod'
 import type { AccountRuntimes } from '../../bootstrap/account-runtimes.ts'
 import { accountKey, withAccount } from '../../modules/accounts/index.ts'
+import { sessionAttachmentLimit } from '../../modules/session-files/index.ts'
 import { detectImageMime } from '../../modules/attachments/index.ts'
+import { BlobNotFoundError } from '../../modules/blobs/index.ts'
 import { MessageDeletion } from '../../modules/sessions/index.ts'
 import { BodyError, readBlobBody } from './blob-body.ts'
 import { MobileCallSpeech, mobileVoiceSchema, mobileVoiceScope } from './mobile-call.ts'
@@ -16,7 +18,7 @@ import { mobileMessagesWithTools } from './mobile-tool-exchanges.ts'
 
 export const mobileSessionsPath = '/internal/mobile/sessions'
 const uploadLimit = 4 * 1024 * 1024
-const attachmentLimit = 12 * 1024 * 1024
+const attachmentLimit = 12 * 1024 * 1024 // legacy Base64 assets and inline media only
 const writeScope = 'mobile:sessions:send'
 const deleteScope = 'mobile:sessions:delete'
 const readScope = 'mobile:sessions:read'
@@ -45,7 +47,7 @@ const requestSchema = z.object({
     input_id: z.string().uuid(),
     after: z.string().regex(/^(0|[1-9][0-9]{0,18})$/).refine(value => value.length < 19 || value <= '9223372036854775807'),
   }).strict().optional(),
-  asset: z.object({ id: mobileAssetId, event_id: z.string().uuid() }).strict().optional(),
+  asset: z.object({ id: mobileAssetId, event_id: z.string().uuid(), offset: z.number().int().min(0).max(sessionAttachmentLimit).optional() }).strict().optional(),
 }).strict()
 type MobileRequest = z.infer<typeof requestSchema>
 type MobileRuntime = Awaited<ReturnType<AccountRuntimes['get']>>
@@ -64,6 +66,11 @@ function hasConversationOperation(input: MobileRequest) {
 }
 
 function send(response: ServerResponse, status: number, data: unknown) {
+  if (Buffer.isBuffer(data)) {
+    response.writeHead(status, { 'content-type': 'application/octet-stream', 'content-length': data.length, 'cache-control': 'no-store' })
+      .end(data)
+    return
+  }
   if (!response.destroyed && !response.writableEnded)
     response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       .end(JSON.stringify(data))
@@ -257,22 +264,45 @@ function streamConversation(runtime: MobileRuntime, id: string, stream: NonNulla
 }
 
 async function readAttachment(runtime: MobileRuntime, id: string, attachment: NonNullable<MobileRequest['asset']>) {
+  try { return await readSessionAsset(runtime, id, attachment) }
+  catch (error) {
+    if (error instanceof BlobNotFoundError || (error as NodeJS.ErrnoException)?.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+async function readSessionAsset(runtime: MobileRuntime, id: string, attachment: NonNullable<MobileRequest['asset']>) {
   const event = runtime.services.sessions.repository.events.messageEvent(id, attachment.event_id, { stickers: true })
   if (!event) return null
   const message = mobileMessage(event)[0]
   if (!message) return null
   const attached = message.parts.some(part => 'asset' in part && part.asset === attachment.id)
+  if (attachment.offset !== undefined)
+    return attached && event.kind === 'agent.message_end' ? downloadChunk(runtime, attachment.id, attachment.offset) : null
   if (event.kind === 'character.sticker.sent') return attached ? mobileSticker(event) : null
   if (attachment.id.startsWith('inline-')) return attached ? readInlineImage(event, attachment.id) : null
   const saved = !attached && !message.outgoing && runtime.services.speech.list({ sessionId: id, messageId: message.id })
     .some(segment => segment.audio_blob_id === attachment.id)
   if (!attached && !saved) return null
+  return legacyBlob(runtime, attachment.id, saved)
+}
+
+async function legacyBlob(runtime: MobileRuntime, id: string, saved: boolean) {
   const blobs = runtime.services.blobs
-  const asset = blobs.info(attachment.id)
+  const asset = blobs.info(id)
   if (saved && !mobileAudioMime.test(asset.mime)) return null
   if (asset.byteLength > attachmentLimit) throw new BodyError(413, '附件太大')
-  const { info, bytes } = await blobs.read(attachment.id)
+  const { info, bytes } = await blobs.read(id)
   return { mime: info.mime, data: bytes.toString('base64') }
+}
+
+async function downloadChunk(runtime: MobileRuntime, id: string, offset: number) {
+  if (id.startsWith('inline-')) return null
+  const blobs = runtime.services.blobs
+  const info = blobs.info(id)
+  if (info.byteLength > sessionAttachmentLimit) throw new BodyError(413, '附件超过 100 MB')
+  if (offset > info.byteLength) throw new BodyError(416, '附件偏移无效')
+  return blobs.chunk(id, offset, Math.min(1024 * 1024, info.byteLength - offset))
 }
 
 function readInlineImage(event: Parameters<typeof mobileMessage>[0], id: string) {

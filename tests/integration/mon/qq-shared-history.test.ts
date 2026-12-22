@@ -4,6 +4,34 @@ import { QqSharedRepository } from '../../../src/modules/qq-channel/shared-repos
 import { qqSharedMessageSchema } from '@eden/api'
 import { withAccount } from '../../../src/modules/accounts/index.ts'
 import { account, sharedFixture, groupInput } from './qq-shared-support.ts'
+import { mockSharedCatalog } from './qq-shared-catalog.ts'
+import { channelPeer } from '../../../src/modules/sessions/channel-peer.ts'
+
+test('archived rooms retain the Core cursor and predecessor without replaying old history', async t => {
+  const f = await sharedFixture([{ text: '旧群回答' }, { text: '新群回答' }], undefined, async () => {})
+  t.after(f.close)
+  mockSharedCatalog(t, f.model.config)
+  const scope = { user_id: '7', bot_qq: '100001', group_qq: '300001', contact_qq: '200001', character_id: 2 }
+  const message = { source_key: 'background', sequence: 1, message_id: 'native-budget',
+    role: 'user', sender_qq: '200003', sender_name: 'C', sender_permission: 'none', timestamp: '2026-11-06T12:00:00+08:00', content: '旧群预算' }
+  await f.bridge.ingest({ ...scope, messages: [message] })
+  const old = await f.bridge.submit({ ...groupInput(2), peer: { name: '游戏交流群' } }) as { input_id: string }; await f.idle()
+  assert.deepEqual(channelPeer(f.database, f.session), { name: '游戏交流群', targetId: '300001', accountId: '100001' })
+  withAccount(account, () => f.repository.setArchived(f.session.id, true))
+  const room = await f.bridge.ingest(scope) as { session_id: string; history_position: number }
+  assert.equal(room.history_position, 1)
+  assert.notEqual(room.session_id, f.session.id)
+  const status = { user_id: '7', bot_qq: '100001', group_qq: '300001', contact_qq: '200001', input_id: old.input_id }
+  assert.equal((f.bridge.status(status) as { text: string }).text, '旧群回答')
+  assert.throws(() => f.bridge.status({ ...status, contact_qq: '200002' }), /not found/)
+  await f.bridge.ingest({ ...scope, messages: [message] })
+  const next = await f.bridge.submit(groupInput(3, '200002', 'core-2')) as { session_id: string }
+  assert.equal(next.session_id, room.session_id)
+  await f.sessions.waitForIdle(next.session_id)
+  assert.match(JSON.stringify(f.model.requests[0]), /旧群预算/)
+  assert.doesNotMatch(JSON.stringify(f.model.requests[1]), /旧群|第 2 个问题/)
+  assert.equal((await f.bridge.submit(groupInput(2)) as typeof next).session_id, f.session.id)
+})
 
 test('A B A keep one conversation and preserve the actual previous model prefix', { timeout: 30_000 }, async t => {
   const f = await sharedFixture([{ text: 'A 的第一份方案' }, { text: 'B 的补充方案' }, { text: 'A 的后续' }])

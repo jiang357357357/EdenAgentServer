@@ -16,12 +16,17 @@ async function until(check: () => boolean) {
   assert.ok(check(), 'Production extraction boundary was not reached')
 }
 
-async function fixture(context: test.TestContext, replies?: Parameters<typeof recordedModel>[0]) {
+async function fixture(context: test.TestContext, replies?: Parameters<typeof recordedModel>[0], advanceIdle = true) {
+  // Advance only the scheduler clock past the idle threshold.
+  if (advanceIdle) context.mock.method(MemoryExtractionRepository.prototype, 'schedulerNow', () => {
+    return Date.now() + 6 * 60 * 60 * 1000
+  })
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-extraction-service-'))
   const model = await recordedModel(replies ?? [{ text: 'I will remember your preference.' },
     { text: '{"memories":[{"kind":"preference","content":"User prefers tea","confidence":0.95}]}' }])
   const config = { ...loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'local', EDEN_AGENT_DATA_ROOT: root, EDEN_AGENT_PORT: '0' }), model: model.config }
   let server = await startServer(config)
+  server.permissions.setAutomaticMemory(false)
   context.after(async () => { await server.close().catch(() => {}); await model.close(); await rm(root, { recursive: true, force: true }) })
   return { model, get server() { return server }, async restart() { await server.close(); server = await startServer(config) } }
 }
@@ -172,4 +177,26 @@ test('candidate RPC resumes persisted candidates with exact revision and session
   await until(() => f.server.memoryExtractions.jobs.read(item.id).state === 'completed')
   assert.equal(f.model.requests.length, 2)
   assert.deepEqual(f.server.memoryExtractions.candidates(session.id).items, [])
+})
+
+test('restart keeps recent history queued and processes idle turns by original time', { timeout: 60000 }, async context => {
+  const f = await fixture(context, undefined, false)
+  const session = f.server.sessions.repository.create('Idle recovery', [{ actorId: 1, characterId: 11 }])
+  f.server.sessions.start(session.id, 'I prefer tea')
+  await f.server.sessions.waitForIdle(session.id)
+  await f.restart()
+  await until(() => f.server.memoryExtractions.historyRecovery === 'completed')
+  const jobs = f.server.memoryExtractions.jobs
+  assert.equal(jobs.queued().items.length, 1)
+  assert.deepEqual(jobs.due().items, [])
+  assert.equal(f.model.requests.length, 1)
+
+  // Simulate an old conversation discovered on restart, without aging its job.
+  const db = f.server.sessions.repository.database.connection
+  const old = Date.now() - 7 * 60 * 60 * 1000
+  db.prepare('UPDATE inputs SET created_at=? WHERE session_id=?').run(old, session.id)
+  db.prepare('UPDATE turns SET created_at=?, updated_at=? WHERE session_id=?').run(old, old, session.id)
+  await f.restart()
+  await until(() => f.server.permissions.list().some(item => item.state === 'pending'))
+  assert.equal(f.model.requests.length, 2)
 })

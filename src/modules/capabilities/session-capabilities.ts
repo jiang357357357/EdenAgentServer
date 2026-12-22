@@ -66,7 +66,15 @@ export class SessionCapabilities {
   private saved() {
     const scope = this.scope
     const saved = this.selections.list(scope.sessionId, scope.owner).filter(item => item.kind !== 'tool' || builtinToolInScope(item.key, scope))
-    return scopedSelections(this.skills, saved, scope)
+    // Explicit selections (including unloads) under the new name supersede legacy rows.
+    const keys = new Set(saved.filter(item => item.kind === 'skill').map(item => item.key))
+    const normalized = saved.flatMap(item => {
+      if (item.kind !== 'skill' || item.tools.length) return [item]
+      const binding = this.skills.canonicalBinding(item.key, item.revision, item.workspaceRoot)
+      if (binding.name === item.key) return [item]
+      return keys.has(binding.name) ? [] : [{ ...item, key: binding.name, revision: binding.contentHash }]
+    })
+    return scopedSelections(this.skills, normalized, scope)
   }
   private save(values: CapabilitySelection[]) { const scope = this.scope; this.selections.save(scope.sessionId, scope.owner, values) }
   private current(selection: CapabilitySelection, registry: ToolRegistry, captured?: CapabilityScope): boolean {
@@ -167,13 +175,15 @@ export class SessionCapabilities {
     selection.contextRoot = scope.workspaceRoot
     this.assertLimit([selection])
     this.save([selection])
-    if (!selection.tools.length) return { name, tools: [], missingTools }
+    if (!selection.tools.length) return { name: selection.key, tools: [], missingTools }
     const visible = this.visible(registry())
-    return { name, tools: selection.tools.map(tool => ({ id: tool.id, name: tool.name, loaded: visible.has(tool.id) })), missingTools }
+    return { name: selection.key, tools: selection.tools.map(tool => ({ id: tool.id, name: tool.name, loaded: visible.has(tool.id) })), missingTools }
   }
 
   unloadSkill(name: string) {
-    const previous = this.saved().find(item => item.kind === 'skill' && item.key === name)
+    const saved = this.saved()
+    if (!saved.some(item => item.kind === 'skill' && item.key === name)) name = this.skills.canonicalName(name)
+    const previous = saved.find(item => item.kind === 'skill' && item.key === name)
     if (previous) this.save([{ ...previous, enabled: false }])
     return { name, unloaded: Boolean(previous) }
   }
@@ -190,7 +200,8 @@ export class SessionCapabilities {
     const scope = this.scope
     if (scope.profile !== 'subagent') return
     const saved = this.saved()
-    for (const binding of roleSkillBindings(this.database, scope.sessionId)) {
+    for (const raw of roleSkillBindings(this.database, scope.sessionId)) {
+      const binding = { ...raw, ...this.skills.canonicalBinding(raw.name, raw.contentHash, raw.workspaceRoot) }
       if (saved.some(item => item.kind === 'skill' && item.key === binding.name)) continue
       let selection: CapabilitySelection
       try { selection = selectSkill(this.skills, () => registry, binding.name, scope).selection }

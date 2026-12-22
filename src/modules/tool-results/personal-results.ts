@@ -4,7 +4,7 @@ import { modelEnvironmentContext } from '../../model-prompts/environment.ts'
 
 export const memoryResult: ModelResult = (value, _input, hidden) => Array.isArray(value)
   ? value.map(item => memoryResult(item, undefined, hidden))
-  : fields(value, ['id', 'content', 'kind', 'createdAt', 'updatedAt', 'credentialHidden', 'deleted'], hidden, ['sourceSessionId'])
+  : fields(value, ['id', 'content', 'kind', 'createdAt', 'updatedAt', 'credentialHidden', 'deleted', 'shared', 'core'], hidden, ['sourceSessionId'])
 
 export const memoResult: ModelResult = (value, _input, hidden) => {
   if (value === null) return null

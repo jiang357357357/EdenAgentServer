@@ -1,3 +1,4 @@
+export { DeviceManagement } from './device-management.ts'
 export { loadMonCatalog } from './model-catalog.ts'
 export { MonBindingService } from './model-binding.ts'
 export { assistantParticipant } from './assistant-participant.ts'

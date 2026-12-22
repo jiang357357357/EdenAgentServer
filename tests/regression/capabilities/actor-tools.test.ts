@@ -19,8 +19,8 @@ type Replies = Parameters<typeof recordedModel>[0]
 async function fixture(t: test.TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-actor-tools-'))
   const db = new EdenDatabase(':memory:', 'mon')
-  const services = createServices(db, loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: root }, root),
-    { memoryRetrieval: async () => [] })
+  const services = createServices(db, loadConfig({ EDEN_AGENT_RUNTIME_ORIGIN: 'mon', EDEN_AGENT_DATA_ROOT: root }, root))
+  services.permissions.setAutomaticMemory(false)
   t.after(async () => {
     await Promise.all([services.sessions.close(), services.companion.close(), services.mon.close(),
       services.plugins.close(), services.video.close(), services.browser.close()])

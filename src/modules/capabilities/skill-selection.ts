@@ -27,7 +27,7 @@ export function selectSkill(repository: SkillRepository, registry: () => ToolReg
     const tool = registry().lookup(skill.codeTools?.some(item => item.name === dependency) ? `skill:${skill.name}:${dependency}` : dependency)
     return tool ? [[tool.identity!, registry().binding(tool)] as const] : []
   })).values()]
-  const selection: CapabilitySelection = { kind: 'skill', key: name, revision: skill.contentHash, workspaceRoot: skill.workspaceRoot, contextRoot: '', tools, enabled: true }
+  const selection: CapabilitySelection = { kind: 'skill', key: skill.name, revision: skill.contentHash, workspaceRoot: skill.workspaceRoot, contextRoot: '', tools, enabled: true }
   return { selection, missingTools: skill.missingTools }
 }
 

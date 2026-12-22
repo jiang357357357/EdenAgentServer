@@ -53,6 +53,11 @@ export function extractionSource(database: EdenDatabase, inputId: string, actorI
   if (row.kind !== 'prompt' || metadata.internalHandoff === true) return undefined
   const owner = identity(metadata, actorId)
   if (!owner) return undefined
+  if (row.source_channel === 'qq' && database.connection.prepare('SELECT 1 FROM qq_group_sessions WHERE session_id=?').get(String(row.session_id))) return undefined
+  // A manual write (including a refusal or local-only choice) owns this turn.
+  if (database.connection.prepare(`SELECT 1 FROM permission_requests WHERE session_id=? AND turn_id=?
+    AND capability='memory.write' AND instr(resource,?)=1 LIMIT 1`)
+    .get(String(row.session_id), String(row.turn_id), `character:${owner.scopeKey}:memory:`)) return undefined
   const assistantText = assistantReply(database, String(row.session_id), String(row.turn_id), owner)
   const userText = String(row.text)
   if (!userText.trim() || !assistantText.trim()) return undefined

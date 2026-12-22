@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { parseStoredIdentity } from '@eden/store'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -20,6 +21,20 @@ function pageBounds(after: string, limit: number): void {
   if (!/^(0|[1-9][0-9]*)$/.test(after) || !Number.isSafeInteger(Number(after)) || !Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new Error('Invalid memory extraction queue bounds')
 }
+
+export const EXTRACTION_IDLE_MS = 6 * 60 * 60 * 1000
+// A resource bound for an already idle session, never a scheduling threshold.
+const MAX_BATCH_ROWS = 64
+const idleSession = `s.status='active' AND NOT EXISTS (
+  SELECT 1 FROM inputs activity LEFT JOIN turns t ON t.id=activity.turn_id
+  WHERE activity.session_id=s.id AND (activity.state IN ('queued','running')
+    OR activity.created_at>? OR t.updated_at>?)
+)`
+
+// Keep a stale model binding from blocking unrelated work in the same session.
+// The runner still verifies the exact per-actor descriptor before using credentials.
+const modelGroup = `CASE WHEN json_array_length(i.metadata_json,'$.participants')>1
+  THEN json_extract(i.metadata_json,'$.companion.actors') ELSE json_extract(i.metadata_json,'$.model') END`
 
 export class MemoryExtractionRepository {
   constructor(private readonly database: EdenDatabase) {}
@@ -65,11 +80,73 @@ export class MemoryExtractionRepository {
     return { items: page.map(row => this.read(String(row.id))), nextCursor: rows.length > limit ? String(page.at(-1)!.cursor) : null }
   }
 
+  schedulerNow() { return Date.now() }
+
+  /** Use conversation activity, including turns skipped during history recovery. */
+  due(after = '0', limit = 20, now = this.schedulerNow()) {
+    const cutoff = now - EXTRACTION_IDLE_MS
+    pageBounds(after, limit)
+    const rows = this.database.connection.prepare(`
+      WITH idle AS MATERIALIZED (
+        SELECT s.id FROM (SELECT DISTINCT session_id FROM memory_extractions WHERE state='queued') pending
+        JOIN sessions s ON s.id=pending.session_id WHERE ${idleSession}
+      )
+      SELECT head.id, batches.cursor FROM (SELECT min(e.rowid) AS cursor FROM memory_extractions e
+      JOIN idle s ON s.id=e.session_id JOIN inputs i ON i.id=e.input_id
+      WHERE e.state='queued'
+      GROUP BY e.session_id,e.actor_id,e.scope_key,${modelGroup}
+      HAVING min(e.rowid)>?
+      ) batches JOIN memory_extractions head ON head.rowid=batches.cursor
+      ORDER BY batches.cursor LIMIT ?`).all(cutoff, cutoff, Number(after), limit + 1)
+    const page = rows.slice(0, limit)
+    return { items: page.map(row => this.read(String(row.id))), nextCursor: rows.length > limit ? String(page.at(-1)!.cursor) : null }
+  }
+
+  claimBatch(head: MemoryExtractionJob) {
+    return this.database.transaction(() => {
+      // A new input may have arrived while the model binding was being resolved.
+      const cutoff = this.schedulerNow() - EXTRACTION_IDLE_MS
+      if (!this.database.connection.prepare(`SELECT 1 FROM sessions s WHERE s.id=? AND ${idleSession}`)
+        .get(head.sessionId, cutoff, cutoff)) return []
+      const rows = this.database.connection.prepare(`SELECT e.id FROM memory_extractions e JOIN inputs i ON i.id=e.input_id
+        WHERE e.session_id=? AND e.actor_id=? AND e.scope_key=? AND e.state='queued'
+          AND ${modelGroup} IS (SELECT ${modelGroup} FROM inputs i WHERE i.id=?)
+        ORDER BY e.rowid LIMIT ?`).all(head.sessionId, head.actorId, head.scopeKey, head.inputId, MAX_BATCH_ROWS)
+      if (rows[0]?.id !== head.id) throw new Error('Memory batch changed before claim')
+      const expected = this.modelSnapshot(head.id)
+      const claimed: MemoryExtractionJob[] = []
+      let length = 0
+      for (const row of rows) {
+        const job = this.read(String(row.id))
+        const size = job.userText.length + job.assistantText.length
+        if (claimed.length && (length + size > 24000 || !isDeepStrictEqual(this.modelSnapshot(job.id), expected))) break
+        const entry = this.claimRow(job.id)
+        if (!entry) throw new Error('Memory batch claim failed')
+        claimed.push(entry)
+        length += size
+      }
+      return claimed
+    })
+  }
+
+  saveBatch(jobs: MemoryExtractionJob[], groups: MemoryCandidate[][]) {
+    return this.database.transaction(() => jobs.map((job, i) => this.saveRow(job.id, groups[i]!)))
+  }
+
+  singleApp(job: MemoryExtractionJob): boolean {
+    const row = this.database.connection.prepare(`SELECT c.source_channel, i.metadata_json FROM inputs i
+      JOIN session_classification c ON c.session_id=i.session_id AND c.purpose='user_chat'
+      WHERE i.id=? AND i.session_id=?`).get(job.inputId, job.sessionId)
+    if (row?.source_channel !== 'app') return false
+    const metadata = z.object({ participants: z.array(jsonValue) }).parse(parseStoredIdentity(String(row.metadata_json)))
+    return metadata.participants.length === 1
+  }
+
   completedInputs(after = '0', limit = 50): { ids: string[]; nextCursor: string | null } {
     pageBounds(after, limit)
     const rows = this.database.connection.prepare(`SELECT inputs.id,inputs.rowid AS cursor FROM inputs
       JOIN sessions ON sessions.id=inputs.session_id JOIN turns ON turns.id=inputs.turn_id
-      JOIN session_classification c ON c.session_id=sessions.id AND c.purpose='user_chat' AND c.source_channel IN ('app','qq','douyin')
+      JOIN session_classification c ON c.session_id=sessions.id AND c.purpose='user_chat' AND c.source_channel IN ('app','qq','douyin','esp32','core_call')
       WHERE inputs.state='completed' AND inputs.kind='prompt' AND turns.state='completed' AND sessions.status='active'
       AND inputs.rowid>? ORDER BY inputs.rowid LIMIT ?`).all(Number(after), limit + 1)
     const page = rows.slice(0, limit)
@@ -125,22 +202,26 @@ export class MemoryExtractionRepository {
   }
 
   claim(id: string): MemoryExtractionJob | undefined {
-    return this.database.transaction(() => {
-      const result = this.database.connection.prepare(`UPDATE memory_extractions SET state='extracting',updated_at=? WHERE id=? AND state='queued'
-        AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id=memory_extractions.session_id AND sessions.status='active')`).run(Date.now(), id)
-      return result.changes ? this.read(id) : undefined
-    })
+    return this.database.transaction(() => this.claimRow(id))
+  }
+
+  private claimRow(id: string): MemoryExtractionJob | undefined {
+    const result = this.database.connection.prepare(`UPDATE memory_extractions SET state='extracting',updated_at=? WHERE id=? AND state='queued'
+      AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id=memory_extractions.session_id AND sessions.status='active')`).run(Date.now(), id)
+    return result.changes ? this.read(id) : undefined
   }
 
   saveCandidates(id: string, candidates: readonly MemoryCandidate[]): MemoryExtractionJob {
+    return this.database.transaction(() => this.saveRow(id, candidates))
+  }
+
+  private saveRow(id: string, candidates: readonly MemoryCandidate[]): MemoryExtractionJob {
     const safe = parseMemoryCandidates(JSON.stringify({ memories: candidates }))
     if (safe.length !== candidates.length) throw new Error('Invalid or duplicate memory candidates')
-    return this.database.transaction(() => {
-      const result = this.database.connection.prepare("UPDATE memory_extractions SET state='candidates',candidates_json=?,updated_at=? WHERE id=? AND state='extracting'")
-        .run(JSON.stringify(safe), Date.now(), id)
-      if (!result.changes) throw new Error('Memory extraction is not running')
-      return this.read(id)
-    })
+    const result = this.database.connection.prepare("UPDATE memory_extractions SET state='candidates',candidates_json=?,updated_at=? WHERE id=? AND state='extracting'")
+      .run(JSON.stringify(safe), Date.now(), id)
+    if (!result.changes) throw new Error('Memory extraction is not running')
+    return this.read(id)
   }
 
   fail(id: string, reason: string, interrupted = false): void {

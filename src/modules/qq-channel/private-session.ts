@@ -30,17 +30,17 @@ export class QqPrivateSessionBindings {
     const correctAuthor = oldSession?.status === 'active' && author && typeof author === 'object' &&
       !Array.isArray(author) &&
       String(author.characterId) === String(input.character_id)
-    if (correctAuthor) return oldSessionId!
+    if (correctAuthor && !oldSession.archived) return oldSessionId!
     const sessionId = await this.create(input, oldSessionId)
-    if (oldSessionId && oldSession?.status === 'active')
+    if (oldSessionId && oldSession?.status === 'active' && !oldSession.archived)
       await withAccount(account, () => this.sessions.endSession(oldSessionId, 'closed'))
     return sessionId
   }
 
   private async create(input: PrivateIdentity, previousId?: string): Promise<string> {
-    if (previousId && this.database.connection.prepare(
-      "SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running','held') LIMIT 1").get(previousId))
-      throw new Error('Wait for the current QQ turn before changing its bound character')
+    if (previousId && (this.sessions.isRunning(previousId) || this.database.connection.prepare(
+      "SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running','held') LIMIT 1").get(previousId)))
+      throw new Error('Wait for the current QQ turn before switching conversations')
     const token = await acquireMonServiceToken(this.identity, this.signal)
     const client = new MonClient(this.identity.coreBaseUrl, token)
     const detail = parseCoreAssistant(await client.get(`/api/agent/characters/${input.character_id}/`, this.signal), input.character_id)

@@ -12,6 +12,24 @@ export class PermissionModeStore {
     return groupQq ? `permission.qq.group.${botQq}.${groupQq}` : `permission.qq.${botQq}.${contactQq}`
   }
 
+  automaticMemory(): boolean {
+    const row = this.database.connection.prepare("SELECT value_json FROM runtime_settings WHERE key='memory.automatic'").get()
+    return !row || row.value_json === 'true'
+  }
+
+  setAutomaticMemory(enabled: boolean): boolean {
+    return this.database.transaction(() => {
+      const previous = this.automaticMemory()
+      if (enabled === previous) return previous
+      const now = Date.now()
+      this.database.connection.prepare('INSERT OR REPLACE INTO runtime_settings VALUES (?, ?, ?)')
+        .run('memory.automatic', JSON.stringify(enabled), now)
+      this.database.connection.prepare('INSERT INTO runtime_setting_changes(key,previous_json,value_json,created_at) VALUES (?,?,?,?)')
+        .run('memory.automatic', JSON.stringify(previous), JSON.stringify(enabled), now)
+      return enabled
+    })
+  }
+
   read(): PermissionMode {
     const row = this.database.connection.prepare("SELECT value_json FROM runtime_settings WHERE key='permission.mode'").get()
     return row ? permissionModeSchema.parse(JSON.parse(String(row.value_json))) : 'restricted'

@@ -12,11 +12,9 @@ import { configuredExternalCommandSandbox } from '@eden/execution'
 import { webConfig, type WebConfig } from '../modules/web/index.ts'
 import { workspaceIdentity } from './workspace-identity.ts'
 import { osConfig, workspaceForLocalCapabilities } from './os-config.ts'
-import { defaultMemoryModelPath } from '../modules/os/index.ts'
 import type { OsConfig } from '../modules/os/index.ts'
 
 export interface ServerConfig {
-  memoryModelPath?: string
   videoRuntimeRoot?: string | undefined
   desktopBrokerRoot?: string | undefined
   os?: OsConfig | undefined
@@ -59,7 +57,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
   const allowedOrigins = (env.EDEN_AGENT_ALLOWED_ORIGINS ?? 'http://127.0.0.1:40091,http://localhost:40091,edenagent://app').split(',').map(value => value.trim()).filter(Boolean)
   return {
     activity: { requests: 0 },
-    memoryModelPath: memoryModelPath(env, dataRoot),
     videoRuntimeRoot: optionalAbsolutePath(env.EDEN_AGENT_VIDEO_RUNTIME_ROOT),
     os,
     desktopBrokerRoot: optionalAbsolutePath(env.EDEN_AGENT_DESKTOP_BROKER_ROOT),
@@ -76,10 +73,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
 }
 
 function optionalAbsolutePath(value: string | undefined) { return value ? path.resolve(value) : undefined }
-
-function memoryModelPath(env: NodeJS.ProcessEnv, dataRoot: string) {
-  return path.resolve(env.EDEN_AGENT_MEMORY_MODEL_PATH ?? defaultMemoryModelPath(dataRoot))
-}
 
 function capabilityToken(env: NodeJS.ProcessEnv) {
   const token = env.EDEN_AGENT_CAPABILITY_TOKEN ?? randomBytes(32).toString('base64url')

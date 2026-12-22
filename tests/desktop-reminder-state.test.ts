@@ -27,3 +27,25 @@ test('desktop display acknowledgements and closing persist once with their event
     assert.equal(sessions.events.list(session.id).filter(event => event.kind === 'desktop.reminder.displayed').length, 1)
   } finally { db.close() }
 })
+
+test('reminder preserves its speaker and routes internal wake notifications to a personal chat only', () => {
+  const db = new EdenDatabase(':memory:', 'local')
+  try {
+    const sessions = new SessionRepository(db, 'local')
+    const reminders = new DesktopReminderRepository(sessions)
+    const inputs = new InputRepository(db, sessions.events)
+    const people = [{ actorId: 1, characterId: 11 }, { actorId: 2, characterId: 22, characterName: 'Rio', avatarUrl: '/media/rio.jpg' }]
+    const group = sessions.create('group', people)
+    const wake = sessions.create('wake', [people[1]!], {}, { purpose: 'self_awake', sourceChannel: 'internal' })
+    for (const session of [group, wake]) {
+      inputs.enqueue(session.id, 'Reminder', session.id)
+      const input = inputs.claim(session.id)!
+      const item = reminders.create(session.id, input.turnId, { title: 'Tea', message: 'Ready' }, session.id, 2)
+      assert.deepEqual(item.author, { ...people[1], actorName: '' })
+      inputs.finish(input)
+    }
+    assert.equal(reminders.list({}).find(row => row.sessionId === wake.id)?.chatSessionId, null)
+    const personal = sessions.create('personal', [people[1]!])
+    assert.equal(reminders.list({}).find(row => row.sessionId === wake.id)?.chatSessionId, personal.id)
+  } finally { db.close() }
+})

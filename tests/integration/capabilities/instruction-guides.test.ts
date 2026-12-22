@@ -1,3 +1,4 @@
+import { SelectionRepository } from '../../../src/modules/capabilities/selection-repository.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EdenDatabase } from '@eden/store'
@@ -24,7 +25,7 @@ test('bundled instructions have no tool manifests and remain readable without co
     assert.doesNotMatch(guide.content.split('\n---\n')[0]!, /^\s*tools:/m)
     assert.deepEqual(guide.tools, [])
   }
-  for (const name of ['eden-workspace', 'eden-ui-development']) {
+  for (const name of ['workspace', 'ui-development']) {
     const guide = guides.read(name)
     assert.match(guide.content!, /exec_command/)
     assert.equal(guide.available, true)
@@ -35,7 +36,20 @@ test('bundled instructions have no tool manifests and remain readable without co
   assert.ok(scope.registry().lookup('read_file'))
   assert.equal(scope.loadTools([{ id: 'exec_command' }]).failed.length, 1)
   assert.deepEqual(scope.discover({ query: '', offset: 0, limit: 20 }).selections.map(item => item.kind), ['skill', 'skill'])
-  const snapshots = captureRoleSkills(['eden-workspace', 'eden-shared-library'], guides)
+  const previous = new SelectionRepository(database, sessions.events)
+  const old = { kind: 'skill' as const, key: 'eden-memory', workspaceRoot: '@system', contextRoot: '',
+    revision: '89fbd94b1c78059434201cc01d0516ea43137d83dd2e737d85595642353225da', enabled: true, tools: [] }
+  const memory = () => scope.discover({ query: '', offset: 0, limit: 20 }).selections.filter(item => item.key.endsWith('memory'))
+  previous.save(session.id, '', [{ ...old, revision: 'unknown' }])
+  assert.deepEqual(memory().map(item => item.status), ['stale'])
+  previous.save(session.id, '', [old])
+  assert.deepEqual(memory(), [{ kind: 'skill', key: 'memory', enabled: true, status: 'loaded' }])
+  assert.equal(scope.unloadSkill('eden-memory').unloaded, true)
+  assert.deepEqual(memory().map(item => item.status), ['unloaded'])
+  assert.equal(scope.loadSkill('eden-memory').name, 'memory')
+  assert.deepEqual(memory().map(item => item.status), ['loaded'])
+  assert.throws(() => captureRoleSkills(['esp32'], guides), /subagent profile/)
+  const snapshots = captureRoleSkills(['workspace', 'shared-library'], guides)
   assert.ok(snapshots.every(snapshot => snapshot.toolDependencies?.length === 0))
   assert.doesNotThrow(() => assertRoleSkillPolicy(snapshots, rolePolicy('researcher')))
 })

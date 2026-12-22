@@ -10,13 +10,14 @@ import { startServer } from '../../../src/bootstrap/container.ts'
 test('real host reads the memory guide, approves a write, unloads instructions and retrieves the memory after restart', { timeout: 30000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-builtin-memory-live-'))
   const model = await recordedModel([
-    { tool: 'load_skill', input: { name: 'eden-memory' } },
+    { tool: 'load_skill', input: { name: 'memory' } },
     { tool: 'remember_memory', input: { content: '临时测试角色偏好薄荷茶', kind: 'preference' } },
-    { tool: 'unload_skill', input: { name: 'eden-memory' } }, { text: '已登记' },
+    { tool: 'unload_skill', input: { name: 'memory' } }, { text: '已登记' },
     { tool: 'search_memories', input: { query: '薄荷茶' } }, { text: '重启后已找回记忆' },
   ])
   const config = { ...loadConfig({ EDEN_AGENT_DATA_ROOT: root, EDEN_AGENT_PORT: '0' }), model: model.config }
   let server = await startServer(config)
+  server.permissions.setAutomaticMemory(false)
   t.after(async () => {
     try { await server.close() }
     finally { await model.close(); await rm(root, { recursive: true, force: true }) }

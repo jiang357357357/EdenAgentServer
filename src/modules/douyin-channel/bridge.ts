@@ -8,6 +8,7 @@ import { loadMonCatalog } from '../mon/index.ts'
 import type { MonBindingService } from '../mon/index.ts'
 import type { SessionService } from '../sessions/index.ts'
 import { channelAccount, DouyinSessions } from './sessions.ts'
+import { rememberPeer } from '../sessions/channel-peer.ts'
 import type { BlobService } from '../blobs/index.ts'
 import { storeDouyinImage } from './images.ts'
 import type { PermissionService } from '../permissions/index.ts'
@@ -70,7 +71,8 @@ export class DouyinChannelBridge {
     const input = douyinTurnSchema.parse(raw)
     this.owner(input.user_id)
     const key = `douyin:${input.user_id}:${input.account_id}:${input.kind}:${input.target_id}:${input.message_id}`
-    const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+    const { peer, ...delivery } = input
+    const hash = createHash('sha256').update(JSON.stringify(delivery)).digest('hex')
     const task = this.tail.then(async () => {
       this.abort.signal.throwIfAborted()
       const previous = this.database.connection.prepare(`SELECT d.request_hash,i.* FROM douyin_channel_inputs d
@@ -80,6 +82,7 @@ export class DouyinChannelBridge {
         return { accepted: true, input_id: String(previous.id), session_id: String(previous.session_id), status: String(previous.state) }
       }
       const sessionId = await this.conversations.resolve(input)
+      rememberPeer(this.database, sessionId, { accountId: input.account_id, targetId: input.target_id, ...peer })
       if (input.image || input.video || input.gallery) {
         const token = await this.assertMultimodal(input)
         await this.mon.catalog({ sessionId, coreBaseUrl: this.identity.coreBaseUrl, coreToken: token, serviceCredential: true })
@@ -105,9 +108,8 @@ export class DouyinChannelBridge {
     const input = douyinStatusSchema.parse(raw)
     this.owner(input.user_id)
     const row = this.database.connection.prepare(`SELECT i.session_id,i.turn_id,i.state,i.metadata_json FROM inputs i
-      JOIN douyin_conversations c ON c.session_id=i.session_id WHERE i.id=? AND c.user_id=?
-      AND c.account_id=? AND c.kind=? AND c.target_id=?`)
-      .get(input.input_id, input.user_id, input.account_id, input.kind, input.target_id)
+      JOIN douyin_channel_inputs d ON d.input_id=i.id WHERE i.id=? AND instr(d.request_key,?)=1`)
+      .get(input.input_id, `douyin:${input.user_id}:${input.account_id}:${input.kind}:${input.target_id}:`)
     if (!row) throw new Error('抖音回复任务不存在或不属于当前会话')
     withAccount(channelAccount(this.identity, input.user_id), () => this.sessions.repository.ownership.assert(String(row.session_id)))
     const sessionId = String(row.session_id), turnId = String(row.turn_id)

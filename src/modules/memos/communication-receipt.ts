@@ -13,7 +13,7 @@ export function communicationChannel(name: string, input: Record<string, unknown
   if (name === 'execute_qq_action' && /^(send_(private|group)_msg|send_msg|send_(private|group)_forward_msg)$/.test(String(input.action))) return 'qq'
   if (name === 'send_external_email') return 'email'
   if (name === 'show_desktop_reminder') return 'app'
-  if (name === 'control_esp32_device') return 'device'
+  if (name === 'control_esp32_device' && ['call.start', 'message.send', 'notification.show'].includes(String(input.action))) return 'device'
   return undefined
 }
 

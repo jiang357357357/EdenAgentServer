@@ -1,14 +1,14 @@
 import { pluginBackendGuide } from './plugin-backends.ts'
 import { extensionPlatformGuide } from './extension-platform.ts'
 
-export const UI_PLUGIN_TOOL_DESCRIPTION = '查询应用的前端扩展协议，检查、安装、启停或卸载工作区中的交互界面插件。status 区分客户端、视图与后台状态；diagnostics 可查看当前会话近期页面异常和 UI 工具调用阶段。组合开发流程见技能 eden-ui-development；安装使用检查快照并经过宿主审批。'
+export const UI_PLUGIN_TOOL_DESCRIPTION = '查询应用的前端扩展协议，检查、安装、启停或卸载工作区中的交互界面插件。status 区分客户端、视图与后台状态；diagnostics 可查看当前会话近期页面异常和 UI 工具调用阶段。组合开发流程见技能 ui-development；安装使用检查快照并经过宿主审批。'
 
 export function uiPluginGuide() {
   return {
     apiVersion: 1,
     extensions: extensionPlatformGuide(),
     backends: pluginBackendGuide(),
-    connectors: '需要在同一插件包中组合 UI 和连接器时，读取内置技能 eden-ui-development 的组合开发流程，并调用 manage_connector_plugins({action:"describe",args:{}}) 获取连接器 SDK 和构建协议；实例须单独创建、授权并绑定会话。',
+    connectors: '需要在同一插件包中组合 UI 和连接器时，读取内置技能 ui-development 的组合开发流程，并调用 manage_connector_plugins({action:"describe",args:{}}) 获取连接器 SDK 和构建协议；实例须单独创建、授权并绑定会话。',
     workflow: ['在工作区编写 plugin.json、ui.json 和 client.js。',
       'inspect 使用工作区相对目录或绝对目录，例如 {action:"inspect",path:"package"}。检查成功后用返回的插件业务 id 安装，例如 {action:"install",id:"my-widget"}；install 不能省略 id，不传 previewID/revision。默认按当前审批模式授权并启用清单选中的组件；enabled:false 仅安装。enableComponents 可显式启用指定的关闭组件。',
       '已打开的应用自动加载或替换界面。status 查询近期浏览器的加载、挂载或失败回报；仍需验证实际显示和交互。',

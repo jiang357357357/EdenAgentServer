@@ -66,6 +66,7 @@ test('real group runtime exposes shared QQ tools without inheriting private memo
   const exposed = (model.requests[0]!.tools as { function: { name: string } }[]).map(tool => tool.function.name)
   for (const name of ['web_search', 'read_file', 'write_file', 'exec_command', 'create_reminder', 'send_external_email',
     'send_qq_file', 'read_attachment', 'list_qq_events', 'read_qq_action', 'execute_qq_action']) assert.ok(exposed.includes(name), name)
+  assert.equal(exposed.includes('attach_session_file'), false)
   assert.equal(exposed.includes('desktop_observe'), false)
   assert.equal(search.mock.calls.length, 0)
   assert.match(JSON.stringify(model.requests[0]!.messages), /多人可见的 QQ 群聊/)

@@ -1,5 +1,5 @@
 export const UI_PLUGIN_SKILL_GUIDE = {
-  name: 'eden-ui-development',
+  name: 'ui-development',
   displayName: '前端插件开发',
   description: '开发 Eden 应用插件：按需组合交互 UI、连接器或 MCP 后端，完成编写、安装、会话绑定和业务验证。',
   profiles: ['user_chat'],
@@ -7,7 +7,7 @@ export const UI_PLUGIN_SKILL_GUIDE = {
 
 按任务需要选择当前会话的工具。阅读现有代码用 read_file，修改用 edit_file，新建文件用 write_file。需要执行构建或测试时再用 exec_command。
 
-用于开发当前 Eden 应用的插件，包括单独的 UI、单独的连接器以及 UI 与业务后端的组合。保留原技能名 eden-ui-development，便于已有配置和调用继续使用。若用户要的是独立网页、已有站点或源码工程，按所选工作区完成对应交付；不要自行改成应用内插件。
+用于开发当前 Eden 应用的插件，包括单独的 UI、单独的连接器以及 UI 与业务后端的组合。若用户要的是独立网页、已有站点或源码工程，按所选工作区完成对应交付；不要自行改成应用内插件。
 
 ## 选择组件
 

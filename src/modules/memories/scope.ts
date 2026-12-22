@@ -16,6 +16,14 @@ function scalar(value: unknown): string | undefined {
 export class MemoryScopes {
   constructor(private readonly database: EdenDatabase) {}
 
+  singleActor(sessionId: string, turnId: string): boolean {
+    const row = this.database.connection.prepare("SELECT i.metadata_json FROM inputs i JOIN session_classification c ON c.session_id=i.session_id WHERE i.session_id=? AND i.turn_id=? AND i.state='running' AND c.source_channel='app' AND c.purpose='user_chat'")
+      .get(sessionId, turnId)
+    if (!row) return false
+    const { participants } = object(parseStoredIdentity(String(row.metadata_json)))
+    return Array.isArray(participants) && participants.length === 1
+  }
+
   current(sessionId: string, turnId: string, actorId?: string | number): MemoryScope {
     const scope = this.optionalCurrent(sessionId, turnId, actorId)
     if (!scope) throw new Error('No current character bound for memory access')

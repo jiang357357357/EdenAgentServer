@@ -15,7 +15,7 @@ import { desktopResult } from './desktop-results.ts'
 const businessTools = new Set(['manage_ui_plugins', 'manage_plugin_packages', 'manage_plugin_grants', 'manage_connector_instances', 'build_connector_plugin', 'request_user_input', 'list_tools', 'load_tools', 'unload_tools',
   'list_skills', 'read_skill', 'load_skill', 'unload_skill', 'read_skill_file',
   'create_tool', 'update_skill', 'update_tool', 'test_tool', 'manage_capabilities',
-  'list_directory', 'search_files', 'exec_command', 'web_search', 'web_fetch', 'web_find',
+  'attach_session_file', 'list_directory', 'search_files', 'exec_command', 'web_search', 'web_fetch', 'web_find',
   'analyze_screen', 'capture_camera', 'browser_inspect', 'list_contact_channels',
   'list_browser_tabs', 'open_browser_tab', 'read_browser_tab', 'operate_browser_tab',
   'desktop_list_windows', 'desktop_observe', 'desktop_read_text', 'desktop_click', 'desktop_type', 'desktop_key',

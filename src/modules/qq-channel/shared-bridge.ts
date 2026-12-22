@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { rememberPeer } from '../sessions/channel-peer.ts'
 import { attachmentRefsSchema, QQ_FILE_MAX_ATTACHMENTS, qqSharedContextSchema, qqSharedMessageSchema } from '@eden/api'
 import type { MonServiceIdentity } from '@eden/integrations'
 import { MonClient, acquireMonServiceToken } from '@eden/integrations'
@@ -16,6 +17,7 @@ const qq = z.string().regex(/^\d{5,20}$/)
 const scope = { user_id: z.string(), bot_qq: qq, group_qq: qq, contact_qq: qq }
 const author = { character_id: z.number().int().positive() }
 const submit = z.object({ ...scope, ...author, schema_version: z.literal('qq-group-turn.v6'),
+  peer: z.object({ name: z.string().max(200) }).strict().optional(),
   message_id: z.string().min(1).max(128), text: z.string().trim().min(1).max(4000),
   context: qqSharedContextSchema, attachments: attachmentRefsSchema.max(QQ_FILE_MAX_ATTACHMENTS).default([]),
   quoted_message_id: z.string().min(1).max(128).optional(), allow_actions: z.boolean().optional(),
@@ -52,11 +54,12 @@ export class QqSharedBridge {
   submit(raw: unknown): Promise<unknown> {
     const input = submit.parse(raw), account = this.account(input.user_id)
     return this.ordered(input.bot_qq, input.group_qq, async () => {
-      const sessionId = await this.room(input)
       const key = `qq-shared:${input.bot_qq}:${input.group_qq}:${input.message_id}`
       const old = this.database.connection.prepare(`SELECT i.*,q.operator_qq,q.source_key FROM inputs i
-        JOIN qq_group_inputs q ON q.input_id=i.id WHERE i.session_id=? AND i.idempotency_key=?`).get(sessionId, key)
+        JOIN qq_group_inputs q ON q.input_id=i.id JOIN session_owners o ON o.session_id=i.session_id
+        WHERE o.account_key=? AND i.idempotency_key=?`).get(account.key, key)
       if (old) {
+        const sessionId = String(old.session_id)
         const saved = JSON.parse(String(old.metadata_json)) as { channelContext: unknown; attachments?: { blobId: string; mime: string; filename?: string }[] }
         const original = qqSharedContextSchema.parse(saved.channelContext)
         const refs = (saved.attachments ?? []).map(item => ({ blobId: item.blobId, mime: item.mime,
@@ -66,7 +69,9 @@ export class QqSharedBridge {
           || JSON.stringify(original.quote) !== JSON.stringify(input.context.quote)) throw new Error('QQ message replay changed its identity or content')
         return { accepted: true, session_id: sessionId, input_id: String(old.id), turn_id: String(old.turn_id), status: String(old.state) }
       }
+      const sessionId = await this.room(input)
       if (!this.repository.previousAccepted(sessionId, input.context.previous_source_key)) throw new Error('Previous group input has not been accepted')
+      rememberPeer(this.database, sessionId, { accountId: input.bot_qq, targetId: input.group_qq, name: input.peer?.name })
       this.repository.ingest(sessionId, input.context.messages)
       const commit = (accepted: import('../sessions/contracts.ts').AcceptedInput) => this.repository.admit(sessionId, accepted, input.context)
       const context = { kind: 'qq_shared' as const, payload: input.context }
@@ -113,22 +118,28 @@ export class QqSharedBridge {
       const session = withAccount(account, () => this.sessions.repository.read(previous))
       if (session.status !== 'active') throw new Error('Shared group session is closed')
       const participant = session.participants[0] as { characterId?: unknown }
-      if (String(participant?.characterId) === String(input.character_id)) return previous
-      if (this.sessions.isRunning(previous) || this.database.connection.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running')").get(previous))
+      if (!session.archived && String(participant?.characterId) === String(input.character_id)) return previous
+      if (this.sessions.isRunning(previous) || this.database.connection.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running','held')").get(previous))
         throw new Error('Finish queued group inputs before changing its character')
+      if (session.archived) return this.createRoom(input, previous)
       const loaded = await this.author(input)
       await withAccount(account, () => this.sessions.setParticipants(previous, [loaded.participant], () =>
         this.mon.catalog({ sessionId: previous, coreBaseUrl: this.identity.coreBaseUrl, coreToken: loaded.token, serviceCredential: true })))
       this.sessions.repository.events.append(previous, null, 'qq.role.changed', { text: sharedGroupRoleChanged })
       return previous
     }
+    return this.createRoom(input)
+  }
+
+  private async createRoom(input: z.infer<typeof history> | SharedInput, previous?: string): Promise<string> {
+    const account = this.account(input.user_id)
     const { token, participant } = await this.author(input)
     const session = withAccount(account, () => this.sessions.repository.create('QQ 群聊', [participant],
       { sessionPurpose: 'user_chat', sourceChannel: 'qq', botQq: input.bot_qq, groupQq: input.group_qq,
         channelAudience: 'qq_group', locale: 'zh-CN', timezone: 'Asia/Shanghai' }, { purpose: 'user_chat', sourceChannel: 'qq' }))
     try {
       await withAccount(account, () => this.mon.catalog({ sessionId: session.id, coreBaseUrl: this.identity.coreBaseUrl, coreToken: token, serviceCredential: true }))
-      this.repository.bind(session.id, input.bot_qq, input.group_qq)
+      this.repository.bind(session.id, input.bot_qq, input.group_qq, previous)
       return session.id
     } catch (error) { await withAccount(account, () => this.sessions.endSession(session.id, 'closed')); throw error }
   }

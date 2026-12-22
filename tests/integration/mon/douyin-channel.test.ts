@@ -12,6 +12,7 @@ import type { MonBindingService } from '../../../src/modules/mon/index.ts'
 import { withAccount, accountKey } from '../../../src/modules/accounts/index.ts'
 import { DouyinChannelHttp } from '../../../src/transport/http/douyin-channel.ts'
 import { mockSharedCatalog } from './qq-shared-catalog.ts'
+import { channelPeer } from '../../../src/modules/sessions/channel-peer.ts'
 import { BlobService, BlobRepository } from '../../../src/modules/blobs/index.ts'
 import { AttachmentService } from '../../../src/modules/attachments/index.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -133,6 +134,28 @@ test('text-only model metadata and invalid image signatures fail before model ex
   await assert.rejects(f.bridge.submit(input), /signature/)
   assert.equal(f.model.requests.length, 0)
   assert.equal(f.database.connection.prepare('SELECT COUNT(*) AS n FROM inputs').get()?.n, 0)
+})
+
+for (const kind of ['private', 'group']) test(`Douyin ${kind} rotates archived conversations on new deliveries only`, async t => {
+  const f = await fixture(); t.after(f.close); mockSharedCatalog(t, f.model.config)
+  const input = { ...f.input, kind }
+  const first = await f.bridge.submit(input) as { session_id: string; input_id: string }
+  await f.sessions.waitForIdle(first.session_id)
+  withAccount(f.account, () => f.repository.setArchived(first.session_id, true))
+  const peer = { name: '抖音测试对象', avatarUrl: 'https://fixture.invalid/avatar.jpg' }
+  const next = await f.bridge.submit({ ...input, message_id: 'new', text: '新问题', peer }) as typeof first
+  await f.sessions.waitForIdle(next.session_id)
+  const read = (id: string) => withAccount(f.account, () => channelPeer(f.database, f.repository.read(id)))
+  assert.deepEqual(read(next.session_id), { accountId: '100', targetId: '200', ...peer })
+  assert.equal((await f.bridge.submit({ ...input, peer }) as typeof first).input_id, first.input_id)
+  assert.deepEqual(read(first.session_id), { accountId: '100', targetId: '200' })
+  assert.notEqual(next.session_id, first.session_id)
+  const status = { user_id: '7', account_id: '100', kind, target_id: '200', input_id: first.input_id }
+  assert.equal(f.bridge.status(status).text, '合成助手的回答一')
+  assert.throws(() => f.bridge.status({ ...status, target_id: '201' }), /不属于/)
+  assert.equal((await f.bridge.submit(input) as typeof first).input_id, first.input_id)
+  assert.equal(withAccount(f.account, () => f.repository.read(first.session_id)).archived, true)
+  assert.doesNotMatch(JSON.stringify(f.model.requests[1]), /第一个合成问题|合成助手的回答一/)
 })
 
 test('native binding creates real model turns without a connector; retries, chat boundaries and assistant switches retain identity', { timeout: 90_000 }, async t => {

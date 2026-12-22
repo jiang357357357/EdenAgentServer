@@ -50,7 +50,7 @@ export class SessionRepository {
   create(title: string, participants: JsonValue[] = [], environment: JsonValue = null,
     classification: { purpose: SessionPurpose; sourceChannel: SessionSourceChannel } = { purpose: 'user_chat', sourceChannel: 'app' },
     id: string = randomUUID(), projectId?: string): SessionSummary {
-    const external = classification.sourceChannel === 'qq' || classification.sourceChannel === 'douyin'
+    const external = ['qq', 'douyin', 'esp32', 'core_call'].includes(classification.sourceChannel)
     if (external && this.origin !== 'mon') throw new Error('External channel sessions belong to Mon')
     if (external && (classification.purpose !== 'user_chat' || participants.length !== 1))
       throw new Error('External channel sessions require one acting participant')
@@ -266,6 +266,7 @@ export class SessionRepository {
       this.database.connection.prepare('UPDATE sessions SET status=?, updated_at=? WHERE id=?').run(state, Date.now(), id)
       this.database.connection.prepare("UPDATE inputs SET state='cancelled' WHERE session_id=? AND state IN ('queued','held')").run(id)
       if (state === 'deleted') this.database.connection.prepare('DELETE FROM runtime_settings WHERE key=?').run(`command.terminal.session.${id}`)
+      if (state === 'deleted') this.database.connection.prepare('DELETE FROM runtime_settings WHERE key=?').run(`channel.peer.${id}`)
       return this.events.insert(id, null, `session.${state}`, {})
     })
     this.events.publish(event)

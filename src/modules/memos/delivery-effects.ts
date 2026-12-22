@@ -1,4 +1,4 @@
-import { memoInfoSchema } from '@eden/api'
+import { memoInfoSchema, toJson } from '@eden/api'
 import type { JsonValue } from '@eden/api'
 import type { RuntimeTool } from '@eden/runtime-pi'
 import type { MemoChannelReceipt } from './channel.ts'
@@ -15,18 +15,26 @@ export class MemoDeliveryEffects {
     if (tool.source && tool.source !== 'builtin') return tool
     return { ...tool, execute: async (input, context) => {
       const channel = communicationChannel(tool.name, input)
-      if (!channel) return tool.execute(input, context)
+      if (!channel && tool.name !== 'control_esp32_device') return tool.execute(input, context)
       const db = this.repository.database.connection
       const row = db.prepare(`SELECT d.* FROM memo_channel_deliveries d JOIN inputs i ON i.id=d.input_id
         WHERE i.session_id=? AND i.turn_id=?`).get(sessionId, turnId)
       if (!row) return tool.execute(input, context)
+      const policy = record(JSON.parse(String(row.target_json)))
+      if (tool.name === 'control_esp32_device') {
+        if (channel !== 'device') throw new Error('提醒不能修改设备设置')
+        if ((policy.deviceId !== undefined && policy.deviceId !== input.deviceId)
+          || (policy.deviceAction !== undefined && policy.deviceAction !== input.action))
+          throw new Error('请使用提醒指定的设备和动作')
+      }
+      if (!channel) throw new Error('设备操作不能作为提醒回执')
       this.begin(row, channel, `${turnId}:${context.callId}`)
       try {
         const result = await tool.execute(input, { ...context, assertCurrent: () => {
           context.assertCurrent?.()
           const memo = memoInfoSchema.parse(JSON.parse(String(row.memo_json)))
           if (!this.repository.current({ jobId: String(row.job_id), sessionId, requestId: '', memo,
-            target: memo.delivery ?? { channel: 'auto' }, attempts: 0, advanceMemo: Boolean(row.advance_memo), historical: Boolean(row.historical) }))
+            target: toJson(memo.delivery ?? { channel: 'auto' }), attempts: 0, advanceMemo: Boolean(row.advance_memo), historical: Boolean(row.historical) }))
             throw Object.assign(new Error('提醒在审批期间已修改或取消，尚未发送。'), { toolOutcome: 'failed' })
         } })
         this.save(`${turnId}:${context.callId}`, communicationReceipt(channel, result))
@@ -51,7 +59,7 @@ export class MemoDeliveryEffects {
       if (row.state !== 'checking') throw new Error('提醒已结算，不能继续发送。')
       const memo = memoInfoSchema.parse(JSON.parse(String(row.memo_json)))
       if (!this.repository.current({ jobId: String(row.job_id), sessionId: String(row.session_id), requestId,
-        memo, target: memo.delivery ?? { channel: 'auto' }, attempts: 0, advanceMemo: Boolean(row.advance_memo), historical: Boolean(row.historical) }))
+        memo, target: toJson(memo.delivery ?? { channel: 'auto' }), attempts: 0, advanceMemo: Boolean(row.advance_memo), historical: Boolean(row.historical) }))
         throw new Error('提醒已修改或取消，禁止发送旧内容。')
       const policy = record(JSON.parse(String(row.target_json)))
       if (policy.channel !== 'auto' && policy.channel !== channel) throw new Error(`用户指定了 ${String(policy.channel)} 渠道，请遵守该选择。`)

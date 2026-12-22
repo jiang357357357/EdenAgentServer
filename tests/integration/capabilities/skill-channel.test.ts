@@ -15,7 +15,7 @@ import { capabilityFixture, fixtureTool } from './fixture.ts'
 
 const douyinNames = ['douyin_query', 'douyin_execute', 'send_douyin_file', 'send_douyin_blob']
 
-test('management, model summaries, discovery and direct reads agree on app, Douyin, QQ and internal scopes', async t => {
+test('management, model summaries, discovery and direct reads agree on app, ESP32, Douyin, QQ and internal scopes', async t => {
   const db = new EdenDatabase(':memory:', 'mon')
   const sessions = new SessionRepository(db, 'mon'), permissions = new PermissionService(db, sessions.events)
   const workspace = new WorkspaceService(db, [])
@@ -34,7 +34,7 @@ test('management, model summaries, discovery and direct reads agree on app, Douy
     return scope
   }
   const routes = skillRoutes(service, workspace)
-  for (const sourceChannel of ['app', 'douyin', 'qq', 'internal'] as const) {
+  for (const sourceChannel of ['app', 'esp32', 'douyin', 'qq', 'internal'] as const) {
     const purpose = sourceChannel === 'internal' ? 'self_awake' : 'user_chat'
     const { id } = sessions.create(sourceChannel, [{ actorId: 1, characterId: 2 }], null, { purpose, sourceChannel })
     const scope = capabilities(id), registry = scope.registry(), allowed = sourceChannel === 'douyin'
@@ -44,7 +44,7 @@ test('management, model summaries, discovery and direct reads agree on app, Douy
     assert.equal(guide.available, allowed)
     assert.equal(guide.scopeMismatch, allowed ? undefined : 'channel')
     assert.deepEqual(guide.missingTools, [])
-    assert.equal(managed.find(item => item.name === 'eden-self-awake')!.scopeMismatch, purpose === 'self_awake' ? undefined : 'profile')
+    assert.equal(managed.find(item => item.name === 'self-awake')!.scopeMismatch, purpose === 'self_awake' ? undefined : 'profile')
     assert.deepEqual(registry.tools.filter(item => douyinNames.includes(item.name)).map(item => item.name), allowed ? douyinNames : [])
     if (sourceChannel === 'qq') {
       assert.equal(registry.lookup('list_skills'), undefined)
@@ -57,9 +57,21 @@ test('management, model summaries, discovery and direct reads agree on app, Douy
     const list = await registry.find('list_skills').execute({}, context) as SkillInfo[]
     assert.equal(hint.includes('"name":"douyin"'), allowed)
     assert.equal(list.some(skill => skill.name === 'douyin'), allowed)
-    assert.equal(list.some(skill => skill.name === 'eden-self-awake'), purpose === 'self_awake')
-    assert.ok(list.some(skill => skill.name === 'eden-contact'))
-    const browser = list.find(skill => skill.name === 'eden-browser')!
+    assert.equal(list.some(skill => skill.name === 'self-awake'), purpose === 'self_awake')
+    assert.ok(list.some(skill => skill.name === 'contact'))
+    assert.ok(hint.includes('"name":"esp32"'))
+    assert.ok(list.some(skill => skill.name === 'esp32'))
+    const esp = await registry.find('load_skill').execute({ name: 'esp32' }, context) as { content: string; loaded: { tools: unknown[] } }
+    assert.deepEqual(esp.loaded.tools, [])
+    for (const entry of ['list_esp32_devices', 'control_esp32_device', 'get_esp32_command_status',
+      'device.status', 'device.set', 'call.start', 'message.send', 'notification.show', 'call.status']) {
+      assert.ok(esp.content.includes(entry), entry)
+    }
+    for (const name of ['contact', 'reminders']) {
+      const guide = await registry.find('read_skill').execute({ name }, context) as { content: string }
+      assert.match(guide.content, /esp32 技能/)
+    }
+    const browser = list.find(skill => skill.name === 'browser')!
     assert.equal(registry.lookup('browser_inspect'), undefined)
     assert.equal(browser.available, true)
     assert.deepEqual(browser.missingTools, [])

@@ -1,3 +1,4 @@
+import { formerGuideNames, renamedGuides } from './builtin-aliases.ts'
 import { randomUUID } from 'node:crypto'
 import type { SQLOutputValue } from 'node:sqlite'
 import type { EdenDatabase } from '@eden/store'
@@ -151,7 +152,7 @@ export class SkillRepository {
     this.assertExpected(row, expected)
     const data: SkillSnapshot = JSON.parse(String(row.snapshot_json))
     if (!Object.hasOwn(data.files, filename)) throw new Error('File is not in the installed skill snapshot')
-    return { name, path: filename, encoding: 'base64', content: data.files[filename], contentHash: data.contentHash }
+    return { name: data.name, path: filename, encoding: 'base64', content: data.files[filename], contentHash: data.contentHash }
   }
   enable(name: string, enabled: boolean, expected: Expected = {}) {
     const row = this.resolve(name)
@@ -191,10 +192,26 @@ export class SkillRepository {
     if (this.sessionId && ['session', 'role', 'channel'].includes(scope)) return
     if (this.sessionId && scope !== 'project') throw new Error('Session skill mutations require project scope; manage account skills from the account control connection')
   }
-  private resolve(name: string): Row {
+  private lookup(name: string) {
     const rows = this.installed(name)
-    const row = rows.find(item => item.scope !== 'user') ?? this.discoveredProjectRows().find(item => item.name === name)
+    return rows.find(item => item.scope !== 'user') ?? this.discoveredProjectRows().find(item => item.name === name)
       ?? rows.find(item => item.scope === 'user') ?? this.contributedRows().find(item => item.name === name) ?? this.systemRows().find(item => item.name === name)
+  }
+  canonicalName(name: string) {
+    const alias = renamedGuides.get(name)
+    if (!alias || this.lookup(name)) return name
+    const target = this.lookup(alias.name)
+    return target && JSON.parse(String(target.source_json)).type === 'builtin' ? alias.name : name
+  }
+  canonicalBinding(name: string, contentHash: string, workspaceRoot: string) {
+    const alias = renamedGuides.get(name)
+    if (workspaceRoot === '@system' && alias?.before === contentHash && this.canonicalName(name) === alias.name) {
+      return { name: alias.name, contentHash: alias.after }
+    }
+    return { name, contentHash }
+  }
+  private resolve(name: string): Row {
+    const row = this.lookup(this.canonicalName(name))
     if (!row) throw new Error('Skill not installed in this world and workspace')
     return row
   }
@@ -205,6 +222,7 @@ export class SkillRepository {
     })
   }
   private discoveredEnabledKey(row: Row) {
+    if (formerGuideNames.has(String(row.name)) && JSON.parse(String(row.source_json)).type === 'builtin') return `skill.builtin.enabled:${row.name}`
     return row.scope === 'project' ? `skill.project.enabled:${JSON.stringify([row.workspace_root, row.name])}` : `skill.system.enabled:${row.name}`
   }
   private discoveredProjectRows(): Row[] {
@@ -224,7 +242,11 @@ export class SkillRepository {
   private systemRows(): Row[] {
     const configured = this.systemSkills()
     return [...configured, ...this.builtinSkills()].map((data, index) => {
-      const saved = this.database.connection.prepare('SELECT value_json FROM runtime_settings WHERE key=?').get(`skill.system.enabled:${data.name}`)
+      const former = index >= configured.length && formerGuideNames.get(data.name)
+      const setting = this.database.connection.prepare('SELECT value_json FROM runtime_settings WHERE key=?')
+      const saved = former
+        ? setting.get(`skill.builtin.enabled:${data.name}`) ?? setting.get(`skill.system.enabled:${former}`)
+        : setting.get(`skill.system.enabled:${data.name}`)
       const enabled: unknown = saved ? JSON.parse(String(saved.value_json)) : true
       if (typeof enabled !== 'boolean') throw new Error('Invalid persisted system skill enabled state')
       return { name: data.name, workspace_root: '@system', snapshot_json: JSON.stringify(data),

@@ -10,6 +10,7 @@ const douyin = z.object({ channel: z.literal('douyin'), kind: douyinTurnSchema.s
   gallery: z.object({ total: z.number().int().positive().max(DOUYIN_GALLERY_MAX_IMAGES) }).strict().optional() }).strict()
 
 export type TurnInputContext =
+  | { kind: 'desktop_reminder'; reminderId: string; title: string; message: string; createdAt: number }
   | z.infer<typeof voiceCall>
   | { kind: 'qq_private'; payload: z.infer<typeof qqPrivate> }
   | { kind: 'qq_shared'; payload: QqSharedContext }
@@ -31,7 +32,7 @@ export function turnChannel(source: Record<string, JsonValue>): TurnChannel {
 
 export function voiceCallInteraction(metadata: unknown) {
   const source = record(metadata)
-  if (source.sourceChannel !== undefined && source.sourceChannel !== 'app') return undefined
+  if (source.sourceChannel !== undefined && !['app', 'esp32', 'core_call'].includes(String(source.sourceChannel))) return undefined
   // Earlier persisted turns put the call envelope in channelContext.
   const value = source.interaction === undefined ? source.channelContext : source.interaction
   if (record(value).kind !== 'voice_call') return undefined
@@ -56,8 +57,11 @@ export function turnInputMetadata(source: SessionSourceChannel, environment: Jso
 } {
   const audience = record(environment).channelAudience
   switch (input.kind) {
-    case 'voice_call':
+    case 'desktop_reminder':
       assertChannel(source, 'app')
+      return { interaction: toJson(input) }
+    case 'voice_call':
+      if (source !== 'esp32' && source !== 'core_call') assertChannel(source, 'app')
       return { interaction: toJson(voiceCall.parse(input)) }
     case 'qq_private':
       assertChannel(source, 'qq', audience, false)

@@ -11,6 +11,16 @@ import { qqFileTool } from '../../../src/modules/qq-channel/file-tool.ts'
 import { SessionRepository } from '../../../src/modules/sessions/index.ts'
 import { WorkspaceService } from '../../../src/modules/workspace/index.ts'
 
+test('QQ conversations cannot override the file recipient', async () => {
+  const f = fixture()
+  try {
+    await assert.rejects(f.tool.execute({ path: 'note.txt', botId: '42', recipientQq: '12345678' },
+      { callId: 'override', signal: new AbortController().signal }), /仅 App/)
+    assert.equal(f.queued(), 0)
+    assert.equal(f.permissions.list().length, 0)
+  } finally { f.close() }
+})
+
 function fixture() {
   const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'eden-qq-file-scope-')))
   const first = path.join(directory, 'first'), second = path.join(directory, 'second')
@@ -34,7 +44,7 @@ function fixture() {
     throw new Error('Expected QQ file permission request')
   }
   const queued = () => Number(database.connection.prepare("SELECT COUNT(*) AS n FROM events WHERE kind='qq.file_requested'").get()?.n)
-  return { first, second, database, workspace, permissions, execute, pending, queued,
+  return { tool, first, second, database, workspace, permissions, execute, pending, queued,
     close() { controller.abort(); database.close(); rmSync(directory, { recursive: true, force: true }) } }
 }
 

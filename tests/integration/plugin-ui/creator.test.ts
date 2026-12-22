@@ -21,7 +21,7 @@ test('the real model discovers and reads the UI skill before authoring, inspecti
   const files = uiPluginGuide().files
   model = await recordedModel([
     { tool: 'list_skills', input: {} },
-    { tool: 'load_skill', input: { name: 'eden-ui-development' } },
+    { tool: 'load_skill', input: { name: 'ui-development' } },
     { tool: 'manage_ui_plugins', input: { action: 'describe' } },
     ...Object.entries(files).map(([name, content]) => ({ tool: 'write_file', input: { path: `widget/${name}`, content } })),
     { tool: 'manage_ui_plugins', input: { action: 'inspect', path: directory } },
@@ -43,7 +43,7 @@ test('the real model discovers and reads the UI skill before authoring, inspecti
     failures: runtime.database.connection.prepare("SELECT kind,payload_json FROM events WHERE session_id=? AND (kind LIKE '%fail%' OR kind LIKE '%compact%')").all(session.id),
   }))
   assert.equal(model.requests.length, 10)
-  assert.match(JSON.stringify(model.requests[0]!.messages), /eden-ui-development/)
+  assert.match(JSON.stringify(model.requests[0]!.messages), /ui-development/)
   const heading = UI_PLUGIN_SKILL_GUIDE.content.split('\n')[0]!
   assert.equal(JSON.stringify(model.requests[0]!.messages).includes(heading), false)
   assert.equal(JSON.stringify(model.requests[2]!.messages).includes(heading), true)

@@ -12,17 +12,23 @@ export class MemoryExtractionCommitRepository {
   private readonly jobs: MemoryExtractionRepository
   constructor(private readonly database: EdenDatabase) { this.jobs = new MemoryExtractionRepository(database) }
 
-  commit(id: string, approvalId?: string): number[] {
+  verify(id: string, approvalId: string | undefined, shared: boolean) {
+    const job = this.jobs.resumable(this.jobs.read(id).sessionId, id)
+    const source = extractionSource(this.database, job.inputId, job.actorId)
+    if (!source || source.sessionId !== job.sessionId || source.turnId !== job.turnId ||
+      (shared && !this.jobs.singleApp(job))) throw new Error('Memory extraction source changed')
+    const approval = extractionApproval(job, shared)
+    if (approval.details.candidates.length) this.validateApproval(job, approvalId, approval)
+    return { job, candidates: approval.details.candidates }
+  }
+
+  commit(id: string, approvalId?: string, remoteIds?: number[]): number[] {
     return this.database.transaction(() => {
-      const job = this.jobs.read(id)
-      if (job.state === 'completed') return job.savedIds
-      if (job.state !== 'candidates') throw new Error('Memory extraction has no saved candidates')
-      const source = extractionSource(this.database, job.inputId, job.actorId)
-      if (!source || source.scopeKey !== job.scopeKey || source.sessionId !== job.sessionId || source.turnId !== job.turnId ||
-        source.userText !== job.userText || source.assistantText !== job.assistantText) throw new Error('Memory extraction source changed')
-      const approval = extractionApproval(job)
-      if (approval.details.candidates.length) this.validateApproval(job, approvalId, approval)
-      const savedIds = approval.details.candidates.map(candidate => this.save(job, candidate, approvalId!))
+      const current = this.jobs.read(id)
+      if (current.state === 'completed') return current.savedIds
+      const { job, candidates } = this.verify(id, approvalId, remoteIds !== undefined)
+      if (remoteIds && remoteIds.length !== candidates.length) throw new Error('Incomplete shared memory receipt')
+      const savedIds = remoteIds ?? candidates.map(candidate => this.save(job, candidate, approvalId!))
       this.database.connection.prepare("UPDATE memory_extractions SET state='completed',saved_ids_json=?,updated_at=? WHERE id=?")
         .run(JSON.stringify(savedIds), Date.now(), id)
       return savedIds

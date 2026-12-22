@@ -23,7 +23,7 @@ export function mobileCharacterId(value: unknown): number | null {
 type MobilePart =
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string; status: 'running' | 'completed' }
-  | { type: 'attachment' | 'image' | 'audio' | 'sticker'; name: string; asset?: string; event_id?: string }
+  | { type: 'attachment' | 'image' | 'audio' | 'sticker'; name: string; asset?: string; event_id?: string; mime?: string; byte_length?: number; sha256?: string }
   | { type: 'speech'; asset: string; event_id: string; duration_ms: number | null }
   | MobileToolPart
 
@@ -105,6 +105,13 @@ function attachmentAsset(block: Record<string, unknown>, mime: string, index: nu
     && block.data.length > 0 && index < 10_000) return `inline-${index}`
 }
 
+function fileMetadata(block: Record<string, unknown>) {
+  return {
+    ...(typeof block.byteLength === 'number' ? { byte_length: block.byteLength } : {}),
+    ...(typeof block.sha256 === 'string' && /^[a-f0-9]{64}$/.test(block.sha256) ? { sha256: block.sha256 } : {}),
+  }
+}
+
 function messagePart(raw: unknown, index: number, event: DurableEvent, outgoing: boolean): MobilePart | undefined {
   const block = record(raw)
   if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
@@ -120,7 +127,8 @@ function messagePart(raw: unknown, index: number, event: DurableEvent, outgoing:
   return {
     type: mobileAudioMime.test(mime) ? 'audio' : image ? 'image' : 'attachment',
     name: typeof block.filename === 'string' && block.filename ? block.filename : image ? '消息图片' : '附件',
-    ...(asset ? { asset, event_id: event.id } : {}),
+    ...(asset ? { asset, event_id: event.id, mime } : {}),
+    ...fileMetadata(block),
   }
 }
 

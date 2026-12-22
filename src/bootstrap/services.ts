@@ -1,3 +1,4 @@
+import type { CharacterBank } from '../modules/memories/character-bank.ts'
 import { maintenanceActive } from '../modules/maintenance/index.ts'
 import { PluginUiService, uiPluginTools } from '../modules/plugin-ui/index.ts'
 import { SessionCapabilities, ToolRegistry, defaultTool, capabilityOwner } from '../modules/capabilities/index.ts'
@@ -38,12 +39,11 @@ import { BlobRepository, BlobService } from '../modules/blobs/index.ts'
 import { BrowserService, browserTools, DesktopBrowserBroker, desktopBrowserTools } from '../modules/browser/index.ts'
 import { DesktopService, desktopTools } from '../modules/desktop/index.ts'
 import { AttachmentService, AttachmentRepository, AttachmentCheckpoint, ImageProjection, attachmentTool } from '../modules/attachments/index.ts'
-import { MemoryRepository, MemoryScopes, MemoryRecall, memoryTools, MemoryExtractionService, coreMemoryRetrieval, LocalMemoryRetrieval, LocalMemoryModel } from '../modules/memories/index.ts'
-import type { MemoryRetriever } from '../modules/memories/index.ts'
-import { defaultMemoryModelPath } from '../modules/os/index.ts'
+import { MemoryRepository, MemoryScopes, MemoryRecall, memoryTools, MemoryExtractionService } from '../modules/memories/index.ts'
 import { WebResourceRepository, WebService, webTools } from '../modules/web/index.ts'
 import { QqChannelBridge } from '../modules/qq-channel/bridge.ts'
 import { DouyinChannelBridge, douyinTools, DouyinToolClient, douyinToolEndpoint, toolOrigin, trackDouyinVideoTools } from '../modules/douyin-channel/index.ts'
+import { sessionFileTool } from '../modules/session-files/index.ts'
 import { qqFileTool } from '../modules/qq-channel/file-tool.ts'
 import { stickerTools } from '../modules/stickers/index.ts'
 import { VideoService, VideoSources, VideoContextBackend, videoTools, defaultVideoRuntimeRoot, videoStorageLocation } from '../modules/video/index.ts'
@@ -70,7 +70,7 @@ function sharedWorkspaceDiscovery(config: ServerConfig) {
   }
 }
 
-export function createServices(database: EdenDatabase, config: ServerConfig, providers: { memoryRetrieval?: MemoryRetriever } = {}) {
+export function createServices(database: EdenDatabase, config: ServerConfig) {
   const privateDataRoots = config.privateDataRoots ?? [config.dataRoot, path.resolve('Data')]
   database.connection.prepare("UPDATE connector_operations SET state='unknown',error='Host restarted before connector result confirmation' WHERE state='running'").run()
   database.connection.prepare("UPDATE mcp_operations SET state='unknown',error='Host restarted before MCP result confirmation' WHERE state='running'").run()
@@ -120,8 +120,17 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
   const memoEffects = new MemoDeliveryEffects(memoDeliveries, (sessionId, id, signal) => mon.esp32CommandStatus(sessionId, id, signal))
   const memories = new MemoryRepository(database)
   const memoryScopes = new MemoryScopes(database)
-  const { localMemory, memoryModel, memoryRecall } = memoryServices(config, memories, memoryScopes, providers.memoryRetrieval,
-    input => coreMemoryRetrieval(input, (id, body, signal) => mon.retrieveMemories(id, body, signal)))
+  const bank: CharacterBank | undefined = config.origin === 'mon' ? async (sessionId, actorId, characterId, body, signal) => {
+    const session = repository.read(sessionId)
+    if (session.sourceChannel !== 'app' || session.purpose !== 'user_chat' || session.participants.length !== 1) return null
+    const context = mon.characterContext(sessionId, actorId)
+    if (String(context.characterId) !== characterId) return null
+    context.assertCurrent()
+    const result = await context.client.post('/api/memories/bank/' + characterId + '/', body, signal)
+    context.assertCurrent()
+    return result
+  } : undefined
+  const memoryRecall = new MemoryRecall(memories, memoryScopes, bank)
   const directors = new DirectorRunRepository(repository)
   directors.recoverInterrupted()
   const modelBindings = config.origin === 'mon' ? new ModelBindingRepository(database) : undefined
@@ -170,7 +179,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
     connectorBuildTool(sessionWorkspace(sessionId), permissions, sessionId, turnId),
     ...uiPluginTools(pluginMarket, permissions, sessionId, turnId, actorId, () => pluginUi.status(), mcp, id => pluginUi.diagnosticStatus(sessionId, id), () => sessionWorkspace(sessionId).availableRoot()),
     ...pluginTools(plugins, permissions, sessionId, turnId, actorId, sessionWorkspace(sessionId)), ...workspaceTools(sessionWorkspace(sessionId), permissions, sessionId, turnId, commands, subagentPolicy(database, sessionId)?.sandboxMode === 'workspace-write', actorId),
-    ...desktopReminderTools(desktopReminders, permissions, sessionId, turnId),
+    ...desktopReminderTools(desktopReminders, permissions, sessionId, turnId, actorId),
     ...selfAwakeTools(selfAwakeRepository, jobs, permissions, selfAwakeContext, sessionId, turnId, actorId, selfAwakeRoleSessions),
     questionTool(questions, sessionId, turnId), ...memoTools(memos, permissions, sessionId, turnId),
     attachmentTool(attachmentRepository, attachments, sessionId, turnId, actorId),
@@ -178,9 +187,12 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
       qq: sessionId !== '00000000-0000-4000-8000-000000000000' && repository.read(sessionId).sourceChannel === 'qq' }), sessionId, turnId),
     ...(config.origin === 'mon' ? [sharedWorkspaceTool(sharedWorkspace, sessionId),
       ...sharedLibraryFileTools(sharedWorkspace, permissions, sessionId, turnId, actorId)] : []),
+    ...(config.origin === 'mon' && scope.profile === 'user_chat' && scope.sourceChannel === 'app'
+      ? [sessionFileTool(repository, blobs, sessionWorkspace(sessionId), sessionId, turnId, actorId)] : []),
     ...(config.origin === 'mon' ? [qqFileTool(repository, blobs, sessionWorkspace(sessionId), permissions, sessionId, turnId, mon)] : []),
     ...(config.origin === 'mon' ? stickerTools(mon, napcat, repository, permissions, attachmentRepository, attachments, sessionId, turnId, actorId, config.monWorkspaceRoot) : []),
-    ...memoryTools(memories, memoryScopes, permissions, { sessionId, turnId, actorId }),
+    ...memoryTools(memories, memoryScopes, permissions, { sessionId, turnId, actorId },
+      scope.profile === 'user_chat' && scope.sourceChannel === 'app' ? bank : undefined),
     ...webTools(web, permissions, sessionId, turnId),
     ...douyinTools(database, repository, permissions, sessionWorkspace(sessionId), sessionId, turnId, config.monWorkspaceRoot, blobs),
     ...browserTools(browser, permissions, sessionId, turnId),
@@ -225,7 +237,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
   const qqChannelBridge = config.monIdentity && config.origin === 'mon'
     ? new QqChannelBridge(config.monIdentity, database, sessions, mon, permissions, blobs, attachments) : undefined
   const douyinChannelBridge = createDouyinBridge(config, database, sessions, mon, blobs, permissions, questions)
-  const memoryExtractions = new MemoryExtractionService(repository, models, permissions)
+  const memoryExtractions = new MemoryExtractionService(repository, models, permissions, bank)
   const selfAwakeActions = new SelfAwakeActions(repository, permissions, memos, desktopReminders, questions, (channel, sessionId, input, signal) => channel === 'qq' ? mon.contactOwnerByQq(sessionId, input, signal) : mon.contactOwnerByEmail(sessionId, input, signal))
   const selfAwake = new SelfAwakeService(selfAwakeRepository, jobs, sessions)
   const subagents = new SubagentService(new SubagentRepository(database, jobs, sessionId => sessionId ? sessionWorkspace(sessionId).info().path : workspace.info().path), sessions, models, jobs, new SubagentMailbox(database), sessionId => sessionSkills(sessionId).repository)
@@ -243,7 +255,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig, pro
   const pluginHooks = new PluginHookService(new PluginHookRepository(database, jobs), pluginMarket.installed, sessions, jobs)
   const memoJobRecovery = new MemoJobRecovery(database, memos, memoNotifications, jobs, sessions, memoDeliveries)
   const scheduler = new JobScheduler(jobs, { 'subagent.turn': job => subagents.dispatch(job), 'plugin.hook': job => pluginHooks.dispatch(job), self_awake: job => selfAwake.dispatch(job), 'connector.event': job => selfAwake.dispatch(job), 'memo.reminder': memoDispatcher(database, memos, memoNotifications, jobs, sessions, memoDeliveries), 'memo.reminder.redelivery': job => memoJobRecovery.dispatch(job) }, () => !maintenanceActive(config.monWorkspaceRoot), wakeDuty && (now => wakeDuty.refreshForClaim(now)))
-  return { pluginUi, memoryModel, localMemory, video, desktop, browser, desktopBrowser, sharedWorkspace, memoJobRecovery, memoDelivery, commands, repository, mcpResults, mcp, connectorCredentials, connectorLifecycle, connectorPermissions, connectorEvents, connectors, connectorCatalog, media, realtimeVoice, speech, voice, voiceConfig, voiceCalls, subagentLifecycle, subagents, packageAssets, pluginHooks, pluginMarket, skills, plugins, permissions, sessions, workspace, models, mon, directors, companion, questions, handoffs, blobs, attachments, memories, memos, memoNotifications, jobs, scheduler, selfAwake, selfAwakeActions, selfAwakeBridge, qqChannelBridge, douyinChannelBridge, desktopReminders, memoryExtractions }
+  return { pluginUi, video, desktop, browser, desktopBrowser, sharedWorkspace, memoJobRecovery, memoDelivery, commands, repository, mcpResults, mcp, connectorCredentials, connectorLifecycle, connectorPermissions, connectorEvents, connectors, connectorCatalog, media, realtimeVoice, speech, voice, voiceConfig, voiceCalls, subagentLifecycle, subagents, packageAssets, pluginHooks, pluginMarket, skills, plugins, permissions, sessions, workspace, models, mon, directors, companion, questions, handoffs, blobs, attachments, memories, memos, memoNotifications, jobs, scheduler, selfAwake, selfAwakeActions, selfAwakeBridge, qqChannelBridge, douyinChannelBridge, desktopReminders, memoryExtractions }
 }
 
 function acceptsScheduledWork(config: ServerConfig) {
@@ -253,12 +265,4 @@ function acceptsScheduledWork(config: ServerConfig) {
 function createDouyinBridge(config: ServerConfig, database: EdenDatabase, sessions: SessionService, mon: MonBindingService, blobs: BlobService, permissions: PermissionService, questions: QuestionService) {
   return config.monIdentity && config.origin === 'mon' ? new DouyinChannelBridge(config.monIdentity, database, sessions, mon, blobs, permissions, questions,
     new DouyinToolClient(douyinToolEndpoint(config.monWorkspaceRoot))) : undefined
-}
-
-function memoryServices(config: ServerConfig, memories: MemoryRepository, scopes: MemoryScopes,
-  provider: MemoryRetriever | undefined, core: MemoryRetriever) {
-  const modelPath = config.memoryModelPath ?? defaultMemoryModelPath(config.dataRoot)
-  const localMemory = config.origin === 'local' ? new LocalMemoryRetrieval(modelPath) : undefined
-  const memoryModel = localMemory ? new LocalMemoryModel(modelPath) : undefined
-  return { localMemory, memoryModel, memoryRecall: new MemoryRecall(memories, scopes, provider ?? (localMemory ? input => localMemory.retrieve(input) : core)) }
 }

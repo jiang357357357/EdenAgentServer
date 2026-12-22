@@ -1,3 +1,4 @@
+import { fileTarget } from '../../../src/modules/mon/qq-file-delivery.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'node:http'
@@ -12,7 +13,6 @@ import { SessionRepository } from '../../../src/modules/sessions/index.ts'
 import { PermissionService } from '../../../src/modules/permissions/index.ts'
 import { WorkspaceService } from '../../../src/modules/workspace/index.ts'
 import { qqFileTool } from '../../../src/modules/qq-channel/file-tool.ts'
-import { ownerQqTarget } from '../../../src/modules/mon/qq-contact.ts'
 import { deliverOwnerQqFile } from '../../../src/modules/mon/qq-file-delivery.ts'
 
 async function fixture() {
@@ -31,6 +31,10 @@ async function fixture() {
   const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json')
     assert.equal(request.headers.authorization, 'Token test-token')
+    if (request.url === '/api/devices/qq_bot/42/file-friend/?recipient=12345678') {
+      response.end(JSON.stringify({ success: true, data: { bot_id: '42', bot_qq: target, target_qq_number: '12345678' } }))
+      return
+    }
     if (request.url === '/api/devices/qq_bot/management/') {
       response.end(JSON.stringify({ success: true, data: { bot_id: target ? 42 : null, access: { botcore_connected: connected },
         default_send_target: target ? { target_type: 'user', target_qq_number: target } : null } }))
@@ -49,13 +53,13 @@ async function fixture() {
     if (outcome === 'unknown') { response.statusCode = 202; response.end(JSON.stringify({ success: false, data: { status: 'unknown' } })); return }
     response.end(JSON.stringify({ success: true, data: { status: 'sent', confirmed: true,
       request_id: body.request_id, target_qq_number: outcome === 'bad-receipt' ? '111112222' : body.target_qq_number,
-      filename: body.filename, byte_length: body.byte_length, sha256: body.sha256, file_id: 'file-123' } }))
+      bot_qq: body.bot_qq, filename: body.filename, byte_length: body.byte_length, sha256: body.sha256, file_id: 'file-123' } }))
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const address = server.address() as { port: number }
   const client = new MonClient(`http://127.0.0.1:${address.port}`, 'test-token')
   const mon = {
-    ownerQqFileTarget: (_id: string, signal: AbortSignal) => ownerQqTarget(client, signal),
+    ownerQqFileTarget: (_id: string, signal: AbortSignal, friend?: Parameters<typeof fileTarget>[2]) => fileTarget(client, signal, friend),
     sendOwnerQqFile: (id: string, input: Parameters<typeof deliverOwnerQqFile>[3], signal: AbortSignal) =>
       deliverOwnerQqFile(database, client, id, input, signal),
   }
@@ -76,6 +80,35 @@ async function fixture() {
     target(value: string | null) { target = value }, outcome(value: string) { outcome = value }, connection(value: boolean) { connected = value },
     async close() { controller.abort(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); database.close(); rmSync(directory, { recursive: true, force: true }) } }
 }
+
+test('friend files require one-time approval even in takeover mode and bind the exact file and accounts', async () => {
+  for (const change of ['none', 'file', 'bot', 'deny', 'bad-receipt']) {
+    const f = await fixture()
+    try {
+      f.permissions.setMode('takeover')
+      const ctx = { callId: 'friend-call', signal: new AbortController().signal }
+      await assert.rejects(f.tool.execute({ path: '报告.md', recipientQq: '12345678' }, ctx), /botId/)
+      const result = f.tool.execute({ path: '报告.md', botId: '42', recipientQq: '12345678' }, ctx)
+      const pending = await f.pending()
+      assert.equal(pending.resource, 'qq-friend-file')
+      assert.equal((pending.details as Record<string, unknown>).byteLength, Buffer.byteLength('老师，这是文件。'))
+      assert.throws(() => f.permissions.resolve(pending.id, true, 'denied', true), /本次授权/)
+      if (change === 'file') writeFileSync(path.join(f.first, '报告.md'), '老师，这是文档。')
+      if (change === 'bot') f.target('88888888')
+      if (change === 'bad-receipt') f.outcome(change)
+      f.permissions.resolve(pending.id, change !== 'deny')
+      if (change === 'none') {
+        assert.equal((await result as Record<string, unknown>).recipientQq, '12345678')
+        assert.equal(f.requests[0]?.target_type, 'friend')
+        assert.equal(f.requests[0]?.bot_qq, '987654321')
+        assert.equal(f.requests[0]?.target_qq_number, '12345678')
+      } else {
+        await assert.rejects(result, /文件内容已变更|QQ recipient changed|Permission denied|not confirmed/)
+        assert.equal(f.requests.length, change === 'bad-receipt' ? 1 : 0)
+      }
+    } finally { await f.close() }
+  }
+})
 
 test('App sends workspace bytes to the configured private owner after scoped approval and records a confirmed receipt', async () => {
   const f = await fixture()

@@ -164,7 +164,7 @@ export class SessionService {
     return { replyLengths, promptMode: session.sourceChannel === 'qq' ? createPromptModeSnapshot({ enabled: false })
       : new PromptModeRepository(this.repository.database).snapshot(),
       participants: session.participants, environment: environment === undefined ? session.environment : environment,
-      ...(['qq', 'douyin'].includes(session.sourceChannel) ? { sourceChannel: session.sourceChannel } : {}), ...this.executionSnapshot(sessionId, session.participants) }
+      ...(['qq', 'douyin', 'esp32', 'core_call'].includes(session.sourceChannel) ? { sourceChannel: session.sourceChannel } : {}), ...this.executionSnapshot(sessionId, session.participants) }
   }
 
   private accept(sessionId: string, text: string, idempotencyKey: string, environment: JsonValue | undefined, kind: 'prompt' | 'compact', attachments: AttachmentSnapshot[] = [], onCommit?: (input: AcceptedInput) => void, inputContext?: TurnInputContext): AcceptedInput {

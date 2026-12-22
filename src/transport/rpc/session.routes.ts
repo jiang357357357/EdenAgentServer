@@ -3,6 +3,7 @@ import { sessionTitleSchema, sessionParticipantsSchema, messageListSchema, sessi
 import type { DurableEvent, JsonValue } from '@eden/api'
 import type { SessionService, SessionSummary } from '../../modules/sessions/index.ts'
 import { MessageDeletion } from '../../modules/sessions/index.ts'
+import { channelPeer } from '../../modules/sessions/channel-peer.ts'
 import { eventPayload } from './event-payload.ts'
 import { rpcMethods } from '@eden/api'
 import { contractHandler } from './contract-handler.ts'
@@ -18,10 +19,15 @@ export function wireEvent(event: DurableEvent): JsonValue {
 
 export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): Record<string, RpcRoute> {
   const repository = service.repository
-  const summary = (value: SessionSummary): SessionSummary => ({
+  const summary = (value: SessionSummary) => ({
+    ...peerFields(value),
     ...value, executionStatus: service.isExecutionBusy(value.id) ? 'busy' : value.executionStatus,
     activeTurnId: service.activeTurnId(value.id) ?? null,
   })
+  function peerFields(value: SessionSummary) {
+    const channelPeerInfo = channelPeer(repository.database, value)
+    return channelPeerInfo ? { channelPeer: channelPeerInfo } : {}
+  }
   const handlers: Record<string, RpcRoute> = {
     ping: () => ({ pong: true }),
     'tool.list': value => {

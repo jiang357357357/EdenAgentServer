@@ -1,6 +1,7 @@
 import { recentSharedTopics } from '../sessions/index.ts'
 import { prepareLegacyIdentity } from './legacy-identity.ts'
 import { readOwnerQqHistory } from './contact-history.ts'
+import { fileTarget, type FriendSelection } from './qq-file-delivery.ts'
 import { deliverOwnerQq, ownerQqTarget } from './qq-contact.ts'
 import { qqChannelReadiness } from './qq-bot-readiness.ts'
 import { deliverOwnerQqFile, type OwnerQqFile } from './qq-file-delivery.ts'
@@ -199,8 +200,8 @@ export class MonBindingService {
     return deliverOwnerQq(this.sessions.repository.database, this.assistantClient(sessionId), sessionId, raw, signal)
   }
 
-  ownerQqFileTarget(sessionId: string, signal: AbortSignal) {
-    return ownerQqTarget(this.assistantClient(sessionId), signal)
+  ownerQqFileTarget(sessionId: string, signal: AbortSignal, friend?: FriendSelection) {
+    return fileTarget(this.assistantClient(sessionId), signal, friend)
   }
 
   sendOwnerQqFile(sessionId: string, input: OwnerQqFile, signal: AbortSignal) {
@@ -241,10 +242,6 @@ export class MonBindingService {
 
   async resolveAssistant(sessionId: string, target: AssistantTarget, signal: AbortSignal) {
     return resolveAssistantTarget(this.assistantClient(sessionId), target, signal)
-  }
-
-  retrieveMemories(sessionId: string, body: JsonValue, signal?: AbortSignal): Promise<JsonValue> {
-    return this.assistantClient(sessionId).post('/api/agent/memories/retrieve/', body, signal)
   }
 
   private assistantClient(sessionId: string, credentialUpdated?: (token: string) => void): MonClient {

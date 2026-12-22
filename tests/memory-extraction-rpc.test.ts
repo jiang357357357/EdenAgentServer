@@ -1,3 +1,4 @@
+import { MemoryExtractionRepository } from '../src/modules/memories/index.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -37,6 +38,10 @@ async function poll<T>(read: () => Promise<T>, ready: (value: T) => boolean): Pr
 }
 
 test('authenticated WebSocket candidate denial, explicit resume, approval and restart preserve a single extraction', async context => {
+  // Advance only the scheduler clock past the idle threshold.
+  context.mock.method(MemoryExtractionRepository.prototype, 'schedulerNow', () => {
+    return Date.now() + 6 * 60 * 60 * 1000
+  })
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-memory-rpc-'))
   const model = await recordedModel([{ text: 'Confirmed preference' },
     { text: '{"memories":[{"kind":"preference","content":"User prefers tea","confidence":0.95}]}' }])
@@ -54,6 +59,8 @@ test('authenticated WebSocket candidate denial, explicit resume, approval and re
     return socket
   }
   const socket = await connect()
+  assert.deepEqual((await rpc(socket, 'permission.memory.get', {})).result, { enabled: true })
+  assert.deepEqual((await rpc(socket, 'permission.memory.set', { enabled: false })).result, { enabled: false })
   const foreign = new WebSocket(`ws://127.0.0.1:${other.port}/rpc`, [websocketProtocol, tokenProtocolPrefix + config.token])
   sockets.push(foreign)
   const denied = await new Promise<number>((resolve, reject) => {
@@ -92,6 +99,7 @@ test('authenticated WebSocket candidate denial, explicit resume, approval and re
   assert.equal(model.requests.length, 2)
   socket.terminate(); await host.close(); host = await startServer(config)
   const restored = await connect()
+  assert.deepEqual((await rpc(restored, 'permission.memory.get', {})).result, { enabled: false })
   assert.deepEqual(memoryCandidatesPageSchema.parse((await rpc(restored, 'memory.extraction.candidates', { sessionId })).result).items, [])
   const memories = new MemoryRepository(host.sessions.repository.database).search({ scopeType: 'agent_character', scopeKey: '11' })
   assert.equal(memories[0]!.content, 'User prefers tea')
