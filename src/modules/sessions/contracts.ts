@@ -1,6 +1,7 @@
 import type { JsonValue, RuntimeOrigin, SessionPurpose, SessionSourceChannel } from '@eden/api'
 
 export interface SessionSummary {
+  groupAvatar?: string
   id: string
   projectId?: string
   projectRevision?: string
@@ -30,6 +31,7 @@ export interface SessionInput {
   text: string
   state: string
   metadata?: JsonValue
+  batchPrefix?: string[]
   kind?: 'prompt' | 'compact'
 }
 
@@ -43,7 +45,7 @@ export interface AcceptedInput {
 export interface SessionTurnExtension {
   snapshot(sessionId: string, participants: JsonValue[]): JsonValue | undefined
   validateCheckpoints?(sessionId: string): void
-  execute(input: SessionInput, signal: AbortSignal): Promise<void>
+  execute(input: SessionInput, signal: AbortSignal, hasQueuedInput?: () => boolean): Promise<void>
   inject?(sessionId: string, text: string, kind: 'steer' | 'follow_up', inputId: string, afterSentence?: boolean): Promise<boolean>
 }
 

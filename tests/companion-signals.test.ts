@@ -9,7 +9,7 @@ import { accountKey, withAccount } from '../src/modules/accounts/index.ts'
 
 for (const kind of ['steer', 'follow_up'] as const) {
   test(`multi-actor ${kind} is consumed by the active actor and observed by the next actor`, async () => {
-    const first = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' },
+    const first = await recordedModel([
       { tool: 'wait', input: {} }, { text: 'First answer' }, { text: 'Follow-up answer' }])
     const second = await recordedModel([{ text: 'Second actor' }])
     const db = new EdenDatabase(':memory:', 'mon')
@@ -29,9 +29,9 @@ for (const kind of ['steer', 'follow_up'] as const) {
     const session = withAccount({ coreBaseUrl, userId, key: accountKey(coreBaseUrl, userId) },
       () => repository.create('Signals to actors', [{ actorId: 1 }, { actorId: 2 }]))
     models.bindActors(session.id, [first, second].map((model, index) => ({ actorId: index + 1, characterId: index + 1,
-      main: { model: model.config, entityId: index + 1, label: `Actor ${index + 1}` } })), first.config)
+      main: { model: model.config, entityId: index + 1, label: `Actor ${index + 1}` } })))
     try {
-      const original = sessions.start(session.id, 'Original request')
+      const original = sessions.start(session.id, '大家分别回答')
       await started
       db.connection.exec("CREATE TRIGGER reject_signal BEFORE INSERT ON input_signals BEGIN SELECT RAISE(ABORT, 'signal disk failure'); END")
       await assert.rejects(sessions.inject(session.id, 'Never injected', kind), /signal disk failure/)
@@ -45,7 +45,7 @@ for (const kind of ['steer', 'follow_up'] as const) {
       await sessions.waitForIdle(session.id)
       assert.equal(sessions.faultCount(), 0)
       assert.equal(db.connection.prepare('SELECT state FROM input_signals WHERE id=?').get(accepted.inputId)?.state, 'consumed')
-      assert.equal(first.requests.length, kind === 'steer' ? 3 : 4)
+      assert.equal(first.requests.length, kind === 'steer' ? 2 : 3)
       assert.match(JSON.stringify(first.requests.at(-1)), /New user instruction/)
       assert.doesNotMatch(JSON.stringify(first.requests), /Never injected/)
       assert.match(JSON.stringify(second.requests[0]), /New user instruction/)

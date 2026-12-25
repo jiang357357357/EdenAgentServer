@@ -1,3 +1,4 @@
+import { startupTimer } from './startup-timer.ts'
 import type { CharacterBank } from '../modules/memories/character-bank.ts'
 import { maintenanceActive } from '../modules/maintenance/index.ts'
 import { PluginUiService, uiPluginTools } from '../modules/plugin-ui/index.ts'
@@ -29,7 +30,7 @@ import { WorkspaceService, workspaceTools, ExtensionDocuments } from '../modules
 import { SharedWorkspaceService, sharedWorkspaceTool, sharedLibraryFileTools } from '../modules/shared-workspace/index.ts'
 import { discoverSharedWorkspace } from '../modules/shared-workspace/discovery.ts'
 import { CoreSharedWorkspaceClient } from '../modules/shared-workspace/core-client.ts'
-import { ModelService, ModelBindingRepository, ModelPricingRepository, LocalChildModels, ModelContextLimitRepository } from '../modules/models/index.ts'
+import { ModelService, ModelBindingRepository, ModelPricingRepository, LocalChildModels, ModelContextLimitRepository, ReasoningSettings } from '../modules/models/index.ts'
 import { MonBindingService } from '../modules/mon/index.ts'
 import { DirectorRunRepository, CompanionTurnCoordinator, CompanionSessionExtension } from '../modules/director/index.ts'
 import type { RuntimeTool } from '@eden/runtime-pi'
@@ -70,7 +71,16 @@ function sharedWorkspaceDiscovery(config: ServerConfig) {
   }
 }
 
+function createModels(database: EdenDatabase, config: ServerConfig, repository: SessionRepository) {
+  const modelBindings = config.origin === 'mon' ? new ModelBindingRepository(database) : undefined
+  const models = new ModelService(config.origin, config.model, modelBindings, new ModelPricingRepository(database),
+    config.origin === 'local' ? new LocalChildModels(database) : undefined, new ModelContextLimitRepository(database),
+    new ReasoningSettings(database, id => repository.readMetadata(id).participants[0]))
+  return { modelBindings, models }
+}
+
 export function createServices(database: EdenDatabase, config: ServerConfig) {
+  const elapsed = startupTimer(config.origin, 'services')
   const privateDataRoots = config.privateDataRoots ?? [config.dataRoot, path.resolve('Data')]
   database.connection.prepare("UPDATE connector_operations SET state='unknown',error='Host restarted before connector result confirmation' WHERE state='running'").run()
   database.connection.prepare("UPDATE mcp_operations SET state='unknown',error='Host restarted before MCP result confirmation' WHERE state='running'").run()
@@ -94,9 +104,11 @@ export function createServices(database: EdenDatabase, config: ServerConfig) {
   const desktopBrowser = new DesktopBrowserBroker()
   const desktop = new DesktopService(database, repository, blobs, config.desktopBrokerRoot)
   const mcpResults = new McpResults(database, blobs)
-  const realtimeVoice = new RealtimeVoiceService(repository, voiceConfig, sessionId => mon.realtimeSttUrl(sessionId))
+  const realtimeVoice = new RealtimeVoiceService(repository, voiceConfig, sessionId => mon.realtimeSttSource(sessionId))
   const voice = new VoiceService(blobs)
-  const speech = new SpeechService(new SpeechRepository(database), repository, voiceConfig, blobs, (input, signal) => mon.synthesizeSpeech(input, signal))
+  const speech = new SpeechService(new SpeechRepository(database), repository, voiceConfig, blobs,
+    (input, signal) => mon.synthesizeSpeech(input, signal), undefined,
+    (input,signal,synthesize)=>mon.prepareSpeech(input,signal,synthesize))
   const packageAssets = new PackageAssets(pluginMarket.installed, blobs)
   const attachments = new AttachmentService(blobs, maxStoredBlobBytes, new ImageProjection(blobs, database))
   repository.useAttachmentStorage(new AttachmentCheckpoint(blobs))
@@ -106,11 +118,11 @@ export function createServices(database: EdenDatabase, config: ServerConfig) {
   const video = new VideoService(videoStorage.root,
     new VideoContextBackend(config.videoRuntimeRoot ?? defaultVideoRuntimeRoot()), new VideoSources(attachmentRepository, attachments), videoStorage.namespace)
   const scheduled = acceptsScheduledWork(config)
-  const wakeDuty = config.origin === 'mon' && config.monIdentity ? new SelfAwakeDuty(database, config.monIdentity) : undefined
+  const wakeDuty = config.origin === 'mon' && config.monIdentity ? new SelfAwakeDuty(database, config.monIdentity, config.identityStore) : undefined
   const dutyRole = wakeDuty && (() => wakeDuty.scope())
   const selfAwakeRepository = new SelfAwakeRepository(database, config.selfAwakeScheduleFile, scheduled, dutyRole)
   selfAwakeRepository.control.initialize(config.os?.selfAwakeEnabled, Boolean(config.monIdentity))
-  const selfAwakeContext = new SelfAwakeContext(selfAwakeRepository, repository, config.monIdentity)
+  const selfAwakeContext = new SelfAwakeContext(selfAwakeRepository, repository, config.monIdentity,config.identityStore)
   const jobs = new JobRepository(database, scheduled, () => selfAwakeRepository.control.read().enabled, dutyRole)
   const connectorEvents = new ConnectorEventRepository(repository, connectors, connectorCatalog, jobs)
   const connectorLifecycle = new ConnectorLifecycle(config.dataRoot, connectors, connectorCatalog, connectorPermissions, connectorEvents, connectorCredentials)
@@ -126,15 +138,15 @@ export function createServices(database: EdenDatabase, config: ServerConfig) {
     const context = mon.characterContext(sessionId, actorId)
     if (String(context.characterId) !== characterId) return null
     context.assertCurrent()
-    const result = await context.client.post('/api/memories/bank/' + characterId + '/', body, signal)
+    const result = await context.client.characterMemory(context.characterId, body, signal, context.assertCurrent)
     context.assertCurrent()
     return result
   } : undefined
   const memoryRecall = new MemoryRecall(memories, memoryScopes, bank)
   const directors = new DirectorRunRepository(repository)
   directors.recoverInterrupted()
-  const modelBindings = config.origin === 'mon' ? new ModelBindingRepository(database) : undefined
-  const models = new ModelService(config.origin, config.model, modelBindings, new ModelPricingRepository(database), config.origin === 'local' ? new LocalChildModels(database) : undefined, new ModelContextLimitRepository(database))
+  elapsed('connectorsMediaAndJobs')
+  const { modelBindings, models } = createModels(database, config, repository)
   const plugins = new PluginService(database, privateDataRoots)
   const commands = new CommandService(database, privateDataRoots, config.externalCommandSandbox,
     { deviceSettingsPath: config.terminalSettingsPath, assertSession: sessionId => { repository.read(sessionId) } })
@@ -222,15 +234,17 @@ export function createServices(database: EdenDatabase, config: ServerConfig) {
   }
   const companion = new CompanionTurnCoordinator(repository, directors, attachments, memoryRecall)
   const handoffs = new HandoffDispatcher(repository, models, (sessionId, characterId, signal) => mon.prepareHandoff(sessionId, characterId, signal), modelBindings)
+  elapsed('modelsWorkspaceAndTools')
   const sessions = new SessionService(repository, sessionId => models.resolve(sessionId), tools,
     sessionId => models.invalidateSession(sessionId), new CompanionSessionExtension(companion, models, tools), handoffs, attachments, memoryRecall)
+  elapsed('sessionRecovery')
   const voiceCalls = new VoiceCallService(sessions, models)
   sessions.setAdmissionGuard(() => !maintenanceActive(config.monWorkspaceRoot))
   if (wakeDuty) {
     sessions.setSelfAwakeInputGuard(sessionId => wakeDuty.allowsInput(sessionId))
     wakeDuty.onDutyReady(() => sessions.resumePending())
   }
-  const mon: MonBindingService = new MonBindingService(models, sessions, config.monIdentity, config.account)
+  const mon: MonBindingService = new MonBindingService(models, sessions, config.monIdentity, config.account, config.identityStore)
   const memoDelivery = new MemoDeliveryService(memoDeliveries, sessions, memoEffects)
   const selfAwakeRoleSessions = new SelfAwakeRoleSessions(sessions, mon, wakeDuty)
   const selfAwakeBridge = config.monIdentity && config.origin === 'mon' ? new SelfAwakeBridge(config.monIdentity, new SelfAwakeBridgeRepository(database, jobs), sessions, mon, wakeDuty) : undefined
@@ -253,6 +267,7 @@ export function createServices(database: EdenDatabase, config: ServerConfig) {
         await mcp.ensureReady(args.input.runtimeId, signal)
     }, (action, input, context) => new ExtensionDocuments(workspace, permissions).access(action, input, context))
   const pluginHooks = new PluginHookService(new PluginHookRepository(database, jobs), pluginMarket.installed, sessions, jobs)
+  elapsed('channelsAndExtensions', true)
   const memoJobRecovery = new MemoJobRecovery(database, memos, memoNotifications, jobs, sessions, memoDeliveries)
   const scheduler = new JobScheduler(jobs, { 'subagent.turn': job => subagents.dispatch(job), 'plugin.hook': job => pluginHooks.dispatch(job), self_awake: job => selfAwake.dispatch(job), 'connector.event': job => selfAwake.dispatch(job), 'memo.reminder': memoDispatcher(database, memos, memoNotifications, jobs, sessions, memoDeliveries), 'memo.reminder.redelivery': job => memoJobRecovery.dispatch(job) }, () => !maintenanceActive(config.monWorkspaceRoot), wakeDuty && (now => wakeDuty.refreshForClaim(now)))
   return { pluginUi, video, desktop, browser, desktopBrowser, sharedWorkspace, memoJobRecovery, memoDelivery, commands, repository, mcpResults, mcp, connectorCredentials, connectorLifecycle, connectorPermissions, connectorEvents, connectors, connectorCatalog, media, realtimeVoice, speech, voice, voiceConfig, voiceCalls, subagentLifecycle, subagents, packageAssets, pluginHooks, pluginMarket, skills, plugins, permissions, sessions, workspace, models, mon, directors, companion, questions, handoffs, blobs, attachments, memories, memos, memoNotifications, jobs, scheduler, selfAwake, selfAwakeActions, selfAwakeBridge, qqChannelBridge, douyinChannelBridge, desktopReminders, memoryExtractions }

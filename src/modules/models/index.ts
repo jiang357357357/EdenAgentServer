@@ -5,3 +5,5 @@ export type { ModelBindingSnapshot } from './binding-repository.ts'
 export { ModelPricingRepository } from './pricing-repository.ts'
 export { ModelContextLimitRepository } from './context-limit-repository.ts'
 export { LocalChildModels } from './local-child-models.ts'
+
+export { ReasoningSettings, effortCapabilities } from './reasoning.ts'

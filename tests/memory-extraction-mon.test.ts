@@ -48,7 +48,7 @@ test('Mon multi-actor extraction uses each accepted actor model and keeps candid
   assert.deepEqual(page.items.map(item => item.scopeKey).sort(), ['11', '22'])
   assert.equal(first.requests.length, 2)
   assert.equal(second.requests.length, 2)
-  assert.equal(director.requests.length, 1)
+  assert.equal(director.requests.length, 0)
   assert.match(JSON.stringify(first.requests[1]), /FIRST_PUBLIC_REPLY/)
   assert.ok(!JSON.stringify(first.requests[1]).includes('SECOND_PUBLIC_REPLY'))
   assert.match(JSON.stringify(second.requests[1]), /SECOND_PUBLIC_REPLY/)

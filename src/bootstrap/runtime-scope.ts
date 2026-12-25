@@ -1,3 +1,4 @@
+import { updateLocalConnections } from '../modules/accounts/index.ts'
 import { AccountAuthentication } from "../modules/accounts/index.ts"
 import { recoverSessionOwners } from "../modules/accounts/index.ts"
 import { UiPreferenceRepository } from "../modules/ui-preferences/index.ts"
@@ -39,19 +40,34 @@ import { modelRoutes } from "../transport/rpc/model.routes.ts"
 import { directorRoutes } from "../transport/rpc/director.routes.ts"
 import { questionRoutes } from "../transport/rpc/question.routes.ts"
 import { createServices } from "./services.ts"
+import { startupTimer } from "./startup-timer.ts"
 import { maintenanceActive } from '../modules/maintenance/index.ts'
 import { logDiagnostic } from '../modules/logging/index.ts'
 import { BlobHttp } from "../transport/http/blobs.ts"
 import { healthHandler } from "../transport/http/health.ts"
 import { memoryExtractionRoutes } from "../transport/rpc/memory-extraction.routes.ts"
 
+function runtimeDatabase(config:ServerConfig) {
+  const database = new EdenDatabase(config.databasePath,config.origin,config.account?.key)
+  try {
+    if (config.account && config.identityStore && config.port === config.coreHttpPort && !config.maintenance)
+      updateLocalConnections(database, config.account, config.identityStore.source)
+    return database
+  } catch (error) {
+    database.close()
+    throw error
+  }
+}
+
 export async function openRuntime(config: ServerConfig) {
+  const elapsed = startupTimer(config.origin, 'runtime')
   const releaseProcessLock = acquireProcessLock(config.dataRoot)
   if (!config.maintenance && maintenanceActive(config.monWorkspaceRoot)) { releaseProcessLock(); throw new Error('安装维护中，普通宿主启动已阻止') }
   const releaseLock = releaseProcessLock
   let database: EdenDatabase
   try {
-    database = new EdenDatabase(config.databasePath, config.origin)
+    database = runtimeDatabase(config)
+    elapsed('lockAndDatabase')
   } catch (error) {
     releaseLock()
     throw error
@@ -60,7 +76,7 @@ export async function openRuntime(config: ServerConfig) {
     try {
       await recoverSessionOwners(
         database,
-        new AccountAuthentication(config.monIdentity?.coreBaseUrl ?? "http://127.0.0.1:40011"),
+        new AccountAuthentication(config.monIdentity?.coreBaseUrl ?? config.coreBaseUrl ?? "http://127.0.0.1:40011", config.identityStore),
         config.monIdentity?.userId,
       )
     } catch (error) {
@@ -84,7 +100,9 @@ export async function openRuntime(config: ServerConfig) {
   }
   let services: ReturnType<typeof createServices>
   try {
+    elapsed('ownership')
     services = createServices(database, config)
+    elapsed('services')
   } catch (error) {
     database.close()
     releaseLock()
@@ -193,6 +211,7 @@ export async function openRuntime(config: ServerConfig) {
     ...modelRoutes(models, sessions, config.origin === "mon" ? mon : undefined),
   }
   let closing: Promise<void> | undefined
+  elapsed('routes', true)
   return {
     config,
     database,

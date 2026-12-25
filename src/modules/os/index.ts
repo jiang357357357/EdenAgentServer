@@ -1,3 +1,5 @@
+export { coreMemos } from './core-memos.ts'
+export { metricsPath, systemMetrics } from './system-metrics.ts'
 export type { OsConfig, WakeTarget, OsTarget, ReminderTarget, ReminderInput, State } from './contracts.ts'
 export { OsTools } from './tools.ts'
 export { OsScheduler } from './scheduler.ts'

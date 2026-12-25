@@ -15,7 +15,8 @@ function assertScanBounds(signal: AbortSignal, pageSize: number): void {
 }
 
 /** The existing unique input-and-actor key keeps live scheduling and historical backfill idempotent. */
-export async function scanCompletedMemoryInputs(jobs: Pick<MemoryExtractionRepository, 'completedInputs' | 'scheduleInput'>,
+export async function scanCompletedMemoryInputs(jobs: Pick<MemoryExtractionRepository, 'completedInputs' | 'scheduleInput'> &
+  Partial<Pick<MemoryExtractionRepository, 'recoverInput'>>,
   signal: AbortSignal, pageSize: number) {
   assertScanBounds(signal, pageSize)
   let cursor: string | null = '0'
@@ -23,10 +24,15 @@ export async function scanCompletedMemoryInputs(jobs: Pick<MemoryExtractionRepos
   let tasks = 0
   while (cursor !== null) {
     signal.throwIfAborted()
+    let sliceStart = performance.now()
     const page = jobs.completedInputs(cursor, pageSize)
     for (const inputId of page.ids) {
+      if (performance.now() - sliceStart >= 8) {
+        await setImmediate(undefined, { signal })
+        sliceStart = performance.now()
+      }
       signal.throwIfAborted()
-      tasks += jobs.scheduleInput(inputId).length
+      tasks += jobs.recoverInput?.(inputId) ?? jobs.scheduleInput(inputId).length
       inputs++
     }
     cursor = page.nextCursor

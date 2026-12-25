@@ -18,19 +18,15 @@ export async function readActorCatalog(reader: MonCatalogReader, participants: J
   if (new Set(ids.map(String)).size !== ids.length) throw new Error('Duplicate actorId in session participants')
   // Existing checkpoints keep their actor keys. Core only accepts the character key.
   const roles = participants.map((participant, index) => ({ actorId: ids[index]!, characterId: participantCharacterId(participant) }))
-  const [director, actors] = await Promise.all([
-    reader.read(),
-    batches(roles, async role => ({ role, ...await reader.read(role.characterId) })),
-  ])
-  const catalog = { source: 'core', serviceType: 'ai', vendors: director.catalog.vendors,
-    character: null, current: null, vision: null, director: director.catalog.current, selectionSource: 'actors',
-    options: director.catalog.options.map(option => ({ ...option, selected: false })),
+  const actors = await batches(roles, async role => ({ role, ...await reader.read(role.characterId) }))
+  const directory = actors[0]!.catalog
+  const catalog = { source: 'core', serviceType: 'ai', vendors: directory.vendors,
+    character: null, current: null, vision: null, director: null, selectionSource: 'actors',
+    options: directory.options.map(option => ({ ...option, selected: false })),
     actors: actors.map(({ role, catalog }) => ({ actorId: role.actorId, actorName: catalog.character.displayName,
       characterId: catalog.character.id, main: catalog.current, vision: catalog.vision })),
   }
   return { catalog, bind: async () => {
-    const directorBinding = (await director.bind()).binding
-    if (!directorBinding) throw new Error('No active model configured for the session director')
     const results = await batches(actors, async ({ role, bind }) => {
       signal.throwIfAborted()
       const result = await bind()
@@ -38,6 +34,6 @@ export async function readActorCatalog(reader: MonCatalogReader, participants: J
       return { voice: result.voiceBinding, binding: { actorId: role.actorId, characterId: result.catalog.character.id,
         main: result.binding, vision: result.visionBinding } }
     })
-    return { directorBinding, bindings: results.map(result => result.binding), voiceBindings: results.map(result => result.voice) }
+    return { bindings: results.map(result => result.binding), voiceBindings: results.map(result => result.voice) }
   } }
 }

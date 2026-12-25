@@ -1,0 +1,1359 @@
+[
+  {
+    "app": "Call",
+    "name": "0003_agent_call_sessions",
+    "dependencies": [
+      [
+        "Agent",
+        "0024_character_identity"
+      ],
+      [
+        "Call",
+        "0002_call_message_audio_segments"
+      ],
+      [
+        "Thread",
+        "0010_normalize_thread_choice_values"
+      ]
+    ],
+    "before": {
+      "story_call_process": [
+        "character_id",
+        "created_at",
+        "id",
+        "last_call_at",
+        "metadata",
+        "owner_user_id",
+        "status",
+        "thread_id",
+        "title",
+        "updated_at",
+        "uuid"
+      ],
+      "story_call_message": [
+        "character_sender_id",
+        "content",
+        "created_at",
+        "id",
+        "message_type",
+        "metadata",
+        "process_id",
+        "sender_type",
+        "session_id",
+        "thread_id",
+        "user_id",
+        "uuid"
+      ],
+      "story_call_session": [
+        "answered_at",
+        "character_id",
+        "created_at",
+        "direction",
+        "duration_seconds",
+        "ended_at",
+        "ended_reason",
+        "id",
+        "metadata",
+        "owner_user_id",
+        "process_id",
+        "started_at",
+        "status",
+        "summary",
+        "thread_id",
+        "updated_at",
+        "uuid"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "ALTER TABLE \"story_call_process\" ADD COLUMN \"agent_session_id\" bigint NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED;",
+      "CREATE TABLE \"new__story_call_message\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"sender_type\" varchar(20) NOT NULL, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"character_sender_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"process_id\" bigint NOT NULL REFERENCES \"story_call_process\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"session_id\" bigint NOT NULL REFERENCES \"story_call_session\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"thread_id\" bigint NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__story_call_message\" (\"id\", \"uuid\", \"sender_type\", \"content\", \"message_type\", \"metadata\", \"created_at\", \"character_sender_id\", \"user_id\", \"process_id\", \"session_id\", \"thread_id\") SELECT \"id\", \"uuid\", \"sender_type\", \"content\", \"message_type\", \"metadata\", \"created_at\", \"character_sender_id\", \"user_id\", \"process_id\", \"session_id\", \"thread_id\" FROM \"story_call_message\";",
+      "DROP TABLE \"story_call_message\";",
+      "ALTER TABLE \"new__story_call_message\" RENAME TO \"story_call_message\";",
+      "CREATE INDEX \"story_call_process_agent_session_id_3504b294\" ON \"story_call_process\" (\"agent_session_id\");",
+      "CREATE INDEX \"story_call_message_sender_type_523489cc\" ON \"story_call_message\" (\"sender_type\");",
+      "CREATE INDEX \"story_call_message_created_at_93b393e5\" ON \"story_call_message\" (\"created_at\");",
+      "CREATE INDEX \"story_call_message_character_sender_id_1d5e1397\" ON \"story_call_message\" (\"character_sender_id\");",
+      "CREATE INDEX \"story_call_message_user_id_af21d2bd\" ON \"story_call_message\" (\"user_id\");",
+      "CREATE INDEX \"story_call_message_process_id_09915f18\" ON \"story_call_message\" (\"process_id\");",
+      "CREATE INDEX \"story_call_message_session_id_2992073f\" ON \"story_call_message\" (\"session_id\");",
+      "CREATE INDEX \"story_call_message_thread_id_8b1ae526\" ON \"story_call_message\" (\"thread_id\");",
+      "CREATE INDEX \"story_call__thread__8c2302_idx\" ON \"story_call_message\" (\"thread_id\", \"created_at\");",
+      "CREATE INDEX \"story_call__session_9e125f_idx\" ON \"story_call_message\" (\"session_id\", \"created_at\");",
+      "CREATE INDEX \"story_call__process_9372a3_idx\" ON \"story_call_message\" (\"process_id\", \"created_at\");",
+      "CREATE TABLE \"new__story_call_process\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"title\" varchar(120) NOT NULL, \"status\" varchar(20) NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"last_call_at\" datetime NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_session_id\" bigint NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"thread_id\" bigint NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__story_call_process\" (\"id\", \"uuid\", \"title\", \"status\", \"metadata\", \"created_at\", \"updated_at\", \"last_call_at\", \"character_id\", \"owner_user_id\", \"agent_session_id\", \"thread_id\") SELECT \"id\", \"uuid\", \"title\", \"status\", \"metadata\", \"created_at\", \"updated_at\", \"last_call_at\", \"character_id\", \"owner_user_id\", \"agent_session_id\", \"thread_id\" FROM \"story_call_process\";",
+      "DROP TABLE \"story_call_process\";",
+      "ALTER TABLE \"new__story_call_process\" RENAME TO \"story_call_process\";",
+      "CREATE INDEX \"story_call_process_status_7acc51fa\" ON \"story_call_process\" (\"status\");",
+      "CREATE INDEX \"story_call_process_created_at_49fd19f3\" ON \"story_call_process\" (\"created_at\");",
+      "CREATE INDEX \"story_call_process_last_call_at_b59a7e1b\" ON \"story_call_process\" (\"last_call_at\");",
+      "CREATE INDEX \"story_call_process_character_id_6e6a7e90\" ON \"story_call_process\" (\"character_id\");",
+      "CREATE INDEX \"story_call_process_owner_user_id_1b502d46\" ON \"story_call_process\" (\"owner_user_id\");",
+      "CREATE INDEX \"story_call_process_agent_session_id_3504b294\" ON \"story_call_process\" (\"agent_session_id\");",
+      "CREATE INDEX \"story_call_process_thread_id_3172a5f1\" ON \"story_call_process\" (\"thread_id\");",
+      "CREATE INDEX \"story_call__thread__93bb87_idx\" ON \"story_call_process\" (\"thread_id\", \"status\");",
+      "CREATE INDEX \"story_call__owner_u_cc9152_idx\" ON \"story_call_process\" (\"owner_user_id\", \"status\");",
+      "CREATE INDEX \"story_call__charact_06d58d_idx\" ON \"story_call_process\" (\"character_id\", \"status\");",
+      "CREATE TABLE \"new__story_call_session\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"direction\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"started_at\" datetime NOT NULL, \"answered_at\" datetime NULL, \"ended_at\" datetime NULL, \"duration_seconds\" integer unsigned NOT NULL CHECK (\"duration_seconds\" >= 0), \"ended_reason\" varchar(120) NOT NULL, \"summary\" text NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"process_id\" bigint NOT NULL REFERENCES \"story_call_process\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"thread_id\" bigint NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__story_call_session\" (\"id\", \"uuid\", \"direction\", \"status\", \"started_at\", \"answered_at\", \"ended_at\", \"duration_seconds\", \"ended_reason\", \"summary\", \"metadata\", \"created_at\", \"updated_at\", \"character_id\", \"owner_user_id\", \"process_id\", \"thread_id\") SELECT \"id\", \"uuid\", \"direction\", \"status\", \"started_at\", \"answered_at\", \"ended_at\", \"duration_seconds\", \"ended_reason\", \"summary\", \"metadata\", \"created_at\", \"updated_at\", \"character_id\", \"owner_user_id\", \"process_id\", \"thread_id\" FROM \"story_call_session\";",
+      "DROP TABLE \"story_call_session\";",
+      "ALTER TABLE \"new__story_call_session\" RENAME TO \"story_call_session\";",
+      "CREATE INDEX \"story_call_session_status_4bd8f68e\" ON \"story_call_session\" (\"status\");",
+      "CREATE INDEX \"story_call_session_started_at_2019237f\" ON \"story_call_session\" (\"started_at\");",
+      "CREATE INDEX \"story_call_session_created_at_d124a1fc\" ON \"story_call_session\" (\"created_at\");",
+      "CREATE INDEX \"story_call_session_character_id_1dea7ff3\" ON \"story_call_session\" (\"character_id\");",
+      "CREATE INDEX \"story_call_session_owner_user_id_fe5d8648\" ON \"story_call_session\" (\"owner_user_id\");",
+      "CREATE INDEX \"story_call_session_process_id_eb632b40\" ON \"story_call_session\" (\"process_id\");",
+      "CREATE INDEX \"story_call_session_thread_id_589762b5\" ON \"story_call_session\" (\"thread_id\");",
+      "CREATE INDEX \"story_call__thread__c47682_idx\" ON \"story_call_session\" (\"thread_id\", \"started_at\");",
+      "CREATE INDEX \"story_call__process_a87919_idx\" ON \"story_call_session\" (\"process_id\", \"started_at\");",
+      "CREATE INDEX \"story_call__owner_u_ac7bc3_idx\" ON \"story_call_session\" (\"owner_user_id\", \"started_at\");",
+      "CREATE INDEX \"story_call__charact_f2c72d_idx\" ON \"story_call_session\" (\"character_id\", \"started_at\");"
+    ]
+  },
+  {
+    "app": "Call",
+    "name": "0004_remove_duplicate_call_threads",
+    "dependencies": [
+      [
+        "Call",
+        "0003_agent_call_sessions"
+      ]
+    ],
+    "before": {
+      "story_call_message": [
+        "character_sender_id",
+        "content",
+        "created_at",
+        "id",
+        "message_type",
+        "metadata",
+        "process_id",
+        "sender_type",
+        "session_id",
+        "thread_id",
+        "user_id",
+        "uuid"
+      ],
+      "story_call_process": [
+        "agent_session_id",
+        "character_id",
+        "created_at",
+        "id",
+        "last_call_at",
+        "metadata",
+        "owner_user_id",
+        "status",
+        "thread_id",
+        "title",
+        "updated_at",
+        "uuid"
+      ]
+    },
+    "removedIndexes": [
+      "story_call_message_thread_id_8b1ae526",
+      "story_call_process_thread_id_3172a5f1"
+    ],
+    "steps": [
+      {
+        "transform": "preserve_unmatched_links"
+      },
+      "DROP INDEX \"story_call__thread__8c2302_idx\";",
+      "DROP INDEX \"story_call__thread__93bb87_idx\";",
+      "CREATE TABLE \"new__story_call_message\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"sender_type\" varchar(20) NOT NULL, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"character_sender_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"process_id\" bigint NOT NULL REFERENCES \"story_call_process\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"session_id\" bigint NOT NULL REFERENCES \"story_call_session\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__story_call_message\" (\"id\", \"uuid\", \"sender_type\", \"content\", \"message_type\", \"metadata\", \"created_at\", \"character_sender_id\", \"user_id\", \"process_id\", \"session_id\") SELECT \"id\", \"uuid\", \"sender_type\", \"content\", \"message_type\", \"metadata\", \"created_at\", \"character_sender_id\", \"user_id\", \"process_id\", \"session_id\" FROM \"story_call_message\";",
+      "DROP TABLE \"story_call_message\";",
+      "ALTER TABLE \"new__story_call_message\" RENAME TO \"story_call_message\";",
+      "CREATE INDEX \"story_call_message_sender_type_523489cc\" ON \"story_call_message\" (\"sender_type\");",
+      "CREATE INDEX \"story_call_message_created_at_93b393e5\" ON \"story_call_message\" (\"created_at\");",
+      "CREATE INDEX \"story_call_message_character_sender_id_1d5e1397\" ON \"story_call_message\" (\"character_sender_id\");",
+      "CREATE INDEX \"story_call_message_user_id_af21d2bd\" ON \"story_call_message\" (\"user_id\");",
+      "CREATE INDEX \"story_call_message_process_id_09915f18\" ON \"story_call_message\" (\"process_id\");",
+      "CREATE INDEX \"story_call_message_session_id_2992073f\" ON \"story_call_message\" (\"session_id\");",
+      "CREATE INDEX \"story_call__session_9e125f_idx\" ON \"story_call_message\" (\"session_id\", \"created_at\");",
+      "CREATE INDEX \"story_call__process_9372a3_idx\" ON \"story_call_message\" (\"process_id\", \"created_at\");",
+      "CREATE TABLE \"new__story_call_process\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"title\" varchar(120) NOT NULL, \"status\" varchar(20) NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"last_call_at\" datetime NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_session_id\" bigint NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__story_call_process\" (\"id\", \"uuid\", \"title\", \"status\", \"metadata\", \"created_at\", \"updated_at\", \"last_call_at\", \"character_id\", \"owner_user_id\", \"agent_session_id\") SELECT \"id\", \"uuid\", \"title\", \"status\", \"metadata\", \"created_at\", \"updated_at\", \"last_call_at\", \"character_id\", \"owner_user_id\", \"agent_session_id\" FROM \"story_call_process\";",
+      "DROP TABLE \"story_call_process\";",
+      "ALTER TABLE \"new__story_call_process\" RENAME TO \"story_call_process\";",
+      "CREATE INDEX \"story_call_process_status_7acc51fa\" ON \"story_call_process\" (\"status\");",
+      "CREATE INDEX \"story_call_process_created_at_49fd19f3\" ON \"story_call_process\" (\"created_at\");",
+      "CREATE INDEX \"story_call_process_last_call_at_b59a7e1b\" ON \"story_call_process\" (\"last_call_at\");",
+      "CREATE INDEX \"story_call_process_character_id_6e6a7e90\" ON \"story_call_process\" (\"character_id\");",
+      "CREATE INDEX \"story_call_process_owner_user_id_1b502d46\" ON \"story_call_process\" (\"owner_user_id\");",
+      "CREATE INDEX \"story_call_process_agent_session_id_3504b294\" ON \"story_call_process\" (\"agent_session_id\");",
+      "CREATE INDEX \"story_call__owner_u_cc9152_idx\" ON \"story_call_process\" (\"owner_user_id\", \"status\");",
+      "CREATE INDEX \"story_call__charact_06d58d_idx\" ON \"story_call_process\" (\"character_id\", \"status\");"
+    ]
+  },
+  {
+    "app": "Call",
+    "name": "0005_independent_call_history",
+    "dependencies": [
+      [
+        "Call",
+        "0004_remove_duplicate_call_threads"
+      ]
+    ],
+    "before": {
+      "story_call_session": [
+        "answered_at",
+        "character_id",
+        "created_at",
+        "direction",
+        "duration_seconds",
+        "ended_at",
+        "ended_reason",
+        "id",
+        "metadata",
+        "owner_user_id",
+        "process_id",
+        "started_at",
+        "status",
+        "summary",
+        "thread_id",
+        "updated_at",
+        "uuid"
+      ]
+    },
+    "removedIndexes": [
+      "story_call_session_thread_id_589762b5"
+    ],
+    "steps": [
+      "DROP INDEX \"story_call__thread__c47682_idx\";",
+      "CREATE TABLE \"new__story_call_session\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"direction\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"started_at\" datetime NOT NULL, \"answered_at\" datetime NULL, \"ended_at\" datetime NULL, \"duration_seconds\" integer unsigned NOT NULL CHECK (\"duration_seconds\" >= 0), \"ended_reason\" varchar(120) NOT NULL, \"summary\" text NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"process_id\" bigint NOT NULL REFERENCES \"story_call_process\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__story_call_session\" (\"id\", \"uuid\", \"direction\", \"status\", \"started_at\", \"answered_at\", \"ended_at\", \"duration_seconds\", \"ended_reason\", \"summary\", \"metadata\", \"created_at\", \"updated_at\", \"character_id\", \"owner_user_id\", \"process_id\") SELECT \"id\", \"uuid\", \"direction\", \"status\", \"started_at\", \"answered_at\", \"ended_at\", \"duration_seconds\", \"ended_reason\", \"summary\", \"metadata\", \"created_at\", \"updated_at\", \"character_id\", \"owner_user_id\", \"process_id\" FROM \"story_call_session\";",
+      "DROP TABLE \"story_call_session\";",
+      "ALTER TABLE \"new__story_call_session\" RENAME TO \"story_call_session\";",
+      "CREATE INDEX \"story_call_session_status_4bd8f68e\" ON \"story_call_session\" (\"status\");",
+      "CREATE INDEX \"story_call_session_started_at_2019237f\" ON \"story_call_session\" (\"started_at\");",
+      "CREATE INDEX \"story_call_session_created_at_d124a1fc\" ON \"story_call_session\" (\"created_at\");",
+      "CREATE INDEX \"story_call_session_character_id_1dea7ff3\" ON \"story_call_session\" (\"character_id\");",
+      "CREATE INDEX \"story_call_session_owner_user_id_fe5d8648\" ON \"story_call_session\" (\"owner_user_id\");",
+      "CREATE INDEX \"story_call_session_process_id_eb632b40\" ON \"story_call_session\" (\"process_id\");",
+      "CREATE INDEX \"story_call__process_a87919_idx\" ON \"story_call_session\" (\"process_id\", \"started_at\");",
+      "CREATE INDEX \"story_call__owner_u_ac7bc3_idx\" ON \"story_call_session\" (\"owner_user_id\", \"started_at\");",
+      "CREATE INDEX \"story_call__charact_f2c72d_idx\" ON \"story_call_session\" (\"character_id\", \"started_at\");"
+    ]
+  },
+  {
+    "app": "ConversationLink",
+    "name": "0004_standalone_sessions",
+    "dependencies": [
+      [
+        "Agent",
+        "0024_character_identity"
+      ],
+      [
+        "ChannelCharacterMessage",
+        "0004_initial"
+      ],
+      [
+        "ChannelSystemEvent",
+        "0004_initial"
+      ],
+      [
+        "ChannelUserMessage",
+        "0003_initial"
+      ],
+      [
+        "ConversationLink",
+        "0003_conversationlink_user_scoped_unique"
+      ],
+      [
+        "Thread",
+        "0010_normalize_thread_choice_values"
+      ]
+    ],
+    "before": {
+      "channel_conversation_link": [
+        "channel",
+        "created_at",
+        "id",
+        "last_message_at",
+        "last_message_id",
+        "owner_user_id",
+        "scope",
+        "scope_id",
+        "thread_id",
+        "updated_at"
+      ]
+    },
+    "removedIndexes": [
+      "channel_conversation_link_thread_id_0e5c0b06"
+    ],
+    "steps": [
+      "DROP INDEX \"channel_con_thread__edce88_idx\";",
+      "CREATE TABLE \"new__channel_conversation_link\" (\"agent_session_id\" bigint NULL UNIQUE REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"channel\" varchar(32) NOT NULL, \"scope\" varchar(16) NOT NULL, \"scope_id\" varchar(128) NOT NULL, \"last_message_id\" varchar(128) NOT NULL, \"last_message_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"thread_id\" bigint NOT NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_user_channel_scope_scope_id\" UNIQUE (\"owner_user_id\", \"channel\", \"scope\", \"scope_id\"));",
+      "INSERT INTO \"new__channel_conversation_link\" (\"id\", \"channel\", \"scope\", \"scope_id\", \"last_message_id\", \"last_message_at\", \"created_at\", \"updated_at\", \"owner_user_id\", \"thread_id\", \"agent_session_id\") SELECT \"id\", \"channel\", \"scope\", \"scope_id\", \"last_message_id\", \"last_message_at\", \"created_at\", \"updated_at\", \"owner_user_id\", \"thread_id\", NULL FROM \"channel_conversation_link\";",
+      "DROP TABLE \"channel_conversation_link\";",
+      "ALTER TABLE \"new__channel_conversation_link\" RENAME TO \"channel_conversation_link\";",
+      "CREATE INDEX \"channel_conversation_link_channel_5524e3a1\" ON \"channel_conversation_link\" (\"channel\");",
+      "CREATE INDEX \"channel_conversation_link_scope_e51f9723\" ON \"channel_conversation_link\" (\"scope\");",
+      "CREATE INDEX \"channel_conversation_link_scope_id_31312f02\" ON \"channel_conversation_link\" (\"scope_id\");",
+      "CREATE INDEX \"channel_conversation_link_owner_user_id_bf04f1b3\" ON \"channel_conversation_link\" (\"owner_user_id\");",
+      "CREATE INDEX \"channel_conversation_link_thread_id_0e5c0b06\" ON \"channel_conversation_link\" (\"thread_id\");",
+      "CREATE INDEX \"channel_con_channel_89c67e_idx\" ON \"channel_conversation_link\" (\"channel\", \"scope\", \"scope_id\");",
+      "CREATE INDEX \"channel_con_owner_u_d76149_idx\" ON \"channel_conversation_link\" (\"owner_user_id\", \"updated_at\");",
+      {
+        "transform": "bind_channel_history"
+      },
+      "CREATE TABLE \"new__channel_conversation_link\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"channel\" varchar(32) NOT NULL, \"scope\" varchar(16) NOT NULL, \"scope_id\" varchar(128) NOT NULL, \"last_message_id\" varchar(128) NOT NULL, \"last_message_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_session_id\" bigint NULL UNIQUE REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_user_channel_scope_scope_id\" UNIQUE (\"owner_user_id\", \"channel\", \"scope\", \"scope_id\"));",
+      "INSERT INTO \"new__channel_conversation_link\" (\"id\", \"channel\", \"scope\", \"scope_id\", \"last_message_id\", \"last_message_at\", \"created_at\", \"updated_at\", \"owner_user_id\", \"agent_session_id\") SELECT \"id\", \"channel\", \"scope\", \"scope_id\", \"last_message_id\", \"last_message_at\", \"created_at\", \"updated_at\", \"owner_user_id\", \"agent_session_id\" FROM \"channel_conversation_link\";",
+      "DROP TABLE \"channel_conversation_link\";",
+      "ALTER TABLE \"new__channel_conversation_link\" RENAME TO \"channel_conversation_link\";",
+      "CREATE INDEX \"channel_conversation_link_channel_5524e3a1\" ON \"channel_conversation_link\" (\"channel\");",
+      "CREATE INDEX \"channel_conversation_link_scope_e51f9723\" ON \"channel_conversation_link\" (\"scope\");",
+      "CREATE INDEX \"channel_conversation_link_scope_id_31312f02\" ON \"channel_conversation_link\" (\"scope_id\");",
+      "CREATE INDEX \"channel_conversation_link_owner_user_id_bf04f1b3\" ON \"channel_conversation_link\" (\"owner_user_id\");",
+      "CREATE INDEX \"channel_con_channel_89c67e_idx\" ON \"channel_conversation_link\" (\"channel\", \"scope\", \"scope_id\");",
+      "CREATE INDEX \"channel_con_owner_u_d76149_idx\" ON \"channel_conversation_link\" (\"owner_user_id\", \"updated_at\");"
+    ]
+  },
+  {
+    "app": "ChannelCharacterMessage",
+    "name": "0005_standalone_sessions",
+    "dependencies": [
+      [
+        "ChannelCharacterMessage",
+        "0004_initial"
+      ],
+      [
+        "ConversationLink",
+        "0004_standalone_sessions"
+      ]
+    ],
+    "before": {
+      "channel_character_messages": [
+        "character_sender_id",
+        "content",
+        "conversation_link_id",
+        "created_at",
+        "error_message",
+        "external_message_id",
+        "id",
+        "message_type",
+        "owner_user_id",
+        "payload",
+        "send_status",
+        "sent_at",
+        "thread_id",
+        "uuid"
+      ]
+    },
+    "removedIndexes": [
+      "channel_character_messages_thread_id_2a68184f"
+    ],
+    "steps": [
+      "DROP INDEX \"channel_cha_thread__a8214e_idx\";",
+      "CREATE TABLE \"new__channel_character_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"external_message_id\" varchar(128) NOT NULL, \"send_status\" varchar(20) NOT NULL, \"error_message\" text NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"created_at\" datetime NOT NULL, \"sent_at\" datetime NULL, \"character_sender_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"conversation_link_id\" bigint NOT NULL REFERENCES \"channel_conversation_link\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__channel_character_messages\" (\"id\", \"uuid\", \"content\", \"message_type\", \"external_message_id\", \"send_status\", \"error_message\", \"payload\", \"created_at\", \"sent_at\", \"character_sender_id\", \"conversation_link_id\", \"owner_user_id\") SELECT \"id\", \"uuid\", \"content\", \"message_type\", \"external_message_id\", \"send_status\", \"error_message\", \"payload\", \"created_at\", \"sent_at\", \"character_sender_id\", \"conversation_link_id\", \"owner_user_id\" FROM \"channel_character_messages\";",
+      "DROP TABLE \"channel_character_messages\";",
+      "ALTER TABLE \"new__channel_character_messages\" RENAME TO \"channel_character_messages\";",
+      "CREATE INDEX \"channel_character_messages_external_message_id_8260132f\" ON \"channel_character_messages\" (\"external_message_id\");",
+      "CREATE INDEX \"channel_character_messages_send_status_0e1a611b\" ON \"channel_character_messages\" (\"send_status\");",
+      "CREATE INDEX \"channel_character_messages_created_at_a0c3ad72\" ON \"channel_character_messages\" (\"created_at\");",
+      "CREATE INDEX \"channel_character_messages_character_sender_id_c333730e\" ON \"channel_character_messages\" (\"character_sender_id\");",
+      "CREATE INDEX \"channel_character_messages_conversation_link_id_d5489219\" ON \"channel_character_messages\" (\"conversation_link_id\");",
+      "CREATE INDEX \"channel_character_messages_owner_user_id_26fc439e\" ON \"channel_character_messages\" (\"owner_user_id\");",
+      "CREATE INDEX \"channel_cha_convers_a23be7_idx\" ON \"channel_character_messages\" (\"conversation_link_id\", \"created_at\");",
+      "CREATE INDEX \"channel_cha_send_st_2b08b1_idx\" ON \"channel_character_messages\" (\"send_status\", \"created_at\");"
+    ]
+  },
+  {
+    "app": "ChannelSystemEvent",
+    "name": "0005_standalone_sessions",
+    "dependencies": [
+      [
+        "ChannelSystemEvent",
+        "0004_initial"
+      ],
+      [
+        "ConversationLink",
+        "0004_standalone_sessions"
+      ]
+    ],
+    "before": {
+      "channel_system_events": [
+        "conversation_link_id",
+        "event_action",
+        "event_type",
+        "external_app_id",
+        "external_event_id",
+        "id",
+        "owner_user_id",
+        "payload",
+        "processed",
+        "processed_at",
+        "received_at",
+        "thread_id",
+        "uuid"
+      ]
+    },
+    "removedIndexes": [
+      "channel_system_events_thread_id_617111c1"
+    ],
+    "steps": [
+      "CREATE TABLE \"new__channel_system_events\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"event_type\" varchar(64) NOT NULL, \"event_action\" varchar(64) NOT NULL, \"external_event_id\" varchar(128) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"processed\" bool NOT NULL, \"received_at\" datetime NOT NULL, \"processed_at\" datetime NULL, \"conversation_link_id\" bigint NULL REFERENCES \"channel_conversation_link\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"external_app_id\" bigint NULL REFERENCES \"channel_external_app\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__channel_system_events\" (\"id\", \"uuid\", \"event_type\", \"event_action\", \"external_event_id\", \"payload\", \"processed\", \"received_at\", \"processed_at\", \"conversation_link_id\", \"external_app_id\", \"owner_user_id\") SELECT \"id\", \"uuid\", \"event_type\", \"event_action\", \"external_event_id\", \"payload\", \"processed\", \"received_at\", \"processed_at\", \"conversation_link_id\", \"external_app_id\", \"owner_user_id\" FROM \"channel_system_events\";",
+      "DROP TABLE \"channel_system_events\";",
+      "ALTER TABLE \"new__channel_system_events\" RENAME TO \"channel_system_events\";",
+      "CREATE INDEX \"channel_system_events_event_type_b828d3fd\" ON \"channel_system_events\" (\"event_type\");",
+      "CREATE INDEX \"channel_system_events_external_event_id_8cc9dbd2\" ON \"channel_system_events\" (\"external_event_id\");",
+      "CREATE INDEX \"channel_system_events_processed_efefa455\" ON \"channel_system_events\" (\"processed\");",
+      "CREATE INDEX \"channel_system_events_received_at_b23ba4ae\" ON \"channel_system_events\" (\"received_at\");",
+      "CREATE INDEX \"channel_system_events_conversation_link_id_7d71dea0\" ON \"channel_system_events\" (\"conversation_link_id\");",
+      "CREATE INDEX \"channel_system_events_external_app_id_1b1116cd\" ON \"channel_system_events\" (\"external_app_id\");",
+      "CREATE INDEX \"channel_system_events_owner_user_id_ecc43658\" ON \"channel_system_events\" (\"owner_user_id\");",
+      "CREATE INDEX \"channel_sys_event_t_5372d8_idx\" ON \"channel_system_events\" (\"event_type\", \"received_at\");",
+      "CREATE INDEX \"channel_sys_process_c60cfb_idx\" ON \"channel_system_events\" (\"processed\", \"received_at\");",
+      "CREATE INDEX \"channel_sys_convers_3b1eb6_idx\" ON \"channel_system_events\" (\"conversation_link_id\", \"received_at\");"
+    ]
+  },
+  {
+    "app": "ChannelUserMessage",
+    "name": "0004_standalone_sessions",
+    "dependencies": [
+      [
+        "ChannelUserMessage",
+        "0003_initial"
+      ],
+      [
+        "ConversationLink",
+        "0004_standalone_sessions"
+      ]
+    ],
+    "before": {
+      "channel_user_messages": [
+        "content",
+        "conversation_link_id",
+        "created_at",
+        "external_message_id",
+        "id",
+        "message_type",
+        "owner_user_id",
+        "payload",
+        "sender_name",
+        "sender_platform_id",
+        "thread_id",
+        "uuid"
+      ]
+    },
+    "removedIndexes": [
+      "channel_user_messages_thread_id_abfdbecb"
+    ],
+    "steps": [
+      "DROP INDEX \"channel_use_thread__9574a2_idx\";",
+      "CREATE TABLE \"new__channel_user_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"sender_platform_id\" varchar(128) NOT NULL, \"sender_name\" varchar(128) NOT NULL, \"external_message_id\" varchar(128) NOT NULL, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"created_at\" datetime NOT NULL, \"conversation_link_id\" bigint NOT NULL REFERENCES \"channel_conversation_link\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__channel_user_messages\" (\"id\", \"uuid\", \"sender_platform_id\", \"sender_name\", \"external_message_id\", \"content\", \"message_type\", \"payload\", \"created_at\", \"conversation_link_id\", \"owner_user_id\") SELECT \"id\", \"uuid\", \"sender_platform_id\", \"sender_name\", \"external_message_id\", \"content\", \"message_type\", \"payload\", \"created_at\", \"conversation_link_id\", \"owner_user_id\" FROM \"channel_user_messages\";",
+      "DROP TABLE \"channel_user_messages\";",
+      "ALTER TABLE \"new__channel_user_messages\" RENAME TO \"channel_user_messages\";",
+      "CREATE INDEX \"channel_user_messages_sender_platform_id_910eaa69\" ON \"channel_user_messages\" (\"sender_platform_id\");",
+      "CREATE INDEX \"channel_user_messages_external_message_id_c1c96912\" ON \"channel_user_messages\" (\"external_message_id\");",
+      "CREATE INDEX \"channel_user_messages_created_at_81b2f7df\" ON \"channel_user_messages\" (\"created_at\");",
+      "CREATE INDEX \"channel_user_messages_conversation_link_id_64f8d764\" ON \"channel_user_messages\" (\"conversation_link_id\");",
+      "CREATE INDEX \"channel_user_messages_owner_user_id_ca10d642\" ON \"channel_user_messages\" (\"owner_user_id\");",
+      "CREATE INDEX \"channel_use_convers_0bcf2e_idx\" ON \"channel_user_messages\" (\"conversation_link_id\", \"created_at\");",
+      "CREATE INDEX \"channel_use_sender__3704a0_idx\" ON \"channel_user_messages\" (\"sender_platform_id\", \"created_at\");"
+    ]
+  },
+  {
+    "app": "Characters",
+    "name": "0030_character_background_context",
+    "dependencies": [
+      [
+        "Characters",
+        "0029_character_identity"
+      ],
+      [
+        "World",
+        "0003_world_creator_name"
+      ]
+    ],
+    "before": {
+      "characters_character": [
+        "agent_alias",
+        "agent_visual_costume_id",
+        "agent_visual_layout",
+        "ai_memory_entity_id",
+        "ai_talk_entity_id",
+        "appearance",
+        "avatar",
+        "background",
+        "conversation_history_limit",
+        "created_at",
+        "creator_id",
+        "default_visual_action_id",
+        "description",
+        "id",
+        "long_term_memory_limit",
+        "long_term_memory_merge_count",
+        "name",
+        "origin_world_id",
+        "personality",
+        "short_term_memory_limit",
+        "short_term_memory_merge_count",
+        "signature",
+        "social_relations",
+        "stt_config_id",
+        "system_prompt",
+        "tts_config_id",
+        "updated_at",
+        "vector_collection",
+        "vision_ai_entity_id",
+        "visual_preference"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__characters_character\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"background_context\" text NOT NULL CHECK ((JSON_VALID(\"background_context\") OR \"background_context\" IS NULL)), \"name\" varchar(100) NOT NULL, \"description\" text NOT NULL, \"avatar\" varchar(100) NULL, \"personality\" text NOT NULL, \"social_relations\" text NOT NULL, \"background\" text NOT NULL, \"appearance\" text NOT NULL, \"system_prompt\" text NOT NULL, \"vector_collection\" varchar(255) NULL, \"conversation_history_limit\" integer unsigned NOT NULL CHECK (\"conversation_history_limit\" >= 0), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"ai_memory_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"ai_talk_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"creator_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tts_config_id\" bigint NULL REFERENCES \"tts_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"origin_world_id\" bigint NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"long_term_memory_limit\" integer unsigned NOT NULL CHECK (\"long_term_memory_limit\" >= 0), \"long_term_memory_merge_count\" integer unsigned NOT NULL CHECK (\"long_term_memory_merge_count\" >= 0), \"short_term_memory_limit\" integer unsigned NOT NULL CHECK (\"short_term_memory_limit\" >= 0), \"short_term_memory_merge_count\" integer unsigned NOT NULL CHECK (\"short_term_memory_merge_count\" >= 0), \"signature\" text NOT NULL, \"stt_config_id\" bigint NULL REFERENCES \"stt_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"visual_preference\" varchar(16) NOT NULL, \"default_visual_action_id\" bigint NULL REFERENCES \"characters_visual_action\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"vision_ai_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_alias\" varchar(100) NOT NULL, \"agent_visual_costume_id\" bigint NULL REFERENCES \"characters_costume\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_visual_layout\" varchar(32) NOT NULL);",
+      "INSERT INTO \"new__characters_character\" (\"id\", \"name\", \"description\", \"avatar\", \"personality\", \"social_relations\", \"background\", \"appearance\", \"system_prompt\", \"vector_collection\", \"conversation_history_limit\", \"created_at\", \"updated_at\", \"ai_memory_entity_id\", \"ai_talk_entity_id\", \"creator_id\", \"tts_config_id\", \"origin_world_id\", \"long_term_memory_limit\", \"long_term_memory_merge_count\", \"short_term_memory_limit\", \"short_term_memory_merge_count\", \"signature\", \"stt_config_id\", \"visual_preference\", \"default_visual_action_id\", \"vision_ai_entity_id\", \"agent_alias\", \"agent_visual_costume_id\", \"agent_visual_layout\", \"background_context\") SELECT \"id\", \"name\", \"description\", \"avatar\", \"personality\", \"social_relations\", \"background\", \"appearance\", \"system_prompt\", \"vector_collection\", \"conversation_history_limit\", \"created_at\", \"updated_at\", \"ai_memory_entity_id\", \"ai_talk_entity_id\", \"creator_id\", \"tts_config_id\", \"origin_world_id\", \"long_term_memory_limit\", \"long_term_memory_merge_count\", \"short_term_memory_limit\", \"short_term_memory_merge_count\", \"signature\", \"stt_config_id\", \"visual_preference\", \"default_visual_action_id\", \"vision_ai_entity_id\", \"agent_alias\", \"agent_visual_costume_id\", \"agent_visual_layout\", '{}' FROM \"characters_character\";",
+      "DROP TABLE \"characters_character\";",
+      "ALTER TABLE \"new__characters_character\" RENAME TO \"characters_character\";",
+      "CREATE INDEX \"characters_character_ai_memory_entity_id_220281ee\" ON \"characters_character\" (\"ai_memory_entity_id\");",
+      "CREATE INDEX \"characters_character_ai_talk_entity_id_cb0d3d15\" ON \"characters_character\" (\"ai_talk_entity_id\");",
+      "CREATE INDEX \"characters_character_creator_id_6d2aa99f\" ON \"characters_character\" (\"creator_id\");",
+      "CREATE INDEX \"characters_character_tts_config_id_11594cca\" ON \"characters_character\" (\"tts_config_id\");",
+      "CREATE INDEX \"characters_character_origin_world_id_f3d699ab\" ON \"characters_character\" (\"origin_world_id\");",
+      "CREATE INDEX \"characters_character_stt_config_id_3bd13241\" ON \"characters_character\" (\"stt_config_id\");",
+      "CREATE INDEX \"characters_character_default_visual_action_id_e1448f41\" ON \"characters_character\" (\"default_visual_action_id\");",
+      "CREATE INDEX \"characters_character_vision_ai_entity_id_32f793cc\" ON \"characters_character\" (\"vision_ai_entity_id\");",
+      "CREATE INDEX \"characters_character_agent_visual_costume_id_c1d93146\" ON \"characters_character\" (\"agent_visual_costume_id\");",
+      "CREATE INDEX \"characters__name_6d8b81_idx\" ON \"characters_character\" (\"name\");",
+      "CREATE INDEX \"characters__creator_c25606_idx\" ON \"characters_character\" (\"creator_id\");",
+      "CREATE INDEX \"characters__ai_talk_eb79d6_idx\" ON \"characters_character\" (\"ai_talk_entity_id\");",
+      "CREATE INDEX \"characters__ai_memo_adb8d7_idx\" ON \"characters_character\" (\"ai_memory_entity_id\");",
+      "CREATE INDEX \"characters__tts_con_ac22c2_idx\" ON \"characters_character\" (\"tts_config_id\");",
+      "CREATE INDEX \"characters__origin__a09a62_idx\" ON \"characters_character\" (\"origin_world_id\");",
+      "CREATE INDEX \"characters__stt_con_ec892f_idx\" ON \"characters_character\" (\"stt_config_id\");",
+      "CREATE INDEX \"characters__vision__fb8525_idx\" ON \"characters_character\" (\"vision_ai_entity_id\");",
+      {
+        "transform": "copy_backgrounds"
+      }
+    ]
+  },
+  {
+    "app": "Characters",
+    "name": "0031_character_visual_models",
+    "dependencies": [
+      [
+        "Characters",
+        "0030_character_background_context"
+      ]
+    ],
+    "before": {
+      "characters_character": [
+        "agent_alias",
+        "agent_visual_costume_id",
+        "agent_visual_layout",
+        "ai_memory_entity_id",
+        "ai_talk_entity_id",
+        "appearance",
+        "avatar",
+        "background",
+        "background_context",
+        "conversation_history_limit",
+        "created_at",
+        "creator_id",
+        "default_visual_action_id",
+        "description",
+        "id",
+        "long_term_memory_limit",
+        "long_term_memory_merge_count",
+        "name",
+        "origin_world_id",
+        "personality",
+        "short_term_memory_limit",
+        "short_term_memory_merge_count",
+        "signature",
+        "social_relations",
+        "stt_config_id",
+        "system_prompt",
+        "tts_config_id",
+        "updated_at",
+        "vector_collection",
+        "vision_ai_entity_id",
+        "visual_preference"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__characters_character\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"model_scenes\" text NOT NULL CHECK ((JSON_VALID(\"model_scenes\") OR \"model_scenes\" IS NULL)), \"name\" varchar(100) NOT NULL, \"description\" text NOT NULL, \"avatar\" varchar(100) NULL, \"personality\" text NOT NULL, \"social_relations\" text NOT NULL, \"background\" text NOT NULL, \"appearance\" text NOT NULL, \"system_prompt\" text NOT NULL, \"vector_collection\" varchar(255) NULL, \"conversation_history_limit\" integer unsigned NOT NULL CHECK (\"conversation_history_limit\" >= 0), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"ai_memory_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"ai_talk_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"creator_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tts_config_id\" bigint NULL REFERENCES \"tts_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"origin_world_id\" bigint NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"long_term_memory_limit\" integer unsigned NOT NULL CHECK (\"long_term_memory_limit\" >= 0), \"long_term_memory_merge_count\" integer unsigned NOT NULL CHECK (\"long_term_memory_merge_count\" >= 0), \"short_term_memory_limit\" integer unsigned NOT NULL CHECK (\"short_term_memory_limit\" >= 0), \"short_term_memory_merge_count\" integer unsigned NOT NULL CHECK (\"short_term_memory_merge_count\" >= 0), \"signature\" text NOT NULL, \"stt_config_id\" bigint NULL REFERENCES \"stt_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"visual_preference\" varchar(16) NOT NULL, \"default_visual_action_id\" bigint NULL REFERENCES \"characters_visual_action\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"vision_ai_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_alias\" varchar(100) NOT NULL, \"agent_visual_costume_id\" bigint NULL REFERENCES \"characters_costume\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_visual_layout\" varchar(32) NOT NULL, \"background_context\" text NOT NULL CHECK ((JSON_VALID(\"background_context\") OR \"background_context\" IS NULL)));",
+      "INSERT INTO \"new__characters_character\" (\"id\", \"name\", \"description\", \"avatar\", \"personality\", \"social_relations\", \"background\", \"appearance\", \"system_prompt\", \"vector_collection\", \"conversation_history_limit\", \"created_at\", \"updated_at\", \"ai_memory_entity_id\", \"ai_talk_entity_id\", \"creator_id\", \"tts_config_id\", \"origin_world_id\", \"long_term_memory_limit\", \"long_term_memory_merge_count\", \"short_term_memory_limit\", \"short_term_memory_merge_count\", \"signature\", \"stt_config_id\", \"visual_preference\", \"default_visual_action_id\", \"vision_ai_entity_id\", \"agent_alias\", \"agent_visual_costume_id\", \"agent_visual_layout\", \"background_context\", \"model_scenes\") SELECT \"id\", \"name\", \"description\", \"avatar\", \"personality\", \"social_relations\", \"background\", \"appearance\", \"system_prompt\", \"vector_collection\", \"conversation_history_limit\", \"created_at\", \"updated_at\", \"ai_memory_entity_id\", \"ai_talk_entity_id\", \"creator_id\", \"tts_config_id\", \"origin_world_id\", \"long_term_memory_limit\", \"long_term_memory_merge_count\", \"short_term_memory_limit\", \"short_term_memory_merge_count\", \"signature\", \"stt_config_id\", \"visual_preference\", \"default_visual_action_id\", \"vision_ai_entity_id\", \"agent_alias\", \"agent_visual_costume_id\", \"agent_visual_layout\", \"background_context\", '{}' FROM \"characters_character\";",
+      "DROP TABLE \"characters_character\";",
+      "ALTER TABLE \"new__characters_character\" RENAME TO \"characters_character\";",
+      "CREATE INDEX \"characters_character_ai_memory_entity_id_220281ee\" ON \"characters_character\" (\"ai_memory_entity_id\");",
+      "CREATE INDEX \"characters_character_ai_talk_entity_id_cb0d3d15\" ON \"characters_character\" (\"ai_talk_entity_id\");",
+      "CREATE INDEX \"characters_character_creator_id_6d2aa99f\" ON \"characters_character\" (\"creator_id\");",
+      "CREATE INDEX \"characters_character_tts_config_id_11594cca\" ON \"characters_character\" (\"tts_config_id\");",
+      "CREATE INDEX \"characters_character_origin_world_id_f3d699ab\" ON \"characters_character\" (\"origin_world_id\");",
+      "CREATE INDEX \"characters_character_stt_config_id_3bd13241\" ON \"characters_character\" (\"stt_config_id\");",
+      "CREATE INDEX \"characters_character_default_visual_action_id_e1448f41\" ON \"characters_character\" (\"default_visual_action_id\");",
+      "CREATE INDEX \"characters_character_vision_ai_entity_id_32f793cc\" ON \"characters_character\" (\"vision_ai_entity_id\");",
+      "CREATE INDEX \"characters_character_agent_visual_costume_id_c1d93146\" ON \"characters_character\" (\"agent_visual_costume_id\");",
+      "CREATE INDEX \"characters__name_6d8b81_idx\" ON \"characters_character\" (\"name\");",
+      "CREATE INDEX \"characters__creator_c25606_idx\" ON \"characters_character\" (\"creator_id\");",
+      "CREATE INDEX \"characters__ai_talk_eb79d6_idx\" ON \"characters_character\" (\"ai_talk_entity_id\");",
+      "CREATE INDEX \"characters__ai_memo_adb8d7_idx\" ON \"characters_character\" (\"ai_memory_entity_id\");",
+      "CREATE INDEX \"characters__tts_con_ac22c2_idx\" ON \"characters_character\" (\"tts_config_id\");",
+      "CREATE INDEX \"characters__origin__a09a62_idx\" ON \"characters_character\" (\"origin_world_id\");",
+      "CREATE INDEX \"characters__stt_con_ec892f_idx\" ON \"characters_character\" (\"stt_config_id\");",
+      "CREATE INDEX \"characters__vision__fb8525_idx\" ON \"characters_character\" (\"vision_ai_entity_id\");",
+      "CREATE TABLE \"new__characters_character\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(100) NOT NULL, \"description\" text NOT NULL, \"avatar\" varchar(100) NULL, \"personality\" text NOT NULL, \"social_relations\" text NOT NULL, \"background\" text NOT NULL, \"appearance\" text NOT NULL, \"system_prompt\" text NOT NULL, \"vector_collection\" varchar(255) NULL, \"conversation_history_limit\" integer unsigned NOT NULL CHECK (\"conversation_history_limit\" >= 0), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"ai_memory_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"ai_talk_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"creator_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tts_config_id\" bigint NULL REFERENCES \"tts_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"origin_world_id\" bigint NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"long_term_memory_limit\" integer unsigned NOT NULL CHECK (\"long_term_memory_limit\" >= 0), \"long_term_memory_merge_count\" integer unsigned NOT NULL CHECK (\"long_term_memory_merge_count\" >= 0), \"short_term_memory_limit\" integer unsigned NOT NULL CHECK (\"short_term_memory_limit\" >= 0), \"short_term_memory_merge_count\" integer unsigned NOT NULL CHECK (\"short_term_memory_merge_count\" >= 0), \"signature\" text NOT NULL, \"stt_config_id\" bigint NULL REFERENCES \"stt_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"visual_preference\" varchar(16) NOT NULL, \"default_visual_action_id\" bigint NULL REFERENCES \"characters_visual_action\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"vision_ai_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_alias\" varchar(100) NOT NULL, \"agent_visual_costume_id\" bigint NULL REFERENCES \"characters_costume\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_visual_layout\" varchar(32) NOT NULL, \"background_context\" text NOT NULL CHECK ((JSON_VALID(\"background_context\") OR \"background_context\" IS NULL)), \"model_scenes\" text NOT NULL CHECK ((JSON_VALID(\"model_scenes\") OR \"model_scenes\" IS NULL)), \"live2d\" varchar(100) NOT NULL);",
+      "INSERT INTO \"new__characters_character\" (\"id\", \"name\", \"description\", \"avatar\", \"personality\", \"social_relations\", \"background\", \"appearance\", \"system_prompt\", \"vector_collection\", \"conversation_history_limit\", \"created_at\", \"updated_at\", \"ai_memory_entity_id\", \"ai_talk_entity_id\", \"creator_id\", \"tts_config_id\", \"origin_world_id\", \"long_term_memory_limit\", \"long_term_memory_merge_count\", \"short_term_memory_limit\", \"short_term_memory_merge_count\", \"signature\", \"stt_config_id\", \"visual_preference\", \"default_visual_action_id\", \"vision_ai_entity_id\", \"agent_alias\", \"agent_visual_costume_id\", \"agent_visual_layout\", \"background_context\", \"model_scenes\", \"live2d\") SELECT \"id\", \"name\", \"description\", \"avatar\", \"personality\", \"social_relations\", \"background\", \"appearance\", \"system_prompt\", \"vector_collection\", \"conversation_history_limit\", \"created_at\", \"updated_at\", \"ai_memory_entity_id\", \"ai_talk_entity_id\", \"creator_id\", \"tts_config_id\", \"origin_world_id\", \"long_term_memory_limit\", \"long_term_memory_merge_count\", \"short_term_memory_limit\", \"short_term_memory_merge_count\", \"signature\", \"stt_config_id\", \"visual_preference\", \"default_visual_action_id\", \"vision_ai_entity_id\", \"agent_alias\", \"agent_visual_costume_id\", \"agent_visual_layout\", \"background_context\", \"model_scenes\", '' FROM \"characters_character\";",
+      "DROP TABLE \"characters_character\";",
+      "ALTER TABLE \"new__characters_character\" RENAME TO \"characters_character\";",
+      "CREATE INDEX \"characters_character_ai_memory_entity_id_220281ee\" ON \"characters_character\" (\"ai_memory_entity_id\");",
+      "CREATE INDEX \"characters_character_ai_talk_entity_id_cb0d3d15\" ON \"characters_character\" (\"ai_talk_entity_id\");",
+      "CREATE INDEX \"characters_character_creator_id_6d2aa99f\" ON \"characters_character\" (\"creator_id\");",
+      "CREATE INDEX \"characters_character_tts_config_id_11594cca\" ON \"characters_character\" (\"tts_config_id\");",
+      "CREATE INDEX \"characters_character_origin_world_id_f3d699ab\" ON \"characters_character\" (\"origin_world_id\");",
+      "CREATE INDEX \"characters_character_stt_config_id_3bd13241\" ON \"characters_character\" (\"stt_config_id\");",
+      "CREATE INDEX \"characters_character_default_visual_action_id_e1448f41\" ON \"characters_character\" (\"default_visual_action_id\");",
+      "CREATE INDEX \"characters_character_vision_ai_entity_id_32f793cc\" ON \"characters_character\" (\"vision_ai_entity_id\");",
+      "CREATE INDEX \"characters_character_agent_visual_costume_id_c1d93146\" ON \"characters_character\" (\"agent_visual_costume_id\");",
+      "CREATE INDEX \"characters__name_6d8b81_idx\" ON \"characters_character\" (\"name\");",
+      "CREATE INDEX \"characters__creator_c25606_idx\" ON \"characters_character\" (\"creator_id\");",
+      "CREATE INDEX \"characters__ai_talk_eb79d6_idx\" ON \"characters_character\" (\"ai_talk_entity_id\");",
+      "CREATE INDEX \"characters__ai_memo_adb8d7_idx\" ON \"characters_character\" (\"ai_memory_entity_id\");",
+      "CREATE INDEX \"characters__tts_con_ac22c2_idx\" ON \"characters_character\" (\"tts_config_id\");",
+      "CREATE INDEX \"characters__origin__a09a62_idx\" ON \"characters_character\" (\"origin_world_id\");",
+      "CREATE INDEX \"characters__stt_con_ec892f_idx\" ON \"characters_character\" (\"stt_config_id\");",
+      "CREATE INDEX \"characters__vision__fb8525_idx\" ON \"characters_character\" (\"vision_ai_entity_id\");"
+    ]
+  },
+  {
+    "app": "Esp32",
+    "name": "0008_connection_lifecycle",
+    "dependencies": [
+      [
+        "Esp32",
+        "0007_character_identity"
+      ]
+    ],
+    "before": {
+      "esp32_device_session": [
+        "connected",
+        "connection_id",
+        "created_at",
+        "device_id",
+        "ended_at",
+        "expires_at",
+        "id",
+        "last_seen",
+        "token_digest"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"esp32_call_lease\" (\"device_id\" bigint NOT NULL PRIMARY KEY REFERENCES \"esp32_device\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"generation\" char(32) NOT NULL, \"owner_id\" bigint unsigned NOT NULL CHECK (\"owner_id\" >= 0), \"call_id\" bigint unsigned NOT NULL UNIQUE CHECK (\"call_id\" >= 0), \"invite_id\" char(32) NULL, \"deadline\" datetime NOT NULL, \"paused\" bool NOT NULL);",
+      {
+        "transform": "retire_legacy_connections"
+      },
+      "CREATE UNIQUE INDEX \"esp_one_live_connection\" ON \"esp32_device_session\" (\"device_id\") WHERE \"connected\";",
+      "CREATE INDEX \"esp32_call_lease_deadline_5e6b4273\" ON \"esp32_call_lease\" (\"deadline\");"
+    ]
+  },
+  {
+    "app": "Esp32",
+    "name": "0009_agent_call_sessions",
+    "dependencies": [
+      [
+        "Esp32",
+        "0008_connection_lifecycle"
+      ]
+    ],
+    "before": {
+      "esp32_call_invite": [
+        "answered_at",
+        "assistant_id",
+        "call_session_id",
+        "character_id",
+        "command_id",
+        "created_at",
+        "device_id",
+        "ended_at",
+        "ended_reason",
+        "expires_at",
+        "owner_id",
+        "status",
+        "world_id"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__esp32_call_invite\" (\"world_id\" bigint unsigned NULL CHECK (\"world_id\" >= 0), \"assistant_id\" bigint unsigned NOT NULL CHECK (\"assistant_id\" >= 0), \"character_id\" bigint unsigned NOT NULL CHECK (\"character_id\" >= 0), \"call_session_id\" bigint unsigned NULL CHECK (\"call_session_id\" >= 0), \"status\" varchar(20) NOT NULL, \"expires_at\" datetime NOT NULL, \"created_at\" datetime NOT NULL, \"answered_at\" datetime NULL, \"ended_at\" datetime NULL, \"ended_reason\" varchar(64) NOT NULL, \"command_id\" char(32) NOT NULL PRIMARY KEY REFERENCES \"esp32_device_command\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"device_id\" bigint NOT NULL REFERENCES \"esp32_device\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__esp32_call_invite\" (\"assistant_id\", \"character_id\", \"call_session_id\", \"status\", \"expires_at\", \"created_at\", \"answered_at\", \"ended_at\", \"ended_reason\", \"command_id\", \"device_id\", \"owner_id\", \"world_id\") SELECT \"assistant_id\", \"character_id\", \"call_session_id\", \"status\", \"expires_at\", \"created_at\", \"answered_at\", \"ended_at\", \"ended_reason\", \"command_id\", \"device_id\", \"owner_id\", \"world_id\" FROM \"esp32_call_invite\";",
+      "DROP TABLE \"esp32_call_invite\";",
+      "ALTER TABLE \"new__esp32_call_invite\" RENAME TO \"esp32_call_invite\";",
+      "CREATE INDEX \"esp32_call_invite_device_id_16441f7e\" ON \"esp32_call_invite\" (\"device_id\");",
+      "CREATE INDEX \"esp32_call_invite_owner_id_61daaf0f\" ON \"esp32_call_invite\" (\"owner_id\");",
+      "CREATE INDEX \"esp32_call_device_state_idx\" ON \"esp32_call_invite\" (\"device_id\", \"status\", \"created_at\");",
+      "CREATE INDEX \"esp32_call_expires_idx\" ON \"esp32_call_invite\" (\"expires_at\");"
+    ]
+  },
+  {
+    "app": "Esp32",
+    "name": "0010_remove_invite_world",
+    "dependencies": [
+      [
+        "Esp32",
+        "0009_agent_call_sessions"
+      ]
+    ],
+    "before": {
+      "esp32_call_invite": [
+        "answered_at",
+        "assistant_id",
+        "call_session_id",
+        "character_id",
+        "command_id",
+        "created_at",
+        "device_id",
+        "ended_at",
+        "ended_reason",
+        "expires_at",
+        "owner_id",
+        "status",
+        "world_id"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "ALTER TABLE \"esp32_call_invite\" DROP COLUMN \"world_id\";"
+    ]
+  },
+  {
+    "app": "ExternalApp",
+    "name": "0004_standalone_sessions",
+    "dependencies": [
+      [
+        "ExternalApp",
+        "0003_initial"
+      ]
+    ],
+    "before": {
+      "channel_external_app": [
+        "app_id",
+        "app_secret",
+        "channel",
+        "created_at",
+        "current_status",
+        "current_thread_id",
+        "enabled",
+        "id",
+        "name",
+        "owner_user_id",
+        "updated_at",
+        "webhook_url"
+      ]
+    },
+    "removedIndexes": [
+      "channel_external_app_current_thread_id_3fbf6ffd"
+    ],
+    "steps": [
+      "DROP INDEX \"channel_ext_current_26bef9_idx\";",
+      "CREATE TABLE \"new__channel_external_app\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"channel\" varchar(32) NOT NULL, \"name\" varchar(100) NOT NULL, \"app_id\" varchar(128) NOT NULL, \"app_secret\" text NOT NULL, \"webhook_url\" varchar(500) NOT NULL, \"current_status\" varchar(20) NOT NULL, \"enabled\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__channel_external_app\" (\"id\", \"channel\", \"name\", \"app_id\", \"app_secret\", \"webhook_url\", \"current_status\", \"enabled\", \"created_at\", \"updated_at\", \"owner_user_id\") SELECT \"id\", \"channel\", \"name\", \"app_id\", \"app_secret\", \"webhook_url\", \"current_status\", \"enabled\", \"created_at\", \"updated_at\", \"owner_user_id\" FROM \"channel_external_app\";",
+      "DROP TABLE \"channel_external_app\";",
+      "ALTER TABLE \"new__channel_external_app\" RENAME TO \"channel_external_app\";",
+      "CREATE INDEX \"channel_external_app_channel_03e782a6\" ON \"channel_external_app\" (\"channel\");",
+      "CREATE INDEX \"channel_external_app_app_id_4457ab06\" ON \"channel_external_app\" (\"app_id\");",
+      "CREATE INDEX \"channel_external_app_current_status_70cb2985\" ON \"channel_external_app\" (\"current_status\");",
+      "CREATE INDEX \"channel_external_app_enabled_16ee7801\" ON \"channel_external_app\" (\"enabled\");",
+      "CREATE INDEX \"channel_external_app_owner_user_id_b30ac1a5\" ON \"channel_external_app\" (\"owner_user_id\");",
+      "CREATE INDEX \"channel_ext_channel_77dfeb_idx\" ON \"channel_external_app\" (\"channel\", \"enabled\");",
+      "CREATE INDEX \"channel_ext_channel_3840be_idx\" ON \"channel_external_app\" (\"channel\", \"app_id\");",
+      "CREATE INDEX \"channel_ext_owner_u_bb8f0b_idx\" ON \"channel_external_app\" (\"owner_user_id\", \"current_status\");"
+    ]
+  },
+  {
+    "app": "Game",
+    "name": "0002_standalone_sessions",
+    "dependencies": [
+      [
+        "Agent",
+        "0024_character_identity"
+      ],
+      [
+        "Characters",
+        "0030_character_background_context"
+      ],
+      [
+        "Game",
+        "0001_initial"
+      ],
+      [
+        "Users",
+        "0001_initial"
+      ]
+    ],
+    "before": {
+      "story_game_session": [
+        "created_at",
+        "current_turn",
+        "finished_at",
+        "game_id",
+        "id",
+        "metadata",
+        "mode",
+        "primary_character_id",
+        "result",
+        "started_at",
+        "state",
+        "status",
+        "thread_id",
+        "title",
+        "updated_at",
+        "user_id",
+        "uuid",
+        "world_id"
+      ]
+    },
+    "removedIndexes": [
+      "story_game_session_thread_id_ea41be95",
+      "story_game_session_world_id_9aac5479"
+    ],
+    "steps": [
+      "DROP INDEX \"story_game__thread__4223dd_idx\";",
+      "ALTER TABLE \"story_game_session\" ADD COLUMN \"agent_session_id\" bigint NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED;",
+      "CREATE INDEX \"story_game__agent_s_bc9112_idx\" ON \"story_game_session\" (\"agent_session_id\", \"status\");",
+      {
+        "transform": "bind_saved_games"
+      },
+      "CREATE TABLE \"new__story_game_session\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"game_id\" varchar(80) NOT NULL, \"title\" varchar(120) NOT NULL, \"mode\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"current_turn\" integer unsigned NOT NULL CHECK (\"current_turn\" >= 0), \"state\" text NOT NULL CHECK ((JSON_VALID(\"state\") OR \"state\" IS NULL)), \"result\" text NOT NULL CHECK ((JSON_VALID(\"result\") OR \"result\" IS NULL)), \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"started_at\" datetime NULL, \"finished_at\" datetime NULL, \"primary_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"world_id\" bigint NOT NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_session_id\" bigint NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__story_game_session\" (\"id\", \"uuid\", \"game_id\", \"title\", \"mode\", \"status\", \"current_turn\", \"state\", \"result\", \"metadata\", \"created_at\", \"updated_at\", \"started_at\", \"finished_at\", \"primary_character_id\", \"user_id\", \"world_id\", \"agent_session_id\") SELECT \"id\", \"uuid\", \"game_id\", \"title\", \"mode\", \"status\", \"current_turn\", \"state\", \"result\", \"metadata\", \"created_at\", \"updated_at\", \"started_at\", \"finished_at\", \"primary_character_id\", \"user_id\", \"world_id\", \"agent_session_id\" FROM \"story_game_session\";",
+      "DROP TABLE \"story_game_session\";",
+      "ALTER TABLE \"new__story_game_session\" RENAME TO \"story_game_session\";",
+      "CREATE INDEX \"story_game_session_game_id_12eb3ec2\" ON \"story_game_session\" (\"game_id\");",
+      "CREATE INDEX \"story_game_session_status_3bc0a202\" ON \"story_game_session\" (\"status\");",
+      "CREATE INDEX \"story_game_session_created_at_29711a32\" ON \"story_game_session\" (\"created_at\");",
+      "CREATE INDEX \"story_game_session_primary_character_id_51a36f00\" ON \"story_game_session\" (\"primary_character_id\");",
+      "CREATE INDEX \"story_game_session_user_id_d23b03f0\" ON \"story_game_session\" (\"user_id\");",
+      "CREATE INDEX \"story_game_session_world_id_9aac5479\" ON \"story_game_session\" (\"world_id\");",
+      "CREATE INDEX \"story_game_session_agent_session_id_ad9a702c\" ON \"story_game_session\" (\"agent_session_id\");",
+      "CREATE INDEX \"story_game__user_id_83c897_idx\" ON \"story_game_session\" (\"user_id\", \"status\");",
+      "CREATE INDEX \"story_game__game_id_b66559_idx\" ON \"story_game_session\" (\"game_id\", \"created_at\");",
+      "CREATE INDEX \"story_game__agent_s_bc9112_idx\" ON \"story_game_session\" (\"agent_session_id\", \"status\");",
+      "CREATE TABLE \"new__story_game_session\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"game_id\" varchar(80) NOT NULL, \"title\" varchar(120) NOT NULL, \"mode\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"current_turn\" integer unsigned NOT NULL CHECK (\"current_turn\" >= 0), \"state\" text NOT NULL CHECK ((JSON_VALID(\"state\") OR \"state\" IS NULL)), \"result\" text NOT NULL CHECK ((JSON_VALID(\"result\") OR \"result\" IS NULL)), \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"started_at\" datetime NULL, \"finished_at\" datetime NULL, \"primary_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_session_id\" bigint NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__story_game_session\" (\"id\", \"uuid\", \"game_id\", \"title\", \"mode\", \"status\", \"current_turn\", \"state\", \"result\", \"metadata\", \"created_at\", \"updated_at\", \"started_at\", \"finished_at\", \"primary_character_id\", \"user_id\", \"agent_session_id\") SELECT \"id\", \"uuid\", \"game_id\", \"title\", \"mode\", \"status\", \"current_turn\", \"state\", \"result\", \"metadata\", \"created_at\", \"updated_at\", \"started_at\", \"finished_at\", \"primary_character_id\", \"user_id\", \"agent_session_id\" FROM \"story_game_session\";",
+      "DROP TABLE \"story_game_session\";",
+      "ALTER TABLE \"new__story_game_session\" RENAME TO \"story_game_session\";",
+      "CREATE INDEX \"story_game_session_game_id_12eb3ec2\" ON \"story_game_session\" (\"game_id\");",
+      "CREATE INDEX \"story_game_session_status_3bc0a202\" ON \"story_game_session\" (\"status\");",
+      "CREATE INDEX \"story_game_session_created_at_29711a32\" ON \"story_game_session\" (\"created_at\");",
+      "CREATE INDEX \"story_game_session_primary_character_id_51a36f00\" ON \"story_game_session\" (\"primary_character_id\");",
+      "CREATE INDEX \"story_game_session_user_id_d23b03f0\" ON \"story_game_session\" (\"user_id\");",
+      "CREATE INDEX \"story_game_session_agent_session_id_ad9a702c\" ON \"story_game_session\" (\"agent_session_id\");",
+      "CREATE INDEX \"story_game__user_id_83c897_idx\" ON \"story_game_session\" (\"user_id\", \"status\");",
+      "CREATE INDEX \"story_game__game_id_b66559_idx\" ON \"story_game_session\" (\"game_id\", \"created_at\");",
+      "CREATE INDEX \"story_game__agent_s_bc9112_idx\" ON \"story_game_session\" (\"agent_session_id\", \"status\");"
+    ]
+  },
+  {
+    "app": "Memory",
+    "name": "0005_character_bank",
+    "dependencies": [
+      [
+        "Characters",
+        "0030_character_background_context"
+      ],
+      [
+        "Memory",
+        "0004_memory_engine"
+      ]
+    ],
+    "before": {
+      "memory_memo": [
+        "character_id",
+        "confidence",
+        "content",
+        "content_hash",
+        "created_at",
+        "dedup_key",
+        "expires_at",
+        "fact_key",
+        "id",
+        "importance",
+        "kind",
+        "last_accessed_at",
+        "memory_type",
+        "metadata",
+        "observed_at",
+        "owner_scope",
+        "reinforcement_count",
+        "scope",
+        "source",
+        "source_id",
+        "source_refs",
+        "status",
+        "supersedes_id",
+        "tags",
+        "title",
+        "updated_at"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__memory_memo\" (\"is_core\" bool NOT NULL, \"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"source\" varchar(20) NOT NULL, \"source_id\" integer NULL, \"memory_type\" varchar(20) NOT NULL, \"title\" varchar(100) NOT NULL, \"content\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tags\" text NOT NULL CHECK ((JSON_VALID(\"tags\") OR \"tags\" IS NULL)), \"scope\" varchar(160) NOT NULL, \"owner_scope\" varchar(160) NOT NULL, \"kind\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"importance\" real NOT NULL, \"confidence\" real NOT NULL, \"content_hash\" varchar(64) NOT NULL, \"dedup_key\" varchar(64) NULL UNIQUE, \"fact_key\" varchar(80) NOT NULL, \"observed_at\" datetime NULL, \"expires_at\" datetime NULL, \"last_accessed_at\" datetime NULL, \"reinforcement_count\" integer unsigned NOT NULL CHECK (\"reinforcement_count\" >= 0), \"source_refs\" text NOT NULL CHECK ((JSON_VALID(\"source_refs\") OR \"source_refs\" IS NULL)), \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"supersedes_id\" bigint NULL REFERENCES \"memory_memo\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__memory_memo\" (\"id\", \"source\", \"source_id\", \"memory_type\", \"title\", \"content\", \"created_at\", \"updated_at\", \"character_id\", \"tags\", \"scope\", \"owner_scope\", \"kind\", \"status\", \"importance\", \"confidence\", \"content_hash\", \"dedup_key\", \"fact_key\", \"observed_at\", \"expires_at\", \"last_accessed_at\", \"reinforcement_count\", \"source_refs\", \"metadata\", \"supersedes_id\", \"is_core\") SELECT \"id\", \"source\", \"source_id\", \"memory_type\", \"title\", \"content\", \"created_at\", \"updated_at\", \"character_id\", \"tags\", \"scope\", \"owner_scope\", \"kind\", \"status\", \"importance\", \"confidence\", \"content_hash\", \"dedup_key\", \"fact_key\", \"observed_at\", \"expires_at\", \"last_accessed_at\", \"reinforcement_count\", \"source_refs\", \"metadata\", \"supersedes_id\", 0 FROM \"memory_memo\";",
+      "DROP TABLE \"memory_memo\";",
+      "ALTER TABLE \"new__memory_memo\" RENAME TO \"memory_memo\";",
+      "CREATE UNIQUE INDEX \"memory_active_fact_key_unique\" ON \"memory_memo\" (\"character_id\", \"owner_scope\", \"fact_key\") WHERE (\"status\" = 'active' AND NOT (\"fact_key\" = ''));",
+      "CREATE INDEX \"memory_memo_character_id_35fc1a7d\" ON \"memory_memo\" (\"character_id\");",
+      "CREATE INDEX \"memory_memo_supersedes_id_df5cf0d4\" ON \"memory_memo\" (\"supersedes_id\");",
+      "CREATE INDEX \"memory_memo_charact_4d7b6c_idx\" ON \"memory_memo\" (\"character_id\", \"source\");",
+      "CREATE INDEX \"memory_memo_charact_40184e_idx\" ON \"memory_memo\" (\"character_id\", \"memory_type\");",
+      "CREATE INDEX \"memory_character_scope_idx\" ON \"memory_memo\" (\"character_id\", \"scope\", \"memory_type\");",
+      "CREATE INDEX \"memory_owner_status_idx\" ON \"memory_memo\" (\"character_id\", \"owner_scope\", \"status\");",
+      "CREATE TABLE \"memory_proposal\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"origin\" varchar(16) NOT NULL, \"source_key\" varchar(160) NOT NULL UNIQUE, \"kind\" varchar(20) NOT NULL, \"content\" text NOT NULL, \"created_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "CREATE INDEX \"memory_proposal_character_id_d3bbc769\" ON \"memory_proposal\" (\"character_id\");"
+    ]
+  },
+  {
+    "app": "Memory",
+    "name": "0006_recall_count",
+    "dependencies": [
+      [
+        "Memory",
+        "0005_character_bank"
+      ]
+    ],
+    "before": {
+      "memory_memo": [
+        "character_id",
+        "confidence",
+        "content",
+        "content_hash",
+        "created_at",
+        "dedup_key",
+        "expires_at",
+        "fact_key",
+        "id",
+        "importance",
+        "is_core",
+        "kind",
+        "last_accessed_at",
+        "memory_type",
+        "metadata",
+        "observed_at",
+        "owner_scope",
+        "reinforcement_count",
+        "scope",
+        "source",
+        "source_id",
+        "source_refs",
+        "status",
+        "supersedes_id",
+        "tags",
+        "title",
+        "updated_at"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__memory_memo\" (\"recall_count\" integer unsigned NOT NULL CHECK (\"recall_count\" >= 0), \"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"source\" varchar(20) NOT NULL, \"source_id\" integer NULL, \"memory_type\" varchar(20) NOT NULL, \"title\" varchar(100) NOT NULL, \"content\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tags\" text NOT NULL CHECK ((JSON_VALID(\"tags\") OR \"tags\" IS NULL)), \"scope\" varchar(160) NOT NULL, \"owner_scope\" varchar(160) NOT NULL, \"kind\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"importance\" real NOT NULL, \"confidence\" real NOT NULL, \"content_hash\" varchar(64) NOT NULL, \"dedup_key\" varchar(64) NULL UNIQUE, \"fact_key\" varchar(80) NOT NULL, \"observed_at\" datetime NULL, \"expires_at\" datetime NULL, \"last_accessed_at\" datetime NULL, \"reinforcement_count\" integer unsigned NOT NULL CHECK (\"reinforcement_count\" >= 0), \"source_refs\" text NOT NULL CHECK ((JSON_VALID(\"source_refs\") OR \"source_refs\" IS NULL)), \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"is_core\" bool NOT NULL, \"supersedes_id\" bigint NULL REFERENCES \"memory_memo\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__memory_memo\" (\"id\", \"source\", \"source_id\", \"memory_type\", \"title\", \"content\", \"created_at\", \"updated_at\", \"character_id\", \"tags\", \"scope\", \"owner_scope\", \"kind\", \"status\", \"importance\", \"confidence\", \"content_hash\", \"dedup_key\", \"fact_key\", \"observed_at\", \"expires_at\", \"last_accessed_at\", \"reinforcement_count\", \"source_refs\", \"metadata\", \"supersedes_id\", \"is_core\", \"recall_count\") SELECT \"id\", \"source\", \"source_id\", \"memory_type\", \"title\", \"content\", \"created_at\", \"updated_at\", \"character_id\", \"tags\", \"scope\", \"owner_scope\", \"kind\", \"status\", \"importance\", \"confidence\", \"content_hash\", \"dedup_key\", \"fact_key\", \"observed_at\", \"expires_at\", \"last_accessed_at\", \"reinforcement_count\", \"source_refs\", \"metadata\", \"supersedes_id\", \"is_core\", 0 FROM \"memory_memo\";",
+      "DROP TABLE \"memory_memo\";",
+      "ALTER TABLE \"new__memory_memo\" RENAME TO \"memory_memo\";",
+      "CREATE UNIQUE INDEX \"memory_active_fact_key_unique\" ON \"memory_memo\" (\"character_id\", \"owner_scope\", \"fact_key\") WHERE (\"status\" = 'active' AND NOT (\"fact_key\" = ''));",
+      "CREATE INDEX \"memory_memo_character_id_35fc1a7d\" ON \"memory_memo\" (\"character_id\");",
+      "CREATE INDEX \"memory_memo_supersedes_id_df5cf0d4\" ON \"memory_memo\" (\"supersedes_id\");",
+      "CREATE INDEX \"memory_memo_charact_4d7b6c_idx\" ON \"memory_memo\" (\"character_id\", \"source\");",
+      "CREATE INDEX \"memory_memo_charact_40184e_idx\" ON \"memory_memo\" (\"character_id\", \"memory_type\");",
+      "CREATE INDEX \"memory_character_scope_idx\" ON \"memory_memo\" (\"character_id\", \"scope\", \"memory_type\");",
+      "CREATE INDEX \"memory_owner_status_idx\" ON \"memory_memo\" (\"character_id\", \"owner_scope\", \"status\");"
+    ]
+  },
+  {
+    "app": "Memory",
+    "name": "0007_retire_vector_jobs",
+    "dependencies": [
+      [
+        "Memory",
+        "0006_recall_count"
+      ]
+    ],
+    "before": {
+      "memory_work": [
+        "attempts",
+        "available_at",
+        "character_id",
+        "cursor",
+        "id",
+        "key",
+        "kind",
+        "last_error",
+        "lease_token",
+        "locked_until",
+        "payload",
+        "status",
+        "target",
+        "updated_at"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      {
+        "transform": "retire"
+      }
+    ]
+  },
+  {
+    "app": "TTS",
+    "name": "0006_preserve_audio_after_config_deletion",
+    "dependencies": [
+      [
+        "TTS",
+        "0005_ttssynthesiscache"
+      ]
+    ],
+    "before": {
+      "tts_synthesis_cache": [
+        "audio_file",
+        "audio_format",
+        "cache_key",
+        "config_fingerprint",
+        "created_at",
+        "duration_ms",
+        "id",
+        "last_accessed_at",
+        "resolved_params",
+        "size_bytes",
+        "text_hash",
+        "text_length",
+        "tts_config_id",
+        "user_id"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__tts_synthesis_cache\" (\"tts_config_id\" bigint NULL REFERENCES \"tts_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"cache_key\" varchar(64) NOT NULL UNIQUE, \"config_fingerprint\" varchar(64) NOT NULL, \"text_hash\" varchar(64) NOT NULL, \"text_length\" integer unsigned NOT NULL CHECK (\"text_length\" >= 0), \"resolved_params\" text NOT NULL CHECK ((JSON_VALID(\"resolved_params\") OR \"resolved_params\" IS NULL)), \"audio_file\" varchar(255) NOT NULL, \"audio_format\" varchar(16) NOT NULL, \"duration_ms\" bigint unsigned NULL CHECK (\"duration_ms\" >= 0), \"size_bytes\" bigint unsigned NOT NULL CHECK (\"size_bytes\" >= 0), \"created_at\" datetime NOT NULL, \"last_accessed_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__tts_synthesis_cache\" (\"id\", \"cache_key\", \"config_fingerprint\", \"text_hash\", \"text_length\", \"resolved_params\", \"audio_file\", \"audio_format\", \"duration_ms\", \"size_bytes\", \"created_at\", \"last_accessed_at\", \"user_id\", \"tts_config_id\") SELECT \"id\", \"cache_key\", \"config_fingerprint\", \"text_hash\", \"text_length\", \"resolved_params\", \"audio_file\", \"audio_format\", \"duration_ms\", \"size_bytes\", \"created_at\", \"last_accessed_at\", \"user_id\", \"tts_config_id\" FROM \"tts_synthesis_cache\";",
+      "DROP TABLE \"tts_synthesis_cache\";",
+      "ALTER TABLE \"new__tts_synthesis_cache\" RENAME TO \"tts_synthesis_cache\";",
+      "CREATE INDEX \"tts_synthesis_cache_tts_config_id_2dd620e8\" ON \"tts_synthesis_cache\" (\"tts_config_id\");",
+      "CREATE INDEX \"tts_synthesis_cache_config_fingerprint_b335bd3f\" ON \"tts_synthesis_cache\" (\"config_fingerprint\");",
+      "CREATE INDEX \"tts_synthesis_cache_text_hash_5a69a6bc\" ON \"tts_synthesis_cache\" (\"text_hash\");",
+      "CREATE INDEX \"tts_synthesis_cache_user_id_1a04a27a\" ON \"tts_synthesis_cache\" (\"user_id\");",
+      "CREATE INDEX \"tts_synthes_user_id_6d1653_idx\" ON \"tts_synthesis_cache\" (\"user_id\", \"last_accessed_at\");",
+      "CREATE INDEX \"tts_synthes_tts_con_0e9c8a_idx\" ON \"tts_synthesis_cache\" (\"tts_config_id\", \"last_accessed_at\");"
+    ]
+  },
+  {
+    "app": "User_preferences",
+    "name": "0004_userpreference_call_transcript_commit_on_sentence_end_and_more",
+    "dependencies": [
+      [
+        "User_preferences",
+        "0003_merge_0002_initial_0002_alter_userpreference_user"
+      ]
+    ],
+    "before": {
+      "user_preferences_userpreference": [
+        "avatar_url",
+        "background_image_url",
+        "created_at",
+        "current_world_id",
+        "display_name",
+        "id",
+        "personality_tag",
+        "personality_tag_author",
+        "updated_at",
+        "user_id",
+        "user_tags"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", 1 FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";",
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0));",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", 2 FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";",
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0), \"call_transcript_silence_ms\" integer unsigned NOT NULL CHECK (\"call_transcript_silence_ms\" >= 0));",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", 1200 FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";",
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0), \"call_transcript_silence_ms\" integer unsigned NOT NULL CHECK (\"call_transcript_silence_ms\" >= 0), \"call_transcript_submit_mode\" varchar(32) NOT NULL);",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", 'hybrid' FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";"
+    ]
+  },
+  {
+    "app": "User_preferences",
+    "name": "0005_alter_userpreference_call_transcript_submit_mode",
+    "dependencies": [
+      [
+        "User_preferences",
+        "0004_userpreference_call_transcript_commit_on_sentence_end_and_more"
+      ]
+    ],
+    "before": {
+      "user_preferences_userpreference": [
+        "avatar_url",
+        "background_image_url",
+        "call_transcript_commit_on_sentence_end",
+        "call_transcript_min_chars",
+        "call_transcript_silence_ms",
+        "call_transcript_submit_mode",
+        "created_at",
+        "current_world_id",
+        "display_name",
+        "id",
+        "personality_tag",
+        "personality_tag_author",
+        "updated_at",
+        "user_id",
+        "user_tags"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"call_transcript_submit_mode\" varchar(32) NOT NULL, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0), \"call_transcript_silence_ms\" integer unsigned NOT NULL CHECK (\"call_transcript_silence_ms\" >= 0));",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\" FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";"
+    ]
+  },
+  {
+    "app": "User_preferences",
+    "name": "0006_userpreference_call_tts_strip_parentheses",
+    "dependencies": [
+      [
+        "User_preferences",
+        "0005_alter_userpreference_call_transcript_submit_mode"
+      ]
+    ],
+    "before": {
+      "user_preferences_userpreference": [
+        "avatar_url",
+        "background_image_url",
+        "call_transcript_commit_on_sentence_end",
+        "call_transcript_min_chars",
+        "call_transcript_silence_ms",
+        "call_transcript_submit_mode",
+        "created_at",
+        "current_world_id",
+        "display_name",
+        "id",
+        "personality_tag",
+        "personality_tag_author",
+        "updated_at",
+        "user_id",
+        "user_tags"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"call_tts_strip_parentheses\" bool NOT NULL, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0), \"call_transcript_silence_ms\" integer unsigned NOT NULL CHECK (\"call_transcript_silence_ms\" >= 0), \"call_transcript_submit_mode\" varchar(32) NOT NULL);",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\", \"call_tts_strip_parentheses\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\", 0 FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";"
+    ]
+  },
+  {
+    "app": "User_preferences",
+    "name": "0007_userpreference_chat_auto_scroll_locked",
+    "dependencies": [
+      [
+        "User_preferences",
+        "0006_userpreference_call_tts_strip_parentheses"
+      ]
+    ],
+    "before": {
+      "user_preferences_userpreference": [
+        "avatar_url",
+        "background_image_url",
+        "call_transcript_commit_on_sentence_end",
+        "call_transcript_min_chars",
+        "call_transcript_silence_ms",
+        "call_transcript_submit_mode",
+        "call_tts_strip_parentheses",
+        "created_at",
+        "current_world_id",
+        "display_name",
+        "id",
+        "personality_tag",
+        "personality_tag_author",
+        "updated_at",
+        "user_id",
+        "user_tags"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"chat_auto_scroll_locked\" bool NOT NULL, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0), \"call_transcript_silence_ms\" integer unsigned NOT NULL CHECK (\"call_transcript_silence_ms\" >= 0), \"call_transcript_submit_mode\" varchar(32) NOT NULL, \"call_tts_strip_parentheses\" bool NOT NULL);",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\", \"call_tts_strip_parentheses\", \"chat_auto_scroll_locked\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\", \"call_tts_strip_parentheses\", 1 FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";"
+    ]
+  },
+  {
+    "app": "User_preferences",
+    "name": "0008_userpreference_environment",
+    "dependencies": [
+      [
+        "User_preferences",
+        "0007_userpreference_chat_auto_scroll_locked"
+      ]
+    ],
+    "before": {
+      "user_preferences_userpreference": [
+        "avatar_url",
+        "background_image_url",
+        "call_transcript_commit_on_sentence_end",
+        "call_transcript_min_chars",
+        "call_transcript_silence_ms",
+        "call_transcript_submit_mode",
+        "call_tts_strip_parentheses",
+        "chat_auto_scroll_locked",
+        "created_at",
+        "current_world_id",
+        "display_name",
+        "id",
+        "personality_tag",
+        "personality_tag_author",
+        "updated_at",
+        "user_id",
+        "user_tags"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"environment\" text NOT NULL CHECK ((JSON_VALID(\"environment\") OR \"environment\" IS NULL)), \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0), \"call_transcript_silence_ms\" integer unsigned NOT NULL CHECK (\"call_transcript_silence_ms\" >= 0), \"call_transcript_submit_mode\" varchar(32) NOT NULL, \"call_tts_strip_parentheses\" bool NOT NULL, \"chat_auto_scroll_locked\" bool NOT NULL);",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\", \"call_tts_strip_parentheses\", \"chat_auto_scroll_locked\", \"environment\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\", \"call_tts_strip_parentheses\", \"chat_auto_scroll_locked\", '{}' FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";"
+    ]
+  },
+  {
+    "app": "User_preferences",
+    "name": "0009_userpreference_chat_thoughts_default_expanded",
+    "dependencies": [
+      [
+        "User_preferences",
+        "0008_userpreference_environment"
+      ]
+    ],
+    "before": {
+      "user_preferences_userpreference": [
+        "avatar_url",
+        "background_image_url",
+        "call_transcript_commit_on_sentence_end",
+        "call_transcript_min_chars",
+        "call_transcript_silence_ms",
+        "call_transcript_submit_mode",
+        "call_tts_strip_parentheses",
+        "chat_auto_scroll_locked",
+        "created_at",
+        "current_world_id",
+        "display_name",
+        "environment",
+        "id",
+        "personality_tag",
+        "personality_tag_author",
+        "updated_at",
+        "user_id",
+        "user_tags"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"new__user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"chat_thoughts_default_expanded\" bool NOT NULL, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0), \"call_transcript_silence_ms\" integer unsigned NOT NULL CHECK (\"call_transcript_silence_ms\" >= 0), \"call_transcript_submit_mode\" varchar(32) NOT NULL, \"call_tts_strip_parentheses\" bool NOT NULL, \"chat_auto_scroll_locked\" bool NOT NULL, \"environment\" text NOT NULL CHECK ((JSON_VALID(\"environment\") OR \"environment\" IS NULL)));",
+      "INSERT INTO \"new__user_preferences_userpreference\" (\"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\", \"call_tts_strip_parentheses\", \"chat_auto_scroll_locked\", \"environment\", \"chat_thoughts_default_expanded\") SELECT \"id\", \"background_image_url\", \"avatar_url\", \"display_name\", \"user_tags\", \"personality_tag\", \"personality_tag_author\", \"current_world_id\", \"created_at\", \"updated_at\", \"user_id\", \"call_transcript_commit_on_sentence_end\", \"call_transcript_min_chars\", \"call_transcript_silence_ms\", \"call_transcript_submit_mode\", \"call_tts_strip_parentheses\", \"chat_auto_scroll_locked\", \"environment\", 0 FROM \"user_preferences_userpreference\";",
+      "DROP TABLE \"user_preferences_userpreference\";",
+      "ALTER TABLE \"new__user_preferences_userpreference\" RENAME TO \"user_preferences_userpreference\";"
+    ]
+  },
+  {
+    "app": "Users",
+    "name": "0005_userauthtoken_absolute_expiry",
+    "dependencies": [
+      [
+        "Users",
+        "0004_useractivitypresence"
+      ]
+    ],
+    "before": {
+      "users_auth_token": [
+        "client_id",
+        "client_type",
+        "created",
+        "expires_at",
+        "ip_address",
+        "key",
+        "last_used_at",
+        "user_agent",
+        "user_id"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "ALTER TABLE \"users_auth_token\" ADD COLUMN \"absolute_expires_at\" datetime NULL;",
+      {
+        "transform": "populate_absolute_expiry"
+      },
+      "CREATE TABLE \"new__users_auth_token\" (\"key\" varchar(64) NOT NULL PRIMARY KEY, \"client_id\" varchar(128) NOT NULL, \"client_type\" varchar(32) NOT NULL, \"user_agent\" text NOT NULL, \"ip_address\" char(39) NULL, \"created\" datetime NOT NULL, \"last_used_at\" datetime NULL, \"expires_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"absolute_expires_at\" datetime NOT NULL);",
+      "INSERT INTO \"new__users_auth_token\" (\"key\", \"client_id\", \"client_type\", \"user_agent\", \"ip_address\", \"created\", \"last_used_at\", \"expires_at\", \"user_id\", \"absolute_expires_at\") SELECT \"key\", \"client_id\", \"client_type\", \"user_agent\", \"ip_address\", \"created\", \"last_used_at\", \"expires_at\", \"user_id\", coalesce(\"absolute_expires_at\", NULL) FROM \"users_auth_token\";",
+      "DROP TABLE \"users_auth_token\";",
+      "ALTER TABLE \"new__users_auth_token\" RENAME TO \"users_auth_token\";",
+      "CREATE INDEX \"users_auth_token_client_id_6605b5f9\" ON \"users_auth_token\" (\"client_id\");",
+      "CREATE INDEX \"users_auth_token_client_type_49dca780\" ON \"users_auth_token\" (\"client_type\");",
+      "CREATE INDEX \"users_auth_token_created_e8bc1aba\" ON \"users_auth_token\" (\"created\");",
+      "CREATE INDEX \"users_auth_token_expires_at_9e7ea732\" ON \"users_auth_token\" (\"expires_at\");",
+      "CREATE INDEX \"users_auth_token_user_id_b8c88f6a\" ON \"users_auth_token\" (\"user_id\");",
+      "CREATE INDEX \"users_auth_token_absolute_expires_at_1bd25594\" ON \"users_auth_token\" (\"absolute_expires_at\");",
+      "CREATE INDEX \"users_auth__user_id_f7636a_idx\" ON \"users_auth_token\" (\"user_id\", \"client_id\");",
+      "CREATE INDEX \"users_auth__user_id_63f26f_idx\" ON \"users_auth_token\" (\"user_id\", \"client_type\");",
+      "CREATE INDEX \"users_auth__expires_79b071_idx\" ON \"users_auth_token\" (\"expires_at\");",
+      "CREATE INDEX \"users_auth__absolut_ca6b92_idx\" ON \"users_auth_token\" (\"absolute_expires_at\");"
+    ]
+  },
+  {
+    "app": "Users",
+    "name": "0006_activity_refresh",
+    "dependencies": [
+      [
+        "Users",
+        "0005_userauthtoken_absolute_expiry"
+      ]
+    ],
+    "before": {
+      "users_activity_presence": [
+        "captured_at",
+        "payload",
+        "received_at",
+        "source_client_id",
+        "user_id"
+      ]
+    },
+    "removedIndexes": [],
+    "steps": [
+      "ALTER TABLE \"users_activity_presence\" ADD COLUMN \"refresh_requested_at\" datetime NULL;"
+    ]
+  },
+  {
+    "app": "Users",
+    "name": "0007_mobile_pairing",
+    "dependencies": [
+      [
+        "Users",
+        "0006_activity_refresh"
+      ]
+    ],
+    "before": {},
+    "removedIndexes": [],
+    "steps": [
+      "CREATE TABLE \"Users_mobilepairing\" (\"id\" char(32) NOT NULL PRIMARY KEY, \"invite_digest\" varchar(64) NULL UNIQUE, \"credential_digest\" varchar(64) NULL UNIQUE, \"expires_at\" datetime NOT NULL, \"paired_at\" datetime NULL, \"device_name\" varchar(80) NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED);",
+      "CREATE INDEX \"Users_mobilepairing_expires_at_dd7e99f3\" ON \"Users_mobilepairing\" (\"expires_at\");",
+      "CREATE INDEX \"Users_mobilepairing_user_id_a096b972\" ON \"Users_mobilepairing\" (\"user_id\");"
+    ]
+  }
+]

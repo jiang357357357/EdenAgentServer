@@ -5,7 +5,7 @@ import { BUILTIN_SKILL_GUIDES } from '../src/model-prompts/builtin-skills.ts'
 import { CAPABILITY_DESCRIPTIONS, capabilityHint, toolDirectoryHint } from '../src/model-prompts/capabilities.ts'
 import { ACTOR_SYSTEM_RULES, actorTurnInstruction } from '../src/model-prompts/actors.ts'
 import { connectorEventContext } from '../src/model-prompts/connectors.ts'
-import { DIRECTOR_SYSTEM_PROMPT } from '../src/model-prompts/director.ts'
+import { PARTICIPATION_RULES } from '../src/model-prompts/participation.ts'
 import { HANDOFF_CONTEXT_INSTRUCTION } from '../src/model-prompts/handoff.ts'
 import { dueMemoInstruction, memoRedeliveryInstruction } from '../src/model-prompts/jobs.ts'
 import { MEMORY_EXTRACTION_PROMPT, MEMORY_RECALL_HEADING } from '../src/model-prompts/memory.ts'
@@ -30,7 +30,7 @@ test('host-owned model prose is centralized and Chinese', () => {
   const plan: DirectorPlan = { planID: 'plan-1', source: 'model', scene: { domain: 'general', interactionType: 'conversation', confidence: 1, summary: '测试' }, execution: { mode: 'solo', leadActorId: '1', observationStrategy: 'none' }, beats: [{ actorId: '1', intent: '回应', speechAct: 'respond', addressTo: 'user' }] }
   const guide = connectorPluginGuide()
   const values = [
-    SESSION_SYSTEM_RULES, ACTOR_SYSTEM_RULES, actorTurnInstruction('你好', plan, 0, []), DIRECTOR_SYSTEM_PROMPT,
+    SESSION_SYSTEM_RULES, ACTOR_SYSTEM_RULES, actorTurnInstruction('你好', plan, 0, []), PARTICIPATION_RULES,
     MEMORY_EXTRACTION_PROMPT, MEMORY_RECALL_HEADING, HANDOFF_CONTEXT_INSTRUCTION, dueMemoInstruction({ title: '标题', content: '内容' }),
     memoRedeliveryInstruction({ title: '标题' }), connectorEventContext('event-1'), pluginHookInstruction({ pluginId: 'p', revision: '1', hookId: 'h', eventId: 'e', event: 'changed', occurredAt: 1, skillName: 's', skillContent: '说明' }),
     selfAwakeInstruction({ reason: '测试' }), ...Object.values(SELF_AWAKE_INTERPRETATIONS), SELF_AWAKE_RECOVERY_INSTRUCTION,

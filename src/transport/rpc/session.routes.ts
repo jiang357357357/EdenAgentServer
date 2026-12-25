@@ -1,4 +1,5 @@
 import { eventListSchema, sessionCreateSchema, sessionIdSchema, sessionListSchema, turnStartSchema, toJson } from '@eden/api'
+import { readGroupRound } from '../../modules/director/group-round.ts'
 import { sessionTitleSchema, sessionParticipantsSchema, messageListSchema, sessionCompactSchema, turnQueueSchema, turnSteerSchema } from '@eden/api'
 import type { DurableEvent, JsonValue } from '@eden/api'
 import type { SessionService, SessionSummary } from '../../modules/sessions/index.ts'
@@ -15,6 +16,21 @@ import type { RpcRoute } from './router.ts'
 export function wireEvent(event: DurableEvent): JsonValue {
   return { id: event.id, sessionId: event.sessionId, turnId: event.turnId, seq: event.seq,
     eventType: event.kind, payload: eventPayload(event.payload), createdAt: event.createdAt }
+}
+
+// The workbench needs only two fallback fields from the nested character profile.
+function compactParticipant(value: JsonValue): JsonValue {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const { profile, ...participant } = value
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return participant
+  const character = profile.character
+  if (character && typeof character === 'object' && !Array.isArray(character)) {
+    if (participant.characterId == null && participant.characterID == null && character.id != null)
+      participant.characterId = character.id
+    if (participant.sttConfigId == null && character.stt_config_id != null)
+      participant.sttConfigId = character.stt_config_id
+  }
+  return participant
 }
 
 export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): Record<string, RpcRoute> {
@@ -37,15 +53,20 @@ export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): 
     },
     'session.create': value => {
       const params = sessionCreateSchema.parse(value)
-      return toJson(summary(repository.create(params.title, params.participants, toJson(params.environment ?? null), undefined, undefined, params.projectId)))
+      return toJson(summary(repository.create(params.title, params.participants, toJson(params.environment ?? null), undefined, undefined, params.projectId, params.groupAvatar)))
     },
     'session.list': async (value, signal) => {
       const params = sessionListSchema.parse(value)
       const sessions = await repository.listAsync(params.limit, params.includeClosed, params.includeBackground, params.purpose,
         params.sourceChannel, signal ?? lifetime, params.archived, params.offset)
-      return toJson(sessions.map(summary))
+      return toJson(sessions.map(session => {
+        const result = summary(session)
+        return params.compactParticipants ? { ...result, participants: session.participants.map(compactParticipant) } : result
+      }))
     },
     'session.read': value => toJson(summary(repository.read(sessionIdSchema.parse(value).sessionId))),
+    'session.group_round': contractHandler(rpcMethods['session.group_round'], ({ sessionId, number }) =>
+      toJson(readGroupRound(repository, sessionId, number))),
     'session.timing.read': value => toJson(repository.replyTimer(sessionIdSchema.parse(value).sessionId)),
     'session.context': value => {
       const { sessionId } = sessionIdSchema.parse(value)
@@ -59,7 +80,8 @@ export function sessionRoutes(service: SessionService, lifetime?: AbortSignal): 
       toJson(summary(repository.setPinned(input.sessionId, input.pinned)))),
     'session.set_participants': async value => {
       const params = sessionParticipantsSchema.parse(value)
-      return toJson(summary(await service.setParticipants(params.sessionId, params.participants)))
+      return toJson(summary(await service.setParticipants(params.sessionId, params.participants, undefined,
+        { title: params.title, groupAvatar: params.groupAvatar })))
     },
     'session.close': async (value, signal) => {
       const { sessionId } = sessionIdSchema.parse(value)

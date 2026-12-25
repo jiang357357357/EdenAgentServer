@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { EdenDatabase } from '@eden/store'
 import { SessionRepository } from '../src/modules/sessions/session-repository.ts'
 import { runtimeCallbacks } from '../src/modules/sessions/turn/runtime-callbacks.ts'
-import { requestContext, estimateRequestTokens } from '../src/modules/sessions/turn/request-context.ts'
+import { requestContext, estimateRequestTokens, RequestSizeCache } from '../src/modules/sessions/turn/request-context.ts'
 
 const participant = { actorId: 'alice', profile: '爱丽丝，温柔而认真' }
 const snapshot = (text = '你好', model = 'flash') => ({ requestId: 'request', model, provider: 'test',
@@ -11,6 +11,19 @@ const snapshot = (text = '你好', model = 'flash') => ({ requestId: 'request', 
   payload: { messages: [{ role: 'system', content: `Rules\n${JSON.stringify(participant)}\nSkill catalog: demo` },
     { role: 'user', content: text }], tools: [{ type: 'function', function: { name: 'read_file' } }] } })
 const metadata = { participants: [participant] }
+
+test('cached estimates match whole JSON on repeated, modified and removed messages', () => {
+  const sizes = new RequestSizeCache()
+  const user = {role:'user',content:'你好😀abc©'}
+  const image = {role:'user',content:[{image_url:'data:fixture'}]}
+  for (const history of [[user,image],[image,user,user],[{...user,content:'updated'}],[]]) {
+    const messages = [{role:'developer',content:'private'}, ...history]
+    const tools = history.length === 1 ? [user] : []
+    const result = requestContext({payload:{messages,tools}}, {}, null, undefined, sizes)
+    assert.equal(result.history,estimateRequestTokens(history))
+    assert.equal(result.tools,estimateRequestTokens(tools))
+  }
+})
 
 test('actual prompt sections are counted once and empty tools are zero', () => {
   const result = requestContext(snapshot(), metadata, undefined)

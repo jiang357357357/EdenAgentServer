@@ -10,11 +10,43 @@ const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(valu
 export function estimateRequestTokens(value: unknown): number {
   if (Array.isArray(value) && value.length === 0) return 0
   const text = typeof value === 'string' ? value : JSON.stringify(value, (key, item) => key === 'image_url' ? '[image omitted]' : item) ?? ''
-  const wide = [...text].filter(char => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}]/u.test(char)).length
-  return wide + Math.ceil((text.length - wide) / 4)
+  return Math.ceil(quarterTokens(text) / 4)
 }
 
-export function requestContext(snapshot: unknown, metadata: unknown, previous: unknown, actorId?: string | number): Record<string, JsonValue> {
+const wideChar = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}]/u
+function quarterTokens(text:string) {
+  let size = text.length
+  for (const char of text) if (char.charCodeAt(0) >= 0xa9 && wideChar.test(char)) size += 3
+  return size
+}
+
+// Only numeric sizes and existing content digests survive between calls in the same turn.
+export class RequestSizeCache {
+  private sizes = new Map<string,number>()
+  private toolSize?: { fingerprint:string; tokens:number }
+
+  tools(fingerprint:string, tools:unknown) {
+    if (this.toolSize?.fingerprint !== fingerprint)
+      this.toolSize = { fingerprint, tokens:estimateRequestTokens(tools) }
+    return this.toolSize.tokens
+  }
+
+  history(messages:Record<string,unknown>[], fingerprints:string[]) {
+    const next = new Map<string,number>()
+    let size = 0
+    for (const [i,message] of messages.entries()) {
+      if (message.role === 'system' || message.role === 'developer') continue
+      const key = fingerprints[i]!
+      const units = this.sizes.get(key) ?? quarterTokens(JSON.stringify(message, (k,v) => k === 'image_url' ? '[image omitted]' : v))
+      next.set(key,units)
+      size += units + 1 // comma, or the opening bracket
+    }
+    this.sizes = next
+    return size ? Math.ceil((size + 1) / 4) : 0
+  }
+}
+
+export function requestContext(snapshot: unknown, metadata: unknown, previous: unknown, actorId?: string | number, sizes = new RequestSizeCache()): Record<string, JsonValue> {
   const request = object(snapshot), payload = object(request.payload), prior = object(previous)
   const messages = Array.isArray(payload.messages) ? payload.messages.map(object) : []
   const prefix = messages.filter(message => message.role === 'system' || message.role === 'developer')
@@ -28,8 +60,8 @@ export function requestContext(snapshot: unknown, metadata: unknown, previous: u
   if (stable) while (commonPrefixMessageCount < messageFingerprints.length
     && messageFingerprints[commonPrefixMessageCount] === oldMessages[commonPrefixMessageCount]) commonPrefixMessageCount++
   const epoch = typeof prior.promptCacheEpoch === 'number' ? prior.promptCacheEpoch : 0
-  return { ...categories, tools: estimateRequestTokens(payload.tools ?? []),
-    history: estimateRequestTokens(messages.filter(message => message.role !== 'system' && message.role !== 'developer')),
+  return { ...categories, tools: sizes.tools(fingerprint, identity.tools),
+    history: sizes.history(messages, messageFingerprints),
     tokenizer: 'text-json-heuristic', promptCacheFingerprint: fingerprint,
     messageFingerprints, commonPrefixMessageCount, prefixComparison: 'whole-message-json-local-not-provider-cache',
     promptCacheEpoch: stable ? epoch : epoch + 1,

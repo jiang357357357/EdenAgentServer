@@ -16,24 +16,26 @@ function scalar(value: unknown): string | undefined {
 export class MemoryScopes {
   constructor(private readonly database: EdenDatabase) {}
 
-  singleActor(sessionId: string, turnId: string): boolean {
-    const row = this.database.connection.prepare("SELECT i.metadata_json FROM inputs i JOIN session_classification c ON c.session_id=i.session_id WHERE i.session_id=? AND i.turn_id=? AND i.state='running' AND c.source_channel='app' AND c.purpose='user_chat'")
-      .get(sessionId, turnId)
-    if (!row) return false
-    const { participants } = object(parseStoredIdentity(String(row.metadata_json)))
-    return Array.isArray(participants) && participants.length === 1
+  current(sessionId: string, turnId: string, actorId?: string | number): MemoryScope {
+    return this.access(sessionId, turnId, actorId).scope
   }
 
-  current(sessionId: string, turnId: string, actorId?: string | number): MemoryScope {
-    const scope = this.optionalCurrent(sessionId, turnId, actorId)
-    if (!scope) throw new Error('No current character bound for memory access')
-    return scope
+  access(sessionId: string, turnId: string, actorId?: string | number) {
+    const access = this.optionalAccess(sessionId, turnId, actorId)
+    if (!access) throw new Error('No current character bound for memory access')
+    return access
   }
 
   optionalCurrent(sessionId: string, turnId: string, actorId?: string | number): MemoryScope | undefined {
+    return this.optionalAccess(sessionId, turnId, actorId)?.scope
+  }
+
+  optionalAccess(sessionId: string, turnId: string, actorId?: string | number) {
     // Group conversations must neither recall nor write the owner's private character memory.
     if (this.database.connection.prepare('SELECT 1 FROM qq_group_sessions WHERE session_id=?').get(sessionId)) return undefined
-    const row = this.database.connection.prepare(`SELECT inputs.metadata_json FROM inputs JOIN sessions ON sessions.id=inputs.session_id
+    const row = this.database.connection.prepare(`SELECT inputs.metadata_json,c.source_channel,c.purpose
+      FROM inputs JOIN sessions ON sessions.id=inputs.session_id
+      LEFT JOIN session_classification c ON c.session_id=inputs.session_id
       WHERE inputs.session_id=? AND inputs.turn_id=? AND inputs.state='running' AND sessions.status='active'`).get(sessionId, turnId)
     if (!row) throw new Error('Memory access requires an active input')
     const metadata = object(parseStoredIdentity(String(row.metadata_json)))
@@ -43,6 +45,8 @@ export class MemoryScopes {
     if (!participant) return undefined
     const scopeKey = scalar(participant.characterId) ?? scalar(object(object(participant.profile).character).id)
     if (!scopeKey) return undefined
-    return memoryScopeSchema.parse({ scopeType: 'agent_character', scopeKey })
+    const scope = memoryScopeSchema.parse({ scopeType: 'agent_character', scopeKey })
+    const shared = participants.length === 1 && row.source_channel === 'app' && row.purpose === 'user_chat'
+    return { scope, shared }
   }
 }

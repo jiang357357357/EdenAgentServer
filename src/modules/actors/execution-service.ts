@@ -1,4 +1,4 @@
-import { createIsolatedRuntime as createRuntime } from '@eden/runtime-pi'
+import { createIsolatedRuntime as createRuntime, outputLimitMessage } from '@eden/runtime-pi'
 import type { RuntimeModel, RuntimeTool, EdenRuntime, RuntimeImage } from '@eden/runtime-pi'
 import { actorIdSchema, toJson } from '@eden/api'
 import type { DirectorPlan, JsonValue } from '@eden/api'
@@ -66,6 +66,7 @@ export class ActorExecutionService {
       const response = await runtime.prompt(actorPrompt(input.text, plan, beatIndex, request.conversation), request.images)
       signal.throwIfAborted()
       const value = response && typeof response === 'object' && !Array.isArray(response) ? response : {}
+      if (value.stopReason === 'length' || value.errorMessage === outputLimitMessage) throw new Error(outputLimitMessage)
       if (value.stopReason === 'error' || value.stopReason === 'aborted') throw new Error('Actor model response did not complete')
       return response
     } finally {

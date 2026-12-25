@@ -1,10 +1,24 @@
+<div align="center">
+
 # Eden Agent Server
 
-Eden Agent 的 TypeScript / Node.js 宿主，包含业务模块、JSON-RPC 服务及官方连接器插件。
+**TypeScript 宿主 · JSON-RPC 服务 · 官方连接器**
+
+[主仓库](https://github.com/jiang357357357/EdenAgent) · [前端](https://github.com/jiang357357357/EdenAgentFrontend) · [开发](#开发) · [运行日志](#运行日志) · [终端保底界面](#终端保底界面)
+
+</div>
+
+| 任务 | 入口 |
+| --- | --- |
+| 跟踪服务启动与配置 | [bootstrap](src/bootstrap) |
+| 查看业务实现 | [服务源码](src) |
+| 接入消息渠道 | [连接器说明](connectors/README.md) |
 
 本仓库作为主项目的 `Server/` Git 子模块使用。共享基础包位于主项目 `packages/`，构建脚本、锁文件和工程约束也由主项目管理；单独克隆本仓库不构成完整构建环境。
 
 ## 开发
+
+使用 Node.js 22.23.1，在主项目根目录构建服务。
 
 ```sh
 git clone --recurse-submodules https://github.com/jiang357357357/EdenAgent.git
@@ -20,7 +34,7 @@ npm run typecheck:server
 npm run test:server
 ```
 
-修改服务端后先在本仓库提交并推送，再在主项目提交 `Server` 子模块指针。共享 SDK 等改动需要与主项目配套提交。
+在 EDEN 工作区内，统一推送脚本会先处理子仓库，再更新父仓库引用。独立协作时，请确保 `Server` 指向的提交可获取，并配套更新共享 SDK。
 
 ## 向 QQ 发送工作区文件
 

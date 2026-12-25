@@ -1,3 +1,4 @@
+import { goalOf } from './goals.ts'
 import { z } from 'zod'
 import { memoInfoSchema, memoIntegerSchema } from '@eden/api'
 import type { JobInfo } from '@eden/api'
@@ -71,6 +72,7 @@ export class MemoJobRecovery {
       const memo = this.memos.read(original!.memoId)
       if (memo.status !== 'active' || memo.updatedAt !== original!.revision || memo.lastTriggeredAt !== null && memo.lastTriggeredAt >= original!.occurrence) throw new Error('Reminder changed or advanced without a recoverable delivery snapshot; review the memo first')
     } else if (original && delivered.id !== original.memoId) throw new Error('Reminder snapshot ownership mismatch')
+    if (goalOf(delivered ?? this.memos.read(original!.memoId))) throw Error('长期目标已停用定时提醒')
     return delivered
   }
 
@@ -79,6 +81,10 @@ export class MemoJobRecovery {
     const row = this.database.connection.prepare('SELECT snapshot_json FROM memo_job_resubmissions WHERE source_job_id=? AND new_job_id=? AND mode=\'redelivery\'').get(request.sourceJobId, job.id)
     if (!row) throw new Error('Reminder redelivery has no matching confirmation')
     const memo = memoInfoSchema.parse(JSON.parse(String(row.snapshot_json)))
+    if (goalOf(memo)) {
+      this.database.transaction(() => this.jobs.completeInTransaction(job.id))
+      return
+    }
     this.deliveries.enqueue(job, memo, this.deliveries.advancesOnReplay(request.sourceJobId, memo))
   }
 }

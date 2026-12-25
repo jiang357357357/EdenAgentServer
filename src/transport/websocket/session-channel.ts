@@ -20,7 +20,7 @@ export function priorityRequest(raw: unknown): boolean {
 }
 
 const snapshotRequests = new Set([
-  'ping', 'session.list', 'session.read', 'session.timing.read', 'message.list', 'event.list', 'turn.queue.list',
+  'ping', 'session.list', 'session.read', 'session.timing.read', 'session.group_round', 'message.list', 'event.list', 'turn.queue.list',
   'agent.list', 'operation.list', 'mcp.status', 'skill.list', 'skill.catalog_status',
   'permission.list', 'question.list', 'media.list', 'model.options', 'model.read',
 ])

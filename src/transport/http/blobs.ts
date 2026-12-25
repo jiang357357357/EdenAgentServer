@@ -67,7 +67,7 @@ export class BlobHttp {
 
   private async authenticatedDispatch(request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (this.config.origin !== 'mon') return this.dispatch(request, response)
-    const auth = new AccountAuthentication(this.config.coreBaseUrl ?? this.config.monIdentity?.coreBaseUrl ?? 'http://127.0.0.1:40011')
+    const auth = new AccountAuthentication(this.config.coreBaseUrl ?? this.config.monIdentity?.coreBaseUrl ?? 'http://127.0.0.1:40011', this.config.identityStore)
     const account = await auth.verify(String(request.headers['x-eden-core-token'] ?? '')).catch(() => { throw new BodyError(401, 'Core account authentication required') })
     if (this.config.account && this.config.account.key !== account.key) throw new BodyError(401, 'Account runtime mismatch')
     return withAccount(account, () => this.dispatch(request, response))

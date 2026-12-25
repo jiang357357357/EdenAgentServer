@@ -75,20 +75,24 @@ const descriptions = {
   send_message: '向后代智能体排入持久消息。',
   followup_task: '在空闲的后代智能体上启动另一项任务。',
   interrupt_agent: '中断一个后代智能体任务。',
-  read_file: '按字节偏移分页读取本机 UTF-8 文件；相对路径以所选工作区为基准，绝对路径可读取工作区外文件。返回 nextOffset 后可继续读取。',
+  read_files: '批量读取 1–20 个 UTF-8 文本范围，files 每项含 path、可选 startLine/endLine（从 1 开始，含末行，默认 200 行）。同一路径可重复。按输入顺序逐项返回，检查 error、nextLine 和 truncated。总预算 128 KiB。超过 8 MiB 的文件或超长行用 read_file 字节分页。',
+  glob_files: '按工作区相对路径模式找文件，pattern 示例 **/*.ts。可选 path 缩小目录，limit 为最多返回的匹配条数（1–50，默认 50），结果受搜索预算限制。',
+  read_file: '读取本机 UTF-8 文件。指定 startLine/endLine 按行读取（从 1 开始，含末行，默认 200 行，最多 8 MiB 文件）。不指定行号时按字节分页，offset 从 0 开始，limit 为字节数（4–262144，默认 65536）。两种模式不能混用。相对路径以所选工作区为基准，绝对路径可读取工作区外文件。返回 nextOffset 后可继续读取。',
   read_image: '查看本机磁盘图片，直接送入模型图片输入；支持 PNG、JPEG、WebP、GIF，每张最多 6 MiB。path 可用本机绝对路径或工作区相对路径，支持截图、视频总表和工作区外图片。无需读取 base64 或打开摄像头；当前模型须支持图像。',
-  list_directory: '列出已选择工作区中的目录和文件。',
+  list_directory: '列出工作区中一个目录的直接子项。path 默认为当前工作区根目录，offset 从第 0 项开始，limit 为条目数（1–200，默认 100）。继续分页时将 nextOffset 传给 offset。',
   query_shared_workspace: '只读查询独立共享资料库/共享库（shared workspace / shared library）。action=status 查询共享目录、绑定及同步状态；action=spaces 列出当前伊甸园账号获授权的资料库；action=files 列出所选共享目录绑定库的同步文件索引。spaces/files 支持 query、offset/limit，includeDeleted 仅用于 files。共享目录独立于当前工作区，文件内容使用 read_shared_file 读取。',
   read_shared_file: '读取独立共享资料库内的本地文件，path 为共享目录内相对路径，支持字节 offset/limit 分页；不读取当前工作区。索引存在不代表文件已下载。',
   write_shared_file: '在独立共享资料库内创建或替换 UTF-8 文件，path 为共享目录内相对路径，最大 1 MiB；需要资料库编辑权限及宿主审批，校验文件版本，授权后自动创建缺失的父目录。只报告本地写入，后台同步结果另查；不改变当前工作区。',
   edit_shared_file: '按唯一匹配的 oldText 编辑独立共享资料库内 UTF-8 文件，最大 1 MiB；需要编辑权限、审批及版本校验，不改变当前工作区。',
-  search_files: '在已选择工作区中按文件名或 UTF-8 文件内容进行不区分大小写的字面搜索，不支持正则表达式。预算两分钟；到期停止并返回已有匹配、扫描数量、耗时和 stopReason。truncated=true 表示搜索未完整结束，不能据此断言没有其他匹配；遇到 timeout 或数量上限应缩小 path 或查询范围，不要立即重复相同搜索。workerStopped=false 表示未确认子进程退出，应报告此状态，不要启动重复搜索。默认跳过 .git、node_modules、dist、build、.next；文件名仍可匹配，内容大于 512 KiB、二进制或非 UTF-8 时跳过内容。',
+  search_files: '默认在工作区按路径或 UTF-8 内容搜索字面量，不区分大小写。limit 为最多返回的匹配条数（1–50，默认 20）。regex=true 逐行正则搜索内容，include 按工作区相对路径筛选文件（如 **/*.ts）并只搜索内容，caseSensitive=true 区分大小写。预算两分钟；到期停止并返回已有匹配、扫描数量、耗时和 stopReason。truncated=true 表示搜索未完整结束，不能据此断言没有其他匹配；遇到 timeout 或数量上限应缩小 path 或查询范围，不要立即重复相同搜索。workerStopped=false 表示未确认子进程退出，应报告此状态，不要启动重复搜索。默认跳过 .git、node_modules、dist、build、.next；文件名仍可匹配，内容大于 512 KiB、二进制或非 UTF-8 时跳过内容。',
   write_file: '在本机原子写入 UTF-8 文本；相对路径以所选工作区为基准，也可用绝对路径写工作区外文件。授权通过后自动创建缺失的多级父目录，无需先执行 mkdir；createOnly 要求只新建，宿主自动校验目标路径及文件版本。',
   edit_file: '精确替换本机 UTF-8 文件中唯一匹配的 oldText；支持工作区相对路径或本机绝对路径，写入前检查文件变化并请求审批。',
   exec_command: '运行所选终端环境中的系统 shell。可设置最长 600 秒的 timeoutSeconds，输出超过 1 MiB 时截断但命令继续执行。Windows 可选择本机 PowerShell 或 WSL 发行版，其他系统使用 /bin/sh。',
 } as const
 
 export type BuiltinToolDescription = keyof typeof descriptions
+
+export const WORKSPACE_READ_HINT = '检查代码时优先用 read_file 按行读取，多个已知文件或多个区间优先用 read_files。用 glob_files 找文件，用 search_files 搜内容，再按返回行号读取上下文。已知且独立的操作可在同一次回复中发出；依赖前一步结果时先等待。构建、测试和原生工具无法完成的操作才用终端。'
 
 export function toolDescription(name: BuiltinToolDescription): string { return descriptions[name] }
 
@@ -107,6 +111,10 @@ export function memoryToolDescription(name: string): string {
 }
 
 export function memoToolDescription(name: string): string {
+  if (name === 'complete_memo') return '仅在用户确认整项待办已完成或整个长期目标达成时调用。备忘用归档，提醒送达后由系统处理。通知成功不代表用户已完成任务。'
+  if (name==='create_reminder') return '用 remindAt 指定事件时刻，advanceMinutes 可选多个提前分钟数。正点仍会提醒。'
+  if (name==='create_memo') return '创建备忘。普通待办用 kind=todo，steps 为子任务数组，advanceMinutes 是相对提醒或截止时间提前的分钟数列表。长期计划使用 goal 生成待用户在备忘录确认的草稿，不能声称已启动。start、end 为 YYYY-MM-DD，days 周日为 0，target 为每次任务。长期目标只跟踪进度，用户另需定时通知时用独立提醒。'
+  if (name==='update_memo') return '更新备忘。steps 替换待办清单，advanceMinutes 替换提前提醒，空数组表示清除。用户确认今天做完目标时用 checkInToday=true 和 patch={}，撤销打卡用 false，暂停或恢复用 pauseGoal。仅整个目标达成时才使用 complete_memo。'
   if (name === 'list_memos_page') return '分页查询备忘、待办和提醒，返回 items、nextCursor 和 hasMore；用返回的 cursor 继续同一查询，直到 nextCursor 为空。每页最多 200 条，查询条件改变后从第一页重新读取。'
   if (name === 'list_memos') return '查询最近更新的备忘，返回数组，最多 200 条；需要完整列表时使用 list_memos_page 分页，不把此数组当作全部记录。'
   return `${name}：管理当前世界中的持久备忘、待办和提醒；时间使用毫秒时间戳或 ISO 日期。`

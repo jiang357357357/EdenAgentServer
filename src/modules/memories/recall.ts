@@ -1,5 +1,5 @@
 import { rankMemories, recallTerms } from './bm25.ts'
-import { sharedContext, type CharacterBank } from './character-bank.ts'
+import { sharedContext, sharedItems, type CharacterBank } from './character-bank.ts'
 import type { MemoryRecord } from '@eden/api'
 import type { MemoryRepository } from './repository.ts'
 import type { MemoryScopes } from './scope.ts'
@@ -24,16 +24,26 @@ export function selectMemories(candidates: readonly MemoryRecord[], query: strin
   return selected
 }
 
+// Skip automatic history only for a bare greeting. Explicit searches and follow-up questions are unchanged.
+function greetingOnly(text: string) {
+  return /^(?:你好|您好|嗨|哈喽|早安|早上好|晚上好|hi|hello|hey)[!！。.,，~～\s]*$/iu.test(text.trim())
+}
+
 export class MemoryRecall {
   constructor(private readonly repository: MemoryRepository, private readonly scopes: MemoryScopes, private readonly bank?: CharacterBank) {}
 
   async prompt(sessionId: string, turnId: string, text: string, actorId?: string | number, signal?: AbortSignal): Promise<string> {
-    const scope = this.scopes.optionalCurrent(sessionId, turnId, actorId)
-    if (!scope || !text.trim()) return ''
-    const terms = recallTerms(text)
-    const shared = this.bank ? await sharedContext(this.bank, sessionId, actorId, scope.scopeKey, signal, terms.join(' ')) : ''
     signal?.throwIfAborted()
-    if (JSON.stringify(this.scopes.optionalCurrent(sessionId, turnId, actorId)) !== JSON.stringify(scope)) return ''
+    if (greetingOnly(text)) return ''
+    const access = this.scopes.optionalAccess(sessionId, turnId, actorId)
+    if (!access || !text.trim()) return ''
+    const { scope } = access
+    const terms = recallTerms(text)
+    const items = this.bank && access.shared
+      ? await sharedItems(this.bank, sessionId, actorId, scope.scopeKey, signal, terms.join(' ')) : []
+    signal?.throwIfAborted()
+    const current = this.scopes.optionalAccess(sessionId, turnId, actorId)
+    if (current?.scope.scopeKey !== scope.scopeKey || current.shared !== access.shared) return ''
     // Read after the asynchronous request so edits and deletions are reflected.
     const now = Date.now()
     const page = this.repository.search(scope, '', 100)
@@ -43,7 +53,9 @@ export class MemoryRecall {
       ? this.repository.recallCandidates(scope).filter(memory => (validUntil(memory) ?? Infinity) > now)
       : recent
     const hits = rankMemories(pool, terms).slice(0, 5)
-    const memories = budgetMemories([...hits, ...recent])
+    // Only suppress identical text in the prompt. Each store retains its own IDs and edit history.
+    const shared = sharedContext(items)
+    const memories = budgetMemories([...hits, ...recent], new Set(items.map(item => item.content.trim())))
     logDiagnostic({ event: 'memory.recall.completed', sessionId, turnId, matchCount: memories.length })
     if (!memories.length) return shared
     return shared + MEMORY_RECALL_HEADING +
@@ -51,12 +63,12 @@ export class MemoryRecall {
   }
 }
 
-function budgetMemories(selected: MemoryRecord[]): MemoryRecord[] {
+function budgetMemories(selected: MemoryRecord[], shared: Set<string>): MemoryRecord[] {
   let remaining = 1200
   const seen = new Set<string>()
   return selected.flatMap(memory => {
     const key = memory.content.trim()
-    if (!remaining || seen.size >= 12 || seen.has(key)) return []
+    if (!remaining || seen.size >= 12 || seen.has(key) || shared.has(key)) return []
     seen.add(key)
     const characters = Array.from(memory.content.replaceAll('\0', '').trim())
     if (!characters.length || remaining <= 0) return []

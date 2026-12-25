@@ -12,8 +12,26 @@ export const memoResult: ModelResult = (value, _input, hidden) => {
   const row = resultObject(value)
   if (Array.isArray(row.items)) return { ...fields(row, ['nextCursor', 'hasMore']), items: row.items.map(item => memoResult(item, undefined, hidden)) }
   if (Object.hasOwn(row, 'memo')) return { ...fields(row, ['nextWakeAt']), memo: memoResult(row.memo!, undefined, hidden) }
-  return fields(row, ['id', 'title', 'content', 'kind', 'status', 'priority', 'remindAt', 'dueAt', 'snoozedUntil',
+  const meta=row.metadata
+  const goal=meta&&typeof meta==='object'&&!Array.isArray(meta)?meta.edenGoal:null
+  const output=fields(row, ['id', 'title', 'content', 'kind', 'status', 'priority', 'remindAt', 'dueAt', 'snoozedUntil',
     'repeatRule', 'lastTriggeredAt', 'completedAt', 'createdAt', 'updatedAt', 'delivery'], hidden, ['relatedSessionId'])
+  appendPlan(output,meta)
+  if (goal&&typeof goal==='object'&&!Array.isArray(goal)) {
+    output.goal=fields(goal,['start','end','target','days','draft','paused'])
+    if (Array.isArray(goal.checks)) {
+      output.checkedDays=goal.checks.length
+      output.recentChecks=goal.checks.slice(-14)
+    }
+  }
+  return output
+}
+function appendPlan(output:Record<string,JsonValue>,meta:JsonValue|undefined){
+  if(meta&&typeof meta==='object'&&!Array.isArray(meta)){
+    if(Array.isArray(meta.edenSteps)) output.steps=meta.edenSteps
+    const schedule=meta.edenSchedule
+    if(schedule&&typeof schedule==='object'&&!Array.isArray(schedule)) output.schedule=fields(schedule,['anchor','minutes'])
+  }
 }
 
 export const attachmentResult: ModelResult = (value, _input, hidden) => {

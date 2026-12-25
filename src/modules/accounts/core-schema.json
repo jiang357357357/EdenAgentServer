@@ -1,0 +1,4569 @@
+{
+  "ddl": [
+    "CREATE TABLE \"Agent_connector\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"connector_key\" varchar(64) NOT NULL, \"identity_key\" varchar(128) NOT NULL, \"display_name\" varchar(128) NOT NULL, \"desired_state\" varchar(16) NOT NULL, \"runtime_state\" varchar(16) NOT NULL, \"settings\" text NOT NULL CHECK ((JSON_VALID(\"settings\") OR \"settings\" IS NULL)), \"credential_reference\" varchar(255) NOT NULL, \"last_connected_at\" datetime NULL, \"last_event_at\" datetime NULL, \"last_error\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"thread_sessions\" text NOT NULL CHECK ((JSON_VALID(\"thread_sessions\") OR \"thread_sessions\" IS NULL)), CONSTRAINT \"agent_connector_valid_desired_state\" CHECK (\"desired_state\" IN ('connected', 'disconnected')), CONSTRAINT \"uniq_agent_connector_identity\" UNIQUE (\"user_id\", \"connector_key\", \"identity_key\"))",
+    "CREATE TABLE \"Agent_connector_event\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"external_event_id\" varchar(255) NOT NULL, \"event_type\" varchar(128) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"status\" varchar(16) NOT NULL, \"attempts\" integer unsigned NOT NULL CHECK (\"attempts\" >= 0), \"available_at\" datetime NOT NULL, \"lease_id\" varchar(64) NOT NULL, \"lease_expires_at\" datetime NULL, \"completed_at\" datetime NULL, \"last_error\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"connector_id\" bigint NOT NULL REFERENCES \"Agent_connector\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_agent_connector_external_event\" UNIQUE (\"connector_id\", \"external_event_id\"), CONSTRAINT \"agent_connector_event_valid_status\" CHECK (\"status\" IN ('pending', 'claimed', 'completed', 'failed')))",
+    "CREATE TABLE \"Agent_director_run\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"external_plan_id\" varchar(128) NOT NULL, \"external_user_message_id\" varchar(128) NOT NULL, \"source\" varchar(32) NOT NULL, \"diagnostic\" text NOT NULL, \"scene_payload\" text NOT NULL CHECK ((JSON_VALID(\"scene_payload\") OR \"scene_payload\" IS NULL)), \"execution_payload\" text NOT NULL CHECK ((JSON_VALID(\"execution_payload\") OR \"execution_payload\" IS NULL)), \"beats_payload\" text NOT NULL CHECK ((JSON_VALID(\"beats_payload\") OR \"beats_payload\" IS NULL)), \"status\" varchar(32) NOT NULL, \"active_beat_index\" integer unsigned NULL CHECK (\"active_beat_index\" >= 0), \"completed_beat_indexes\" text NOT NULL CHECK ((JSON_VALID(\"completed_beat_indexes\") OR \"completed_beat_indexes\" IS NULL)), \"participant_count\" integer unsigned NOT NULL CHECK (\"participant_count\" >= 0), \"error\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"session_map_id\" bigint NOT NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_Agent_session_director_plan\" UNIQUE (\"session_map_id\", \"external_plan_id\"))",
+    "CREATE TABLE \"Agent_external_email_account\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"enabled\" bool NOT NULL, \"provider\" varchar(32) NOT NULL, \"smtp_host\" varchar(160) NOT NULL, \"smtp_port\" integer unsigned NOT NULL CHECK (\"smtp_port\" >= 0), \"smtp_security\" varchar(16) NOT NULL, \"username\" varchar(254) NOT NULL, \"default_to\" varchar(254) NOT NULL, \"password\" text NOT NULL, \"last_test_at\" datetime NULL, \"last_send_at\" datetime NULL, \"last_status\" varchar(32) NOT NULL, \"last_error\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"Agent_memory\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"scope_type\" varchar(32) NOT NULL, \"scope_key\" varchar(255) NOT NULL, \"kind\" varchar(32) NOT NULL, \"content\" text NOT NULL, \"content_hash\" varchar(64) NOT NULL, \"status\" varchar(32) NOT NULL, \"source_session_id\" varchar(128) NOT NULL, \"source_message_ids\" text NOT NULL CHECK ((JSON_VALID(\"source_message_ids\") OR \"source_message_ids\" IS NULL)), \"confidence\" real NOT NULL, \"sensitivity\" varchar(32) NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"last_used_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_Agent_memory_scope_content\" UNIQUE (\"user_id\", \"scope_type\", \"scope_key\", \"content_hash\"))",
+    "CREATE TABLE \"Agent_message_map\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"external_message_id\" varchar(128) NOT NULL, \"external_parent_message_id\" varchar(128) NOT NULL, \"kind\" varchar(32) NOT NULL, \"message_payload\" text NULL CHECK ((JSON_VALID(\"message_payload\") OR \"message_payload\" IS NULL)), \"moncore_message_uuid\" char(32) NULL, \"moncore_step_uuid\" char(32) NULL, \"tool_call_id\" varchar(128) NOT NULL, \"sync_status\" varchar(32) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"session_map_id\" bigint NOT NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"orchestration_payload\" text NOT NULL CHECK ((JSON_VALID(\"orchestration_payload\") OR \"orchestration_payload\" IS NULL)), \"speaker_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"turn_index\" integer unsigned NULL CHECK (\"turn_index\" >= 0), \"speaker_assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_Agent_session_message_kind\" UNIQUE (\"session_map_id\", \"external_message_id\", \"kind\"))",
+    "CREATE TABLE \"Agent_message_speech_segment\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"segment_group_id\" varchar(128) NOT NULL, \"group_index\" integer unsigned NOT NULL CHECK (\"group_index\" >= 0), \"sequence\" integer unsigned NOT NULL CHECK (\"sequence\" >= 0), \"text_hash\" varchar(64) NOT NULL, \"text_length\" integer unsigned NOT NULL CHECK (\"text_length\" >= 0), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"audio_asset_id\" bigint NOT NULL REFERENCES \"tts_synthesis_cache\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"message_id\" bigint NOT NULL REFERENCES \"Agent_message_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_Agent_message_speech_segment\" UNIQUE (\"message_id\", \"segment_group_id\", \"sequence\"))",
+    "CREATE TABLE \"Agent_self_awake_action\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"action_type\" varchar(32) NOT NULL, \"message\" text NOT NULL, \"payload\" text NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"status\" varchar(32) NOT NULL, \"error\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"run_id\" bigint NOT NULL REFERENCES \"Agent_self_awake_run\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"Agent_self_awake_diary\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"title\" varchar(160) NOT NULL, \"content\" text NOT NULL, \"visible_to_user\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"run_id\" bigint NOT NULL REFERENCES \"Agent_self_awake_run\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"summary\" text NOT NULL, \"tags\" text NULL CHECK ((JSON_VALID(\"tags\") OR \"tags\" IS NULL)), \"importance\" varchar(16) NOT NULL, \"continuity_key\" varchar(128) NOT NULL, \"character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"Agent_self_awake_run\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"source_service\" varchar(64) NOT NULL, \"external_run_id\" varchar(128) NOT NULL, \"status\" varchar(32) NOT NULL, \"started_at\" datetime NOT NULL, \"finished_at\" datetime NULL, \"context_payload\" text NULL CHECK ((JSON_VALID(\"context_payload\") OR \"context_payload\" IS NULL)), \"decision_payload\" text NULL CHECK ((JSON_VALID(\"decision_payload\") OR \"decision_payload\" IS NULL)), \"mood\" varchar(128) NOT NULL, \"current_desire\" text NOT NULL, \"should_interrupt_user\" bool NOT NULL, \"next_wake_at\" datetime NULL, \"next_wake_after_minutes\" integer unsigned NULL CHECK (\"next_wake_after_minutes\" >= 0), \"next_wake_reason\" text NOT NULL, \"error\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"event_type\" varchar(32) NOT NULL, \"event_source\" varchar(64) NOT NULL, \"event_reason\" text NOT NULL, \"event_id\" varchar(128) NOT NULL, \"event_occurred_at\" datetime NULL, \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"Agent_session_map\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"source\" varchar(32) NOT NULL, \"external_session_id\" varchar(128) NOT NULL, \"title\" varchar(255) NOT NULL, \"session_payload\" text NULL CHECK ((JSON_VALID(\"session_payload\") OR \"session_payload\" IS NULL)), \"status\" varchar(32) NOT NULL, \"last_message_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"director_policy\" text NOT NULL CHECK ((JSON_VALID(\"director_policy\") OR \"director_policy\" IS NULL)), \"mode\" varchar(32) NOT NULL, \"session_events_payload\" text NOT NULL CHECK ((JSON_VALID(\"session_events_payload\") OR \"session_events_payload\" IS NULL)), \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_Agent_user_source_session_id\" UNIQUE (\"user_id\", \"source\", \"external_session_id\"))",
+    "CREATE TABLE \"Agent_session_participant\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"position\" integer unsigned NOT NULL CHECK (\"position\" >= 0), \"enabled\" bool NOT NULL, \"config_snapshot\" text NOT NULL CHECK ((JSON_VALID(\"config_snapshot\") OR \"config_snapshot\" IS NULL)), \"joined_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"session_map_id\" bigint NOT NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"assistant_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_Agent_session_participant_assistant\" UNIQUE (\"session_map_id\", \"assistant_id\"))",
+    "CREATE TABLE \"Agent_skill_installation\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"external_installation_id\" varchar(128) NOT NULL, \"device_id\" varchar(128) NOT NULL, \"skill_name\" varchar(64) NOT NULL, \"display_name\" varchar(128) NOT NULL, \"description\" varchar(1024) NOT NULL, \"scope\" varchar(16) NOT NULL, \"source_type\" varchar(16) NOT NULL, \"source_uri\" text NOT NULL, \"source_ref\" varchar(255) NOT NULL, \"installed_version\" varchar(128) NOT NULL, \"content_hash\" varchar(64) NOT NULL, \"enabled\" bool NOT NULL, \"trust_status\" varchar(16) NOT NULL, \"manifest_snapshot\" text NOT NULL CHECK ((JSON_VALID(\"manifest_snapshot\") OR \"manifest_snapshot\" IS NULL)), \"installed_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_agent_skill_external_installation\" UNIQUE (\"user_id\", \"external_installation_id\"), CONSTRAINT \"uniq_agent_skill_device_scope_name\" UNIQUE (\"user_id\", \"device_id\", \"scope\", \"skill_name\"))",
+    "CREATE TABLE \"Agent_work_memory\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"scope\" varchar(64) NOT NULL, \"summary\" text NOT NULL, \"open_threads\" text NULL CHECK ((JSON_VALID(\"open_threads\") OR \"open_threads\" IS NULL)), \"avoid_repeating\" text NULL CHECK ((JSON_VALID(\"avoid_repeating\") OR \"avoid_repeating\" IS NULL)), \"source\" varchar(64) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"Task_timer_timertriggerlog\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"task_id\" integer NOT NULL, \"task_key\" varchar(128) NOT NULL, \"scheduled_at\" datetime NOT NULL, \"triggered_at\" datetime NOT NULL, \"status\" varchar(16) NOT NULL, \"message\" text NOT NULL)",
+    "CREATE TABLE \"Users_mobilepairing\" (\"id\" char(32) NOT NULL PRIMARY KEY, \"invite_digest\" varchar(64) NULL UNIQUE, \"credential_digest\" varchar(64) NULL UNIQUE, \"expires_at\" datetime NOT NULL, \"paired_at\" datetime NULL, \"device_name\" varchar(80) NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"ai_ai_entity\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"ai_name\" varchar(100) NOT NULL, \"vendor\" varchar(50) NOT NULL, \"ai_model\" varchar(100) NOT NULL, \"api_key\" varchar(200) NOT NULL, \"api_endpoint\" varchar(200) NOT NULL, \"status\" varchar(20) NOT NULL, \"total_messages\" integer unsigned NOT NULL CHECK (\"total_messages\" >= 0), \"api_calls_count\" integer unsigned NOT NULL CHECK (\"api_calls_count\" >= 0), \"last_api_call_at\" datetime NULL, \"last_activity\" datetime NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"is_multimodal\" bool NOT NULL, \"default_params\" text NOT NULL CHECK ((JSON_VALID(\"default_params\") OR \"default_params\" IS NULL)), \"is_choice_default\" bool NOT NULL, \"is_vision_default\" bool NOT NULL)",
+    "CREATE TABLE \"ai_ai_entity_characters\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"aientity_id\" bigint NOT NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"assistant_ai_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"audio_url\" varchar(500) NULL, \"video_url\" varchar(500) NULL, \"involved_characters\" text NOT NULL CHECK ((JSON_VALID(\"involved_characters\") OR \"involved_characters\" IS NULL)), \"think_info\" text NOT NULL CHECK ((JSON_VALID(\"think_info\") OR \"think_info\" IS NULL)), \"think_text\" text NULL, \"created_at\" datetime NOT NULL, \"character_sender_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"attachments\" text NOT NULL CHECK ((JSON_VALID(\"attachments\") OR \"attachments\" IS NULL)), \"external_message_id\" varchar(128) NOT NULL, \"external_session_id\" varchar(128) NOT NULL, \"raw_payload\" text NOT NULL CHECK ((JSON_VALID(\"raw_payload\") OR \"raw_payload\" IS NULL)), \"segment_index\" integer unsigned NOT NULL CHECK (\"segment_index\" >= 0), \"source\" varchar(32) NOT NULL, \"assistant_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"assistant_step_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"type\" varchar(20) NOT NULL, \"thought\" text NULL, \"tool_call_id\" varchar(100) NULL, \"tool_name\" varchar(100) NULL, \"tool_args\" text NOT NULL CHECK ((JSON_VALID(\"tool_args\") OR \"tool_args\" IS NULL)), \"observation\" text NULL, \"status\" varchar(20) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"assistant_message_id\" bigint NULL REFERENCES \"assistant_ai_messages\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"external_message_id\" varchar(128) NOT NULL, \"external_part_id\" varchar(128) NOT NULL, \"external_session_id\" varchar(128) NOT NULL, \"raw_payload\" text NOT NULL CHECK ((JSON_VALID(\"raw_payload\") OR \"raw_payload\" IS NULL)), \"sequence_index\" integer unsigned NOT NULL CHECK (\"sequence_index\" >= 0), \"source\" varchar(32) NOT NULL, \"assistant_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"assistant_tool_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"tool_args\" text NOT NULL CHECK ((JSON_VALID(\"tool_args\") OR \"tool_args\" IS NULL)), \"observation\" text NULL, \"thought\" text NULL, \"message_type\" varchar(20) NOT NULL, \"tool_call_id\" varchar(100) NOT NULL, \"name\" varchar(100) NOT NULL, \"created_at\" datetime NOT NULL, \"step_id\" bigint NULL REFERENCES \"assistant_step_messages\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"error\" text NULL, \"external_message_id\" varchar(128) NOT NULL, \"external_part_id\" varchar(128) NOT NULL, \"external_session_id\" varchar(128) NOT NULL, \"raw_payload\" text NOT NULL CHECK ((JSON_VALID(\"raw_payload\") OR \"raw_payload\" IS NULL)), \"sequence_index\" integer unsigned NOT NULL CHECK (\"sequence_index\" >= 0), \"source\" varchar(32) NOT NULL, \"status\" varchar(20) NOT NULL, \"assistant_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"assistant_user_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"involved_characters\" text NOT NULL CHECK ((JSON_VALID(\"involved_characters\") OR \"involved_characters\" IS NULL)), \"created_at\" datetime NOT NULL, \"user_sender_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"attachments\" text NOT NULL CHECK ((JSON_VALID(\"attachments\") OR \"attachments\" IS NULL)), \"external_message_id\" varchar(128) NOT NULL, \"external_session_id\" varchar(128) NOT NULL, \"raw_payload\" text NOT NULL CHECK ((JSON_VALID(\"raw_payload\") OR \"raw_payload\" IS NULL)), \"sequence_index\" integer unsigned NOT NULL CHECK (\"sequence_index\" >= 0), \"source\" varchar(32) NOT NULL, \"assistant_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(150) NOT NULL UNIQUE)",
+    "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)",
+    "CREATE TABLE \"authtoken_token\" (\"key\" varchar(40) NOT NULL PRIMARY KEY, \"created\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"channel_character_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"external_message_id\" varchar(128) NOT NULL, \"send_status\" varchar(20) NOT NULL, \"error_message\" text NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"created_at\" datetime NOT NULL, \"sent_at\" datetime NULL, \"character_sender_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"conversation_link_id\" bigint NOT NULL REFERENCES \"channel_conversation_link\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"channel_conversation_link\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"channel\" varchar(32) NOT NULL, \"scope\" varchar(16) NOT NULL, \"scope_id\" varchar(128) NOT NULL, \"last_message_id\" varchar(128) NOT NULL, \"last_message_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_session_id\" bigint NULL UNIQUE REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_user_channel_scope_scope_id\" UNIQUE (\"owner_user_id\", \"channel\", \"scope\", \"scope_id\"))",
+    "CREATE TABLE \"channel_external_app\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"channel\" varchar(32) NOT NULL, \"name\" varchar(100) NOT NULL, \"app_id\" varchar(128) NOT NULL, \"app_secret\" text NOT NULL, \"webhook_url\" varchar(500) NOT NULL, \"current_status\" varchar(20) NOT NULL, \"enabled\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"channel_system_events\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"event_type\" varchar(64) NOT NULL, \"event_action\" varchar(64) NOT NULL, \"external_event_id\" varchar(128) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"processed\" bool NOT NULL, \"received_at\" datetime NOT NULL, \"processed_at\" datetime NULL, \"conversation_link_id\" bigint NULL REFERENCES \"channel_conversation_link\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"external_app_id\" bigint NULL REFERENCES \"channel_external_app\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"channel_user_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"sender_platform_id\" varchar(128) NOT NULL, \"sender_name\" varchar(128) NOT NULL, \"external_message_id\" varchar(128) NOT NULL, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"created_at\" datetime NOT NULL, \"conversation_link_id\" bigint NOT NULL REFERENCES \"channel_conversation_link\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"characters_character\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(100) NOT NULL, \"description\" text NOT NULL, \"avatar\" varchar(100) NULL, \"personality\" text NOT NULL, \"social_relations\" text NOT NULL, \"background\" text NOT NULL, \"appearance\" text NOT NULL, \"system_prompt\" text NOT NULL, \"vector_collection\" varchar(255) NULL, \"conversation_history_limit\" integer unsigned NOT NULL CHECK (\"conversation_history_limit\" >= 0), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"ai_memory_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"ai_talk_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"creator_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tts_config_id\" bigint NULL REFERENCES \"tts_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"origin_world_id\" bigint NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"long_term_memory_limit\" integer unsigned NOT NULL CHECK (\"long_term_memory_limit\" >= 0), \"long_term_memory_merge_count\" integer unsigned NOT NULL CHECK (\"long_term_memory_merge_count\" >= 0), \"short_term_memory_limit\" integer unsigned NOT NULL CHECK (\"short_term_memory_limit\" >= 0), \"short_term_memory_merge_count\" integer unsigned NOT NULL CHECK (\"short_term_memory_merge_count\" >= 0), \"signature\" text NOT NULL, \"stt_config_id\" bigint NULL REFERENCES \"stt_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"visual_preference\" varchar(16) NOT NULL, \"default_visual_action_id\" bigint NULL REFERENCES \"characters_visual_action\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"vision_ai_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_alias\" varchar(100) NOT NULL, \"agent_visual_costume_id\" bigint NULL REFERENCES \"characters_costume\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_visual_layout\" varchar(32) NOT NULL, \"background_context\" text NOT NULL CHECK ((JSON_VALID(\"background_context\") OR \"background_context\" IS NULL)), \"model_scenes\" text NOT NULL CHECK ((JSON_VALID(\"model_scenes\") OR \"model_scenes\" IS NULL)), \"live2d\" varchar(100) NOT NULL)",
+    "CREATE TABLE \"characters_character_worlds\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"world_id\" bigint NOT NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"characters_costume\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"costume_id\" varchar(64) NOT NULL, \"name\" varchar(100) NOT NULL, \"description\" text NOT NULL, \"avatar\" varchar(100) NULL, \"is_default\" bool NOT NULL, \"enabled\" bool NOT NULL, \"sort_order\" integer NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_character_costume_id\" UNIQUE (\"character_id\", \"costume_id\"))",
+    "CREATE TABLE \"characters_spine_asset\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"skeleton_file\" varchar(100) NOT NULL, \"atlas_file\" varchar(100) NOT NULL, \"runtime_version\" varchar(16) NOT NULL, \"default_skin\" varchar(128) NOT NULL, \"idle_animation\" varchar(128) NOT NULL, \"scale\" real NOT NULL, \"offset_x\" real NOT NULL, \"offset_y\" real NOT NULL, \"enabled\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"layout\" varchar(32) NOT NULL, \"costume_id\" bigint NOT NULL REFERENCES \"characters_costume\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_costume_spine_layout\" UNIQUE (\"costume_id\", \"layout\"))",
+    "CREATE TABLE \"characters_spine_texture\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"page_name\" varchar(255) NOT NULL, \"file\" varchar(100) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"asset_id\" bigint NOT NULL REFERENCES \"characters_spine_asset\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_character_spine_texture_page\" UNIQUE (\"asset_id\", \"page_name\"))",
+    "CREATE TABLE \"characters_sticker\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(64) NOT NULL, \"aliases\" text NOT NULL CHECK ((JSON_VALID(\"aliases\") OR \"aliases\" IS NULL)), \"description\" text NOT NULL, \"emotion\" varchar(64) NOT NULL, \"intent\" varchar(64) NOT NULL, \"image\" varchar(100) NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"priority\" integer NOT NULL, \"enabled\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_character_sticker_name\" UNIQUE (\"character_id\", \"name\"))",
+    "CREATE TABLE \"characters_visual_action\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"static_image\" varchar(100) NULL, \"dynamic_preview\" varchar(100) NULL, \"dynamic_fps\" integer unsigned NOT NULL CHECK (\"dynamic_fps\" >= 0), \"dynamic_loop\" bool NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"priority\" integer NOT NULL, \"enabled\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"intent\" varchar(64) NOT NULL, \"name\" varchar(64) NOT NULL, \"aliases\" text NOT NULL CHECK ((JSON_VALID(\"aliases\") OR \"aliases\" IS NULL)), \"description\" text NOT NULL, \"spine_animation\" varchar(128) NOT NULL, \"spine_loop\" bool NOT NULL, \"spine_mix_ms\" integer unsigned NOT NULL CHECK (\"spine_mix_ms\" >= 0), \"spine_reset_to_idle\" bool NOT NULL, \"spine_sync_animations\" text NOT NULL CHECK ((JSON_VALID(\"spine_sync_animations\") OR \"spine_sync_animations\" IS NULL)), \"spine_track\" smallint unsigned NOT NULL CHECK (\"spine_track\" >= 0), \"spine_variants\" text NOT NULL CHECK ((JSON_VALID(\"spine_variants\") OR \"spine_variants\" IS NULL)))",
+    "CREATE TABLE \"characters_visual_action_frame\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"file\" varchar(100) NOT NULL, \"frame_index\" integer unsigned NOT NULL CHECK (\"frame_index\" >= 0), \"duration_ms\" integer unsigned NOT NULL CHECK (\"duration_ms\" >= 0), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"action_id\" bigint NOT NULL REFERENCES \"characters_visual_action\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_character_visual_action_frame\" UNIQUE (\"action_id\", \"frame_index\"))",
+    "CREATE TABLE \"characters_visual_action_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(64) NOT NULL, \"trigger\" varchar(32) NOT NULL, \"selection_mode\" varchar(32) NOT NULL, \"cooldown_ms\" integer unsigned NOT NULL CHECK (\"cooldown_ms\" >= 0), \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"priority\" integer NOT NULL, \"enabled\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_character_visual_action_group\" UNIQUE (\"character_id\", \"trigger\"))",
+    "CREATE TABLE \"characters_visual_action_group_item\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"weight\" integer unsigned NOT NULL CHECK (\"weight\" >= 0), \"priority\" integer NOT NULL, \"enabled\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"action_id\" bigint NOT NULL REFERENCES \"characters_visual_action\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" bigint NOT NULL REFERENCES \"characters_visual_action_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_character_visual_group_item\" UNIQUE (\"group_id\", \"action_id\"))",
+    "CREATE TABLE \"context_compaction_checkpoint\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"stream_key\" varchar(191) NOT NULL, \"status\" varchar(16) NOT NULL, \"version\" integer unsigned NOT NULL CHECK (\"version\" >= 0), \"summary_format\" varchar(32) NOT NULL, \"summary\" text NOT NULL, \"tokens_before\" bigint unsigned NOT NULL CHECK (\"tokens_before\" >= 0), \"estimated_tokens_after\" bigint unsigned NOT NULL CHECK (\"estimated_tokens_after\" >= 0), \"provider\" varchar(64) NOT NULL, \"model\" varchar(128) NOT NULL, \"settings\" text NOT NULL CHECK ((JSON_VALID(\"settings\") OR \"settings\" IS NULL)), \"details\" text NOT NULL CHECK ((JSON_VALID(\"details\") OR \"details\" IS NULL)), \"error_message\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"thread_id\" bigint NOT NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"through_event_id\" bigint NOT NULL REFERENCES \"context_conversation_event\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_context_checkpoint_version\" UNIQUE (\"thread_id\", \"stream_key\", \"version\"))",
+    "CREATE TABLE \"context_contextmemory\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"total_tokens\" integer unsigned NOT NULL CHECK (\"total_tokens\" >= 0), \"last_build_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL UNIQUE REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"context_conversation_event\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"sequence\" bigint unsigned NOT NULL CHECK (\"sequence\" >= 0), \"source_type\" varchar(32) NOT NULL, \"source_id\" varchar(128) NOT NULL, \"role\" varchar(32) NOT NULL, \"content\" text NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"occurred_at\" datetime NOT NULL, \"created_at\" datetime NOT NULL, \"thread_id\" bigint NOT NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_context_event_thread_sequence\" UNIQUE (\"thread_id\", \"sequence\"), CONSTRAINT \"uniq_context_event_source\" UNIQUE (\"source_type\", \"source_id\"))",
+    "CREATE TABLE \"django_admin_log\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"object_id\" text NULL, \"object_repr\" varchar(200) NOT NULL, \"action_flag\" smallint unsigned NOT NULL CHECK (\"action_flag\" >= 0), \"change_message\" text NOT NULL, \"content_type_id\" integer NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"action_time\" datetime NOT NULL)",
+    "CREATE TABLE \"django_content_type\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"app_label\" varchar(100) NOT NULL, \"model\" varchar(100) NOT NULL)",
+    "CREATE TABLE \"django_migrations\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"app\" varchar(255) NOT NULL, \"name\" varchar(255) NOT NULL, \"applied\" datetime NOT NULL)",
+    "CREATE TABLE \"django_session\" (\"session_key\" varchar(40) NOT NULL PRIMARY KEY, \"session_data\" text NOT NULL, \"expire_date\" datetime NOT NULL)",
+    "CREATE TABLE \"esp32_call_invite\" (\"assistant_id\" bigint unsigned NOT NULL CHECK (\"assistant_id\" >= 0), \"character_id\" bigint unsigned NOT NULL CHECK (\"character_id\" >= 0), \"call_session_id\" bigint unsigned NULL CHECK (\"call_session_id\" >= 0), \"status\" varchar(20) NOT NULL, \"expires_at\" datetime NOT NULL, \"created_at\" datetime NOT NULL, \"answered_at\" datetime NULL, \"ended_at\" datetime NULL, \"ended_reason\" varchar(64) NOT NULL, \"command_id\" char(32) NOT NULL PRIMARY KEY REFERENCES \"esp32_device_command\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"device_id\" bigint NOT NULL REFERENCES \"esp32_device\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"esp32_call_lease\" (\"device_id\" bigint NOT NULL PRIMARY KEY REFERENCES \"esp32_device\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"generation\" char(32) NOT NULL, \"owner_id\" bigint unsigned NOT NULL CHECK (\"owner_id\" >= 0), \"call_id\" bigint unsigned NOT NULL UNIQUE CHECK (\"call_id\" >= 0), \"invite_id\" char(32) NULL, \"deadline\" datetime NOT NULL, \"paused\" bool NOT NULL)",
+    "CREATE TABLE \"esp32_device\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"esp_device_id\" varchar(17) NOT NULL UNIQUE, \"esp_device_name\" varchar(100) NOT NULL, \"esp_device_type\" varchar(20) NOT NULL, \"esp_model\" varchar(10) NOT NULL, \"esp_status\" varchar(20) NOT NULL, \"esp_startup_video_url\" varchar(500) NULL, \"esp_last_seen\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"owner_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"esp_auth_secret_hash\" varchar(256) NOT NULL, \"esp_capabilities\" text NOT NULL CHECK ((JSON_VALID(\"esp_capabilities\") OR \"esp_capabilities\" IS NULL)), \"esp_firmware_version\" varchar(64) NOT NULL, \"esp_protocol_version\" smallint unsigned NOT NULL CHECK (\"esp_protocol_version\" >= 0), \"current_assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"esp32_device_claim\" (\"id\" char(32) NOT NULL PRIMARY KEY, \"code_seed\" varchar(64) NOT NULL UNIQUE, \"code_digest\" varchar(64) NOT NULL UNIQUE, \"expires_at\" datetime NOT NULL, \"attempts\" smallint unsigned NOT NULL CHECK (\"attempts\" >= 0), \"consumed\" bool NOT NULL, \"claimed_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"claimed_by_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"device_id\" bigint NOT NULL REFERENCES \"esp32_device\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"esp32_device_command\" (\"id\" char(32) NOT NULL PRIMARY KEY, \"domain\" varchar(32) NOT NULL, \"action\" varchar(64) NOT NULL, \"arguments\" text NOT NULL CHECK ((JSON_VALID(\"arguments\") OR \"arguments\" IS NULL)), \"status\" varchar(20) NOT NULL, \"request_id\" varchar(200) NOT NULL, \"result\" text NOT NULL CHECK ((JSON_VALID(\"result\") OR \"result\" IS NULL)), \"error_code\" integer NOT NULL, \"error_message\" varchar(256) NOT NULL, \"expires_at\" datetime NOT NULL, \"created_at\" datetime NOT NULL, \"completed_at\" datetime NULL, \"device_id\" bigint NOT NULL REFERENCES \"esp32_device\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"esp32_command_owner_request_unique\" UNIQUE (\"owner_id\", \"request_id\"))",
+    "CREATE TABLE \"esp32_device_session\" (\"id\" char(32) NOT NULL PRIMARY KEY, \"token_digest\" varchar(64) NOT NULL UNIQUE, \"expires_at\" datetime NOT NULL, \"last_seen\" datetime NOT NULL, \"connected\" bool NOT NULL, \"connection_id\" varchar(128) NOT NULL, \"created_at\" datetime NOT NULL, \"ended_at\" datetime NULL, \"device_id\" bigint NOT NULL REFERENCES \"esp32_device\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"favorability_emotion_profile\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"affection\" real NOT NULL, \"trust\" real NOT NULL, \"attachment\" real NOT NULL, \"possessive\" real NOT NULL, \"total_interactions\" integer unsigned NOT NULL CHECK (\"total_interactions\" >= 0), \"last_interaction_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL UNIQUE REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"memory_memo\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"source\" varchar(20) NOT NULL, \"source_id\" integer NULL, \"memory_type\" varchar(20) NOT NULL, \"title\" varchar(100) NOT NULL, \"content\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tags\" text NOT NULL CHECK ((JSON_VALID(\"tags\") OR \"tags\" IS NULL)), \"scope\" varchar(160) NOT NULL, \"owner_scope\" varchar(160) NOT NULL, \"kind\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"importance\" real NOT NULL, \"confidence\" real NOT NULL, \"content_hash\" varchar(64) NOT NULL, \"dedup_key\" varchar(64) NULL UNIQUE, \"fact_key\" varchar(80) NOT NULL, \"observed_at\" datetime NULL, \"expires_at\" datetime NULL, \"last_accessed_at\" datetime NULL, \"reinforcement_count\" integer unsigned NOT NULL CHECK (\"reinforcement_count\" >= 0), \"source_refs\" text NOT NULL CHECK ((JSON_VALID(\"source_refs\") OR \"source_refs\" IS NULL)), \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"is_core\" bool NOT NULL, \"recall_count\" integer unsigned NOT NULL CHECK (\"recall_count\" >= 0), \"supersedes_id\" bigint NULL REFERENCES \"memory_memo\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"memory_proposal\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"origin\" varchar(16) NOT NULL, \"source_key\" varchar(160) NOT NULL UNIQUE, \"kind\" varchar(20) NOT NULL, \"content\" text NOT NULL, \"created_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"memory_work\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"key\" varchar(160) NOT NULL UNIQUE, \"kind\" varchar(20) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"cursor\" bigint unsigned NOT NULL CHECK (\"cursor\" >= 0), \"target\" bigint unsigned NOT NULL CHECK (\"target\" >= 0), \"status\" varchar(20) NOT NULL, \"available_at\" datetime NOT NULL, \"locked_until\" datetime NULL, \"lease_token\" varchar(36) NOT NULL, \"attempts\" integer unsigned NOT NULL CHECK (\"attempts\" >= 0), \"last_error\" varchar(200) NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"message_selection\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"type\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"created_at\" datetime NOT NULL, \"character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"thread_id\" bigint NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"updated_at\" datetime NOT NULL, \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"parent_id\" bigint NULL REFERENCES \"message_selection\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"message_selection_option\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"option_id\" varchar(50) NOT NULL, \"content\" text NOT NULL, \"is_selected\" bool NOT NULL, \"selected_at\" datetime NULL, \"selection_id\" bigint NOT NULL REFERENCES \"message_selection\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"narrative_thread\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(100) NOT NULL, \"description\" varchar(500) NULL, \"image\" varchar(100) NULL, \"thread_type\" varchar(10) NOT NULL, \"creator_type\" varchar(10) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"creator_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"dm_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"parent_world_id\" bigint NOT NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"last_interaction_at\" datetime NULL, \"character_reply_order\" text NOT NULL CHECK ((JSON_VALID(\"character_reply_order\") OR \"character_reply_order\" IS NULL)))",
+    "CREATE TABLE \"narrative_thread_characters\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"thread_id\" bigint NOT NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"narrative_world\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(100) NOT NULL, \"avatar\" varchar(100) NULL, \"description\" text NULL, \"worldview\" text NOT NULL CHECK ((JSON_VALID(\"worldview\") OR \"worldview\" IS NULL)), \"theme\" text NOT NULL CHECK ((JSON_VALID(\"theme\") OR \"theme\" IS NULL)), \"rules\" text NOT NULL CHECK ((JSON_VALID(\"rules\") OR \"rules\" IS NULL)), \"history\" text NOT NULL CHECK ((JSON_VALID(\"history\") OR \"history\" IS NULL)), \"tendency\" text NOT NULL CHECK ((JSON_VALID(\"tendency\") OR \"tendency\" IS NULL)), \"vector_collection\" varchar(100) NULL, \"detailed_info\" text NOT NULL CHECK ((JSON_VALID(\"detailed_info\") OR \"detailed_info\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"creator_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"world_creator_name_unique\" UNIQUE (\"creator_id\", \"name\"))",
+    "CREATE TABLE \"qq_bot\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"bot_id\" varchar(20) NOT NULL UNIQUE, \"bot_name\" varchar(100) NOT NULL, \"avatar_url\" varchar(500) NULL, \"qq_contacts\" text NOT NULL CHECK ((JSON_VALID(\"qq_contacts\") OR \"qq_contacts\" IS NULL)), \"qq_groups\" text NOT NULL CHECK ((JSON_VALID(\"qq_groups\") OR \"qq_groups\" IS NULL)), \"keywords\" text NOT NULL CHECK ((JSON_VALID(\"keywords\") OR \"keywords\" IS NULL)), \"status\" varchar(20) NOT NULL, \"last_seen\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"owner_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"signature\" text NOT NULL, \"qq_nickname\" varchar(100) NOT NULL, \"qq_avatar_url\" varchar(500) NULL, \"card_style\" text NOT NULL CHECK ((JSON_VALID(\"card_style\") OR \"card_style\" IS NULL)), \"card_hero_image\" varchar(100) NULL, \"agent_tool_progress_enabled\" bool NOT NULL, \"agent_reply_card_enabled\" bool NOT NULL, \"active_ws_channel\" varchar(255) NOT NULL, \"agent_reply_length\" varchar(8) NOT NULL, \"agent_tts_mode\" varchar(12) NOT NULL, \"agent_prompt_mode_enabled\" bool NOT NULL, \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"qq_bot_access_rule\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"target_type\" varchar(20) NOT NULL, \"target_qq_number\" varchar(20) NOT NULL, \"effect\" varchar(20) NOT NULL, \"note\" varchar(200) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_level\" varchar(20) NOT NULL)",
+    "CREATE TABLE \"qq_bot_automation_rule\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"name\" varchar(80) NOT NULL, \"kind\" varchar(32) NOT NULL, \"enabled\" bool NOT NULL, \"target_type\" varchar(20) NOT NULL, \"target_id\" varchar(20) NOT NULL, \"options\" text NOT NULL CHECK ((JSON_VALID(\"options\") OR \"options\" IS NULL)), \"cooldown_seconds\" integer unsigned NOT NULL CHECK (\"cooldown_seconds\" >= 0), \"last_triggered_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, CONSTRAINT \"qqbot_automation_rule_name\" UNIQUE (\"bot_id\", \"name\"))",
+    "CREATE TABLE \"qq_bot_chat_favorability\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"character_id\" integer NOT NULL, \"qq_number\" varchar(20) NOT NULL, \"updated_at\" datetime NOT NULL, \"affection\" real NOT NULL, \"trust\" real NOT NULL, \"attachment\" real NOT NULL, \"possessive\" real NOT NULL, \"total_interactions\" integer unsigned NOT NULL CHECK (\"total_interactions\" >= 0), \"last_interaction_at\" datetime NULL, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"qq_bot_chat_message\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"role\" varchar(20) NOT NULL, \"content\" text NOT NULL, \"audio_url\" varchar(200) NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"session_id\" bigint NOT NULL REFERENCES \"qq_bot_chat_session\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"external_message_id\" varchar(128) NOT NULL, \"conversation_seq\" bigint unsigned NOT NULL CHECK (\"conversation_seq\" >= 0), \"sender_permission\" varchar(20) NOT NULL)",
+    "CREATE TABLE \"qq_bot_chat_session\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"qq_number\" varchar(20) NOT NULL, \"is_group\" bool NOT NULL, \"title\" varchar(200) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"reply_mode\" varchar(16) NOT NULL, \"history_sequence\" bigint unsigned NOT NULL CHECK (\"history_sequence\" >= 0))",
+    "CREATE TABLE \"qq_bot_device_credential\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"device_id\" varchar(128) NOT NULL, \"credential_hash\" varchar(256) NOT NULL, \"created_at\" datetime NOT NULL, \"rotated_at\" datetime NOT NULL, \"last_used_at\" datetime NULL, \"revoked_at\" datetime NULL, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"qq_bot_unique_device_credential\" UNIQUE (\"bot_id\", \"device_id\"))",
+    "CREATE TABLE \"qq_bot_event\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"event_id\" varchar(128) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"post_type\" varchar(20) NOT NULL, \"event_type\" varchar(64) NOT NULL, \"request_kind\" varchar(20) NOT NULL, \"request_key\" varchar(64) NOT NULL, \"handling\" varchar(20) NOT NULL, \"action_request_id\" varchar(128) NOT NULL, \"received_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, CONSTRAINT \"qqbot_event_unique_id\" UNIQUE (\"bot_id\", \"event_id\"))",
+    "CREATE TABLE \"qq_bot_event_delivery\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"event_id\" bigint NOT NULL REFERENCES \"qq_bot_event\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"rule_id\" bigint NULL REFERENCES \"qq_bot_automation_rule\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"rule_name\" varchar(80) NOT NULL, \"rule_snapshot\" text NOT NULL CHECK ((JSON_VALID(\"rule_snapshot\") OR \"rule_snapshot\" IS NULL)), \"request_id\" varchar(128) NOT NULL UNIQUE, \"status\" varchar(20) NOT NULL, \"detail\" varchar(2000) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, CONSTRAINT \"qqbot_event_delivery_rule\" UNIQUE (\"event_id\", \"rule_name\"))",
+    "CREATE TABLE \"qq_bot_group_input\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"state\" varchar(20) NOT NULL, \"request_json\" text NOT NULL CHECK ((JSON_VALID(\"request_json\") OR \"request_json\" IS NULL)), \"receipt_json\" text NOT NULL CHECK ((JSON_VALID(\"receipt_json\") OR \"receipt_json\" IS NULL)), \"reply_text\" text NOT NULL, \"delivery_state\" varchar(20) NOT NULL, \"request_id\" varchar(128) NOT NULL, \"error\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"session_id\" bigint NOT NULL REFERENCES \"qq_bot_chat_session\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"message_id\" bigint NOT NULL UNIQUE REFERENCES \"qq_bot_chat_message\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"qq_bot_group_member\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_qq_number\" varchar(20) NOT NULL, \"user_qq_number\" varchar(20) NOT NULL, \"group_nickname\" varchar(100) NOT NULL, \"role\" varchar(30) NOT NULL, \"first_seen_at\" datetime NOT NULL, \"last_seen_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"qq_bot_group_memory_segment\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"character_id\" integer NOT NULL, \"group_qq_number\" varchar(20) NOT NULL, \"start_time\" datetime NOT NULL, \"end_time\" datetime NOT NULL, \"message_count\" integer unsigned NOT NULL CHECK (\"message_count\" >= 0), \"participants\" text NOT NULL CHECK ((JSON_VALID(\"participants\") OR \"participants\" IS NULL)), \"topics\" text NOT NULL CHECK ((JSON_VALID(\"topics\") OR \"topics\" IS NULL)), \"summary_text\" text NOT NULL, \"bot_actions_text\" text NOT NULL, \"unresolved_text\" text NOT NULL, \"level\" varchar(20) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"end_message_id\" bigint NULL REFERENCES \"qq_bot_chat_message\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"session_id\" bigint NOT NULL REFERENCES \"qq_bot_chat_session\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"start_message_id\" bigint NULL REFERENCES \"qq_bot_chat_message\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"qqbot_gmem_range_unique\" UNIQUE (\"session_id\", \"start_message_id\", \"end_message_id\", \"level\"))",
+    "CREATE TABLE \"qq_bot_pairing_token\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"token\" varchar(96) NOT NULL UNIQUE, \"expires_at\" datetime NOT NULL, \"consumed_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"bot_id\" bigint NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"qq_bot_user_profile\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"qq_number\" varchar(20) NOT NULL, \"nickname\" varchar(100) NOT NULL, \"avatar_url\" varchar(200) NOT NULL, \"first_seen_at\" datetime NOT NULL, \"last_seen_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"bot_id\" bigint NOT NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"qq_bot_user_setting\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"default_bot_id\" bigint NULL REFERENCES \"qq_bot\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"story_call_message\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"sender_type\" varchar(20) NOT NULL, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"character_sender_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"process_id\" bigint NOT NULL REFERENCES \"story_call_process\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"session_id\" bigint NOT NULL REFERENCES \"story_call_session\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"story_call_message_audio_segment\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"segment_index\" integer unsigned NOT NULL CHECK (\"segment_index\" >= 0), \"content\" text NOT NULL, \"audio_url\" varchar(500) NULL, \"duration_ms\" integer unsigned NULL CHECK (\"duration_ms\" >= 0), \"status\" varchar(20) NOT NULL, \"error_message\" text NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"message_id\" bigint NOT NULL REFERENCES \"story_call_message\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"uniq_call_message_audio_segment_index\" UNIQUE (\"message_id\", \"segment_index\"))",
+    "CREATE TABLE \"story_call_process\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"title\" varchar(120) NOT NULL, \"status\" varchar(20) NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"last_call_at\" datetime NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_session_id\" bigint NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"story_call_session\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"direction\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"started_at\" datetime NOT NULL, \"answered_at\" datetime NULL, \"ended_at\" datetime NULL, \"duration_seconds\" integer unsigned NOT NULL CHECK (\"duration_seconds\" >= 0), \"ended_reason\" varchar(120) NOT NULL, \"summary\" text NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"character_id\" bigint NOT NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"owner_user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"process_id\" bigint NOT NULL REFERENCES \"story_call_process\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"story_game_participant\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"actor_type\" varchar(20) NOT NULL, \"role\" varchar(20) NOT NULL, \"display_name\" varchar(120) NOT NULL, \"order\" integer unsigned NOT NULL CHECK (\"order\" >= 0), \"state\" text NOT NULL CHECK ((JSON_VALID(\"state\") OR \"state\" IS NULL)), \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"session_id\" bigint NOT NULL REFERENCES \"story_game_session\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"story_game_session\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"game_id\" varchar(80) NOT NULL, \"title\" varchar(120) NOT NULL, \"mode\" varchar(20) NOT NULL, \"status\" varchar(20) NOT NULL, \"current_turn\" integer unsigned NOT NULL CHECK (\"current_turn\" >= 0), \"state\" text NOT NULL CHECK ((JSON_VALID(\"state\") OR \"state\" IS NULL)), \"result\" text NOT NULL CHECK ((JSON_VALID(\"result\") OR \"result\" IS NULL)), \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"started_at\" datetime NULL, \"finished_at\" datetime NULL, \"primary_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"agent_session_id\" bigint NULL REFERENCES \"Agent_session_map\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"story_game_turn\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"turn_index\" integer unsigned NOT NULL CHECK (\"turn_index\" >= 0), \"actor_type\" varchar(20) NOT NULL, \"action\" varchar(80) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"result\" text NOT NULL CHECK ((JSON_VALID(\"result\") OR \"result\" IS NULL)), \"character_reply\" text NOT NULL CHECK ((JSON_VALID(\"character_reply\") OR \"character_reply\" IS NULL)), \"created_at\" datetime NOT NULL, \"actor_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"actor_user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"session_id\" bigint NOT NULL REFERENCES \"story_game_session\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"stt_user_config\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"config_name\" varchar(100) NOT NULL, \"vendor\" varchar(20) NOT NULL, \"service_url\" varchar(200) NOT NULL, \"retry_count\" integer NOT NULL, \"default_language\" varchar(10) NOT NULL, \"vendor_params\" text NOT NULL CHECK ((JSON_VALID(\"vendor_params\") OR \"vendor_params\" IS NULL)), \"default_params\" text NOT NULL CHECK ((JSON_VALID(\"default_params\") OR \"default_params\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"timeout\" integer NOT NULL)",
+    "CREATE TABLE \"tts_synthesis_cache\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"cache_key\" varchar(64) NOT NULL UNIQUE, \"config_fingerprint\" varchar(64) NOT NULL, \"text_hash\" varchar(64) NOT NULL, \"text_length\" integer unsigned NOT NULL CHECK (\"text_length\" >= 0), \"resolved_params\" text NOT NULL CHECK ((JSON_VALID(\"resolved_params\") OR \"resolved_params\" IS NULL)), \"audio_file\" varchar(255) NOT NULL, \"audio_format\" varchar(16) NOT NULL, \"duration_ms\" bigint unsigned NULL CHECK (\"duration_ms\" >= 0), \"size_bytes\" bigint unsigned NOT NULL CHECK (\"size_bytes\" >= 0), \"created_at\" datetime NOT NULL, \"last_accessed_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tts_config_id\" bigint NULL REFERENCES \"tts_user_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"tts_user_config\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"config_name\" varchar(100) NOT NULL, \"service_url\" varchar(200) NOT NULL, \"version\" varchar(10) NOT NULL, \"default_role\" varchar(50) NOT NULL, \"default_emotion\" varchar(20) NOT NULL, \"text_language\" varchar(20) NOT NULL, \"default_speed\" real NOT NULL, \"timeout\" integer NOT NULL, \"vendor_params\" text NOT NULL CHECK ((JSON_VALID(\"vendor_params\") OR \"vendor_params\" IS NULL)), \"default_params\" text NOT NULL CHECK ((JSON_VALID(\"default_params\") OR \"default_params\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"vendor\" varchar(20) NOT NULL)",
+    "CREATE TABLE \"user_agent_settings\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"enabled\" bool NOT NULL, \"enable_character_state_sync\" bool NOT NULL, \"default_mode\" varchar(32) NOT NULL, \"default_model\" varchar(128) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"default_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_mode\" varchar(32) NOT NULL, \"current_character_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"user_assistant_settings\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"enable_tts\" varchar(20) NOT NULL, \"mic_mode\" varchar(20) NOT NULL, \"floating_window_enabled\" bool NOT NULL, \"floating_window_x\" integer NOT NULL, \"floating_window_y\" integer NOT NULL, \"background_image\" varchar(500) NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"last_assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"user_default_identities\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"nickname\" varchar(100) NOT NULL, \"identity\" varchar(200) NOT NULL, \"bio\" text NOT NULL, \"tags\" text NOT NULL CHECK ((JSON_VALID(\"tags\") OR \"tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"gender\" varchar(20) NOT NULL, \"hobbies\" text NOT NULL CHECK ((JSON_VALID(\"hobbies\") OR \"hobbies\" IS NULL)), \"interests\" text NOT NULL CHECK ((JSON_VALID(\"interests\") OR \"interests\" IS NULL)), \"occupation\" varchar(100) NOT NULL, \"disallowed_topics\" text NOT NULL CHECK ((JSON_VALID(\"disallowed_topics\") OR \"disallowed_topics\" IS NULL)), \"expertise_domains\" text NOT NULL CHECK ((JSON_VALID(\"expertise_domains\") OR \"expertise_domains\" IS NULL)), \"learning_goals\" text NOT NULL CHECK ((JSON_VALID(\"learning_goals\") OR \"learning_goals\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"user_memo\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"title\" varchar(160) NOT NULL, \"content\" text NOT NULL, \"kind\" varchar(24) NOT NULL, \"status\" varchar(24) NOT NULL, \"priority\" varchar(24) NOT NULL, \"remind_at\" datetime NULL, \"due_at\" datetime NULL, \"repeat_rule\" varchar(200) NOT NULL, \"source\" varchar(64) NOT NULL, \"related_session_id\" varchar(128) NOT NULL, \"related_message_id\" varchar(128) NOT NULL, \"semantic_task_id\" varchar(128) NOT NULL, \"last_triggered_at\" datetime NULL, \"snoozed_until\" datetime NULL, \"completed_at\" datetime NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"user_preferences_userpreference\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"background_image_url\" varchar(500) NULL, \"avatar_url\" varchar(500) NULL, \"display_name\" varchar(100) NULL, \"user_tags\" text NOT NULL CHECK ((JSON_VALID(\"user_tags\") OR \"user_tags\" IS NULL)), \"personality_tag\" varchar(200) NULL, \"personality_tag_author\" varchar(100) NULL, \"current_world_id\" bigint NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL UNIQUE REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"call_transcript_commit_on_sentence_end\" bool NOT NULL, \"call_transcript_min_chars\" integer unsigned NOT NULL CHECK (\"call_transcript_min_chars\" >= 0), \"call_transcript_silence_ms\" integer unsigned NOT NULL CHECK (\"call_transcript_silence_ms\" >= 0), \"call_transcript_submit_mode\" varchar(32) NOT NULL, \"call_tts_strip_parentheses\" bool NOT NULL, \"chat_auto_scroll_locked\" bool NOT NULL, \"environment\" text NOT NULL CHECK ((JSON_VALID(\"environment\") OR \"environment\" IS NULL)), \"chat_thoughts_default_expanded\" bool NOT NULL)",
+    "CREATE TABLE \"user_world_identities\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"avatar\" varchar(100) NULL, \"nickname\" varchar(100) NOT NULL, \"title\" varchar(100) NOT NULL, \"bio\" text NOT NULL, \"tags\" text NOT NULL CHECK ((JSON_VALID(\"tags\") OR \"tags\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"world_id\" bigint NOT NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"card_background\" varchar(100) NULL, \"global_background\" varchar(100) NULL)",
+    "CREATE TABLE \"users_activity_presence\" (\"user_id\" bigint NOT NULL PRIMARY KEY REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"captured_at\" datetime NULL, \"source_client_id\" varchar(128) NOT NULL, \"received_at\" datetime NOT NULL, \"refresh_requested_at\" datetime NULL)",
+    "CREATE TABLE \"users_auth_token\" (\"key\" varchar(64) NOT NULL PRIMARY KEY, \"client_id\" varchar(128) NOT NULL, \"client_type\" varchar(32) NOT NULL, \"user_agent\" text NOT NULL, \"ip_address\" char(39) NULL, \"created\" datetime NOT NULL, \"last_used_at\" datetime NULL, \"expires_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"absolute_expires_at\" datetime NOT NULL)",
+    "CREATE TABLE \"users_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"username\" varchar(150) NOT NULL UNIQUE, \"role\" varchar(20) NOT NULL, \"is_staff\" bool NOT NULL, \"is_superuser\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"last_login\" datetime NULL, \"ws_session_id\" varchar(100) NULL)",
+    "CREATE TABLE \"users_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"users_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"vision_analysis_run\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"source_service\" varchar(64) NOT NULL, \"related_session_id\" varchar(128) NOT NULL, \"related_message_id\" varchar(128) NOT NULL, \"tool_call_id\" varchar(128) NOT NULL, \"prompt\" text NOT NULL, \"image_count\" integer unsigned NOT NULL CHECK (\"image_count\" >= 0), \"image_refs\" text NOT NULL CHECK ((JSON_VALID(\"image_refs\") OR \"image_refs\" IS NULL)), \"result_content\" text NOT NULL, \"result_summary\" text NOT NULL, \"model\" varchar(128) NOT NULL, \"usage\" text NOT NULL CHECK ((JSON_VALID(\"usage\") OR \"usage\" IS NULL)), \"status\" varchar(20) NOT NULL, \"error\" text NOT NULL, \"metadata\" text NOT NULL CHECK ((JSON_VALID(\"metadata\") OR \"metadata\" IS NULL)), \"created_at\" datetime NOT NULL, \"finished_at\" datetime NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"vision_config_id\" bigint NULL REFERENCES \"vision_config\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"vision_config\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"vision_name\" varchar(100) NOT NULL, \"vendor\" varchar(50) NOT NULL, \"vision_model\" varchar(100) NOT NULL, \"api_endpoint\" varchar(200) NOT NULL, \"status\" varchar(20) NOT NULL, \"total_requests\" integer unsigned NOT NULL CHECK (\"total_requests\" >= 0), \"total_images\" integer unsigned NOT NULL CHECK (\"total_images\" >= 0), \"last_request_at\" datetime NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"is_default\" bool NOT NULL, \"ai_entity_id\" bigint NULL REFERENCES \"ai_ai_entity\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"api_key\" varchar(200) NOT NULL)",
+    "CREATE TABLE \"vtu_workspace\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(100) NOT NULL, \"is_default\" bool NOT NULL, \"schema_version\" integer unsigned NOT NULL CHECK (\"schema_version\" >= 0), \"character_layout\" text NOT NULL CHECK ((JSON_VALID(\"character_layout\") OR \"character_layout\" IS NULL)), \"panel_layout\" text NOT NULL CHECK ((JSON_VALID(\"panel_layout\") OR \"panel_layout\" IS NULL)), \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" bigint NOT NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"workspace_layout\" text NOT NULL CHECK ((JSON_VALID(\"workspace_layout\") OR \"workspace_layout\" IS NULL)), \"assistant_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE TABLE \"world_character_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"audio_url\" varchar(500) NULL, \"video_url\" varchar(500) NULL, \"involved_characters\" text NOT NULL CHECK ((JSON_VALID(\"involved_characters\") OR \"involved_characters\" IS NULL)), \"think_info\" text NOT NULL CHECK ((JSON_VALID(\"think_info\") OR \"think_info\" IS NULL)), \"think_text\" text NULL, \"favorability_info\" text NOT NULL CHECK ((JSON_VALID(\"favorability_info\") OR \"favorability_info\" IS NULL)), \"created_at\" datetime NOT NULL, \"character_sender_id\" bigint NULL REFERENCES \"characters_character\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"thread_id\" bigint NOT NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"attachments\" text NOT NULL CHECK ((JSON_VALID(\"attachments\") OR \"attachments\" IS NULL)), \"vision_info\" text NOT NULL CHECK ((JSON_VALID(\"vision_info\") OR \"vision_info\" IS NULL)))",
+    "CREATE TABLE \"world_user_messages\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid\" char(32) NOT NULL UNIQUE, \"content\" text NOT NULL, \"message_type\" varchar(20) NOT NULL, \"involved_characters\" text NOT NULL CHECK ((JSON_VALID(\"involved_characters\") OR \"involved_characters\" IS NULL)), \"created_at\" datetime NOT NULL, \"thread_id\" bigint NOT NULL REFERENCES \"narrative_thread\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"attachments\" text NOT NULL CHECK ((JSON_VALID(\"attachments\") OR \"attachments\" IS NULL)), \"vision_info\" text NOT NULL CHECK ((JSON_VALID(\"vision_info\") OR \"vision_info\" IS NULL)))",
+    "CREATE TABLE \"world_vector_snapshots\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"stability\" real NOT NULL, \"openness\" real NOT NULL, \"intensity\" real NOT NULL, \"determinism\" real NOT NULL, \"change_reason\" text NOT NULL CHECK ((JSON_VALID(\"change_reason\") OR \"change_reason\" IS NULL)), \"created_at\" datetime NOT NULL, \"creator_id\" bigint NULL REFERENCES \"users_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"previous_snapshot_id\" bigint NULL REFERENCES \"world_vector_snapshots\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"world_id\" bigint NOT NULL REFERENCES \"narrative_world\" (\"id\") DEFERRABLE INITIALLY DEFERRED)",
+    "CREATE INDEX \"Agent_conne_connect_626a0d_idx\" ON \"Agent_connector_event\" (\"connector_id\", \"status\", \"created_at\")",
+    "CREATE INDEX \"Agent_conne_desired_604bda_idx\" ON \"Agent_connector\" (\"desired_state\", \"runtime_state\")",
+    "CREATE INDEX \"Agent_conne_status_0bf1e0_idx\" ON \"Agent_connector_event\" (\"status\", \"lease_expires_at\")",
+    "CREATE INDEX \"Agent_conne_user_key_idx\" ON \"Agent_connector\" (\"user_id\", \"connector_key\")",
+    "CREATE INDEX \"Agent_connector_event_assistant_id_52b2a9e6\" ON \"Agent_connector_event\" (\"assistant_id\")",
+    "CREATE INDEX \"Agent_connector_event_connector_id_39696029\" ON \"Agent_connector_event\" (\"connector_id\")",
+    "CREATE INDEX \"Agent_connector_user_id_425f19fb\" ON \"Agent_connector\" (\"user_id\")",
+    "CREATE INDEX \"Agent_director_run_session_map_id_8877dae4\" ON \"Agent_director_run\" (\"session_map_id\")",
+    "CREATE INDEX \"Agent_event_handler_idx\" ON \"Agent_connector_event\" (\"assistant_id\", \"status\", \"available_at\")",
+    "CREATE INDEX \"Agent_exter_provide_6c1672_idx\" ON \"Agent_external_email_account\" (\"provider\", \"enabled\")",
+    "CREATE INDEX \"Agent_exter_user_id_ef1524_idx\" ON \"Agent_external_email_account\" (\"user_id\", \"enabled\")",
+    "CREATE INDEX \"Agent_memory_agent_character_id_a8fc7c0b\" ON \"Agent_memory\" (\"agent_character_id\")",
+    "CREATE INDEX \"Agent_memory_assistant_id_0d18b9df\" ON \"Agent_memory\" (\"assistant_id\")",
+    "CREATE INDEX \"Agent_memory_user_id_286b2aa7\" ON \"Agent_memory\" (\"user_id\")",
+    "CREATE INDEX \"Agent_messa_kind_260877_idx\" ON \"Agent_message_map\" (\"kind\", \"sync_status\")",
+    "CREATE INDEX \"Agent_messa_message_ba2e81_idx\" ON \"Agent_message_speech_segment\" (\"message_id\", \"group_index\", \"sequence\")",
+    "CREATE INDEX \"Agent_messa_session_ab15ca_idx\" ON \"Agent_message_map\" (\"session_map_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_messa_tool_ca_fd7019_idx\" ON \"Agent_message_map\" (\"tool_call_id\")",
+    "CREATE INDEX \"Agent_message_map_session_map_id_0e3d80dc\" ON \"Agent_message_map\" (\"session_map_id\")",
+    "CREATE INDEX \"Agent_message_map_speaker_assistant_id_04c1f00f\" ON \"Agent_message_map\" (\"speaker_assistant_id\")",
+    "CREATE INDEX \"Agent_message_map_speaker_character_id_4f9cb161\" ON \"Agent_message_map\" (\"speaker_character_id\")",
+    "CREATE INDEX \"Agent_message_speech_segment_audio_asset_id_af61d862\" ON \"Agent_message_speech_segment\" (\"audio_asset_id\")",
+    "CREATE INDEX \"Agent_message_speech_segment_message_id_65f6406e\" ON \"Agent_message_speech_segment\" (\"message_id\")",
+    "CREATE INDEX \"Agent_self__action__bdaf81_idx\" ON \"Agent_self_awake_action\" (\"action_type\", \"status\")",
+    "CREATE INDEX \"Agent_self__assista_7c6afa_idx\" ON \"Agent_self_awake_run\" (\"assistant_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__assista_d33d92_idx\" ON \"Agent_self_awake_diary\" (\"assistant_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__charact_1bc0ff_idx\" ON \"Agent_self_awake_diary\" (\"character_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__charact_764d38_idx\" ON \"Agent_self_awake_run\" (\"character_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__continu_5cf5ef_idx\" ON \"Agent_self_awake_diary\" (\"continuity_key\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__event_s_362e32_idx\" ON \"Agent_self_awake_run\" (\"event_source\", \"event_id\")",
+    "CREATE INDEX \"Agent_self__event_t_b4fd36_idx\" ON \"Agent_self_awake_run\" (\"event_type\", \"event_occurred_at\")",
+    "CREATE INDEX \"Agent_self__importa_beb11f_idx\" ON \"Agent_self_awake_diary\" (\"importance\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__next_wa_2947a6_idx\" ON \"Agent_self_awake_run\" (\"next_wake_at\")",
+    "CREATE INDEX \"Agent_self__run_id_1e0895_idx\" ON \"Agent_self_awake_diary\" (\"run_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__run_id_7de153_idx\" ON \"Agent_self_awake_action\" (\"run_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__source__5f4ec8_idx\" ON \"Agent_self_awake_run\" (\"source_service\", \"external_run_id\")",
+    "CREATE INDEX \"Agent_self__status_e98224_idx\" ON \"Agent_self_awake_run\" (\"status\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__user_id_4e8eb5_idx\" ON \"Agent_self_awake_diary\" (\"user_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__user_id_a777dd_idx\" ON \"Agent_self_awake_run\" (\"user_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__user_id_f5d4af_idx\" ON \"Agent_self_awake_action\" (\"user_id\", \"created_at\")",
+    "CREATE INDEX \"Agent_self__visible_017ebc_idx\" ON \"Agent_self_awake_diary\" (\"visible_to_user\", \"created_at\")",
+    "CREATE INDEX \"Agent_self_awake_action_run_id_4caa4f09\" ON \"Agent_self_awake_action\" (\"run_id\")",
+    "CREATE INDEX \"Agent_self_awake_action_user_id_81d73374\" ON \"Agent_self_awake_action\" (\"user_id\")",
+    "CREATE INDEX \"Agent_self_awake_diary_assistant_id_50bdc8ea\" ON \"Agent_self_awake_diary\" (\"assistant_id\")",
+    "CREATE INDEX \"Agent_self_awake_diary_character_id_9e112536\" ON \"Agent_self_awake_diary\" (\"character_id\")",
+    "CREATE INDEX \"Agent_self_awake_diary_run_id_21ee3fb0\" ON \"Agent_self_awake_diary\" (\"run_id\")",
+    "CREATE INDEX \"Agent_self_awake_diary_user_id_1b647696\" ON \"Agent_self_awake_diary\" (\"user_id\")",
+    "CREATE INDEX \"Agent_self_awake_run_assistant_id_714166f0\" ON \"Agent_self_awake_run\" (\"assistant_id\")",
+    "CREATE INDEX \"Agent_self_awake_run_character_id_851b175e\" ON \"Agent_self_awake_run\" (\"character_id\")",
+    "CREATE INDEX \"Agent_self_awake_run_user_id_5d9c9641\" ON \"Agent_self_awake_run\" (\"user_id\")",
+    "CREATE INDEX \"Agent_sessi_assista_075f37_idx\" ON \"Agent_session_participant\" (\"assistant_id\", \"updated_at\")",
+    "CREATE INDEX \"Agent_sessi_assista_ae5601_idx\" ON \"Agent_session_map\" (\"assistant_id\", \"updated_at\")",
+    "CREATE INDEX \"Agent_sessi_charact_7d2446_idx\" ON \"Agent_session_map\" (\"character_id\", \"updated_at\")",
+    "CREATE INDEX \"Agent_sessi_session_a92b4d_idx\" ON \"Agent_session_participant\" (\"session_map_id\", \"enabled\", \"position\")",
+    "CREATE INDEX \"Agent_sessi_source_ef91b9_idx\" ON \"Agent_session_map\" (\"source\", \"external_session_id\")",
+    "CREATE INDEX \"Agent_sessi_user_id_1028dd_idx\" ON \"Agent_session_map\" (\"user_id\", \"updated_at\")",
+    "CREATE INDEX \"Agent_session_map_assistant_id_2361defa\" ON \"Agent_session_map\" (\"assistant_id\")",
+    "CREATE INDEX \"Agent_session_map_character_id_11ebc150\" ON \"Agent_session_map\" (\"character_id\")",
+    "CREATE INDEX \"Agent_session_map_user_id_140ce819\" ON \"Agent_session_map\" (\"user_id\")",
+    "CREATE INDEX \"Agent_session_participant_assistant_id_2927a905\" ON \"Agent_session_participant\" (\"assistant_id\")",
+    "CREATE INDEX \"Agent_session_participant_character_id_8c004a53\" ON \"Agent_session_participant\" (\"character_id\")",
+    "CREATE INDEX \"Agent_session_participant_session_map_id_dfa06602\" ON \"Agent_session_participant\" (\"session_map_id\")",
+    "CREATE INDEX \"Agent_skill_installation_user_id_e9866db4\" ON \"Agent_skill_installation\" (\"user_id\")",
+    "CREATE INDEX \"Agent_skill_user_id_1d23cc_idx\" ON \"Agent_skill_installation\" (\"user_id\", \"device_id\", \"enabled\")",
+    "CREATE INDEX \"Agent_skill_user_id_b6c0c8_idx\" ON \"Agent_skill_installation\" (\"user_id\", \"skill_name\")",
+    "CREATE INDEX \"Agent_work__assista_266cac_idx\" ON \"Agent_work_memory\" (\"assistant_id\", \"scope\", \"updated_at\")",
+    "CREATE INDEX \"Agent_work__charact_304cb3_idx\" ON \"Agent_work_memory\" (\"character_id\", \"scope\", \"updated_at\")",
+    "CREATE INDEX \"Agent_work__user_id_4808fe_idx\" ON \"Agent_work_memory\" (\"user_id\", \"scope\", \"updated_at\")",
+    "CREATE INDEX \"Agent_work_memory_assistant_id_2fce0521\" ON \"Agent_work_memory\" (\"assistant_id\")",
+    "CREATE INDEX \"Agent_work_memory_character_id_d644a863\" ON \"Agent_work_memory\" (\"character_id\")",
+    "CREATE INDEX \"Agent_work_memory_user_id_0bdbf4e5\" ON \"Agent_work_memory\" (\"user_id\")",
+    "CREATE INDEX \"Task_timer_timertriggerlog_task_id_723e0c65\" ON \"Task_timer_timertriggerlog\" (\"task_id\")",
+    "CREATE INDEX \"Task_timer_timertriggerlog_task_key_6f374e8e\" ON \"Task_timer_timertriggerlog\" (\"task_key\")",
+    "CREATE INDEX \"Users_mobilepairing_expires_at_dd7e99f3\" ON \"Users_mobilepairing\" (\"expires_at\")",
+    "CREATE INDEX \"Users_mobilepairing_user_id_a096b972\" ON \"Users_mobilepairing\" (\"user_id\")",
+    "CREATE INDEX \"agent_dir_session_created_idx\" ON \"Agent_director_run\" (\"session_map_id\", \"created_at\")",
+    "CREATE INDEX \"agent_dir_session_user_idx\" ON \"Agent_director_run\" (\"session_map_id\", \"external_user_message_id\")",
+    "CREATE INDEX \"agent_dir_status_updated_idx\" ON \"Agent_director_run\" (\"status\", \"updated_at\")",
+    "CREATE INDEX \"agent_mem_assistant_idx\" ON \"Agent_memory\" (\"assistant_id\", \"status\")",
+    "CREATE INDEX \"agent_mem_char_status_idx\" ON \"Agent_memory\" (\"agent_character_id\", \"status\")",
+    "CREATE INDEX \"agent_mem_scope_idx\" ON \"Agent_memory\" (\"user_id\", \"scope_type\", \"scope_key\")",
+    "CREATE INDEX \"agent_mem_user_status_idx\" ON \"Agent_memory\" (\"user_id\", \"status\", \"updated_at\")",
+    "CREATE INDEX \"ai_ai_entit_ai_mode_9c3821_idx\" ON \"ai_ai_entity\" (\"ai_model\")",
+    "CREATE INDEX \"ai_ai_entit_ai_name_c66745_idx\" ON \"ai_ai_entity\" (\"ai_name\")",
+    "CREATE INDEX \"ai_ai_entit_created_3b07e3_idx\" ON \"ai_ai_entity\" (\"created_at\")",
+    "CREATE INDEX \"ai_ai_entit_last_ap_bc240b_idx\" ON \"ai_ai_entity\" (\"last_api_call_at\")",
+    "CREATE INDEX \"ai_ai_entit_status_d08e4c_idx\" ON \"ai_ai_entity\" (\"status\", \"last_activity\")",
+    "CREATE INDEX \"ai_ai_entit_user_id_31a624_idx\" ON \"ai_ai_entity\" (\"user_id\", \"status\")",
+    "CREATE INDEX \"ai_ai_entit_vendor_21008b_idx\" ON \"ai_ai_entity\" (\"vendor\")",
+    "CREATE INDEX \"ai_ai_entity_characters_aientity_id_c1318bd9\" ON \"ai_ai_entity_characters\" (\"aientity_id\")",
+    "CREATE UNIQUE INDEX \"ai_ai_entity_characters_aientity_id_character_id_fc2c46f7_uniq\" ON \"ai_ai_entity_characters\" (\"aientity_id\", \"character_id\")",
+    "CREATE INDEX \"ai_ai_entity_characters_character_id_f52b3607\" ON \"ai_ai_entity_characters\" (\"character_id\")",
+    "CREATE INDEX \"ai_ai_entity_user_id_0b7fc41e\" ON \"ai_ai_entity\" (\"user_id\")",
+    "CREATE UNIQUE INDEX \"ai_ai_entity_user_id_ai_name_29bfbb39_uniq\" ON \"ai_ai_entity\" (\"user_id\", \"ai_name\")",
+    "CREATE INDEX \"assistant_a_assista_17e166_idx\" ON \"assistant_ai_messages\" (\"assistant_id\", \"created_at\")",
+    "CREATE INDEX \"assistant_a_charact_906548_idx\" ON \"assistant_ai_messages\" (\"character_sender_id\", \"created_at\")",
+    "CREATE INDEX \"assistant_a_source_11339d_idx\" ON \"assistant_ai_messages\" (\"source\", \"external_session_id\", \"external_message_id\")",
+    "CREATE INDEX \"assistant_ai_messages_assistant_id_5aee1bbb\" ON \"assistant_ai_messages\" (\"assistant_id\")",
+    "CREATE INDEX \"assistant_ai_messages_character_sender_id_3ba07dc0\" ON \"assistant_ai_messages\" (\"character_sender_id\")",
+    "CREATE INDEX \"assistant_ai_messages_created_at_8890104b\" ON \"assistant_ai_messages\" (\"created_at\")",
+    "CREATE INDEX \"assistant_ai_messages_external_message_id_7ad2c17c\" ON \"assistant_ai_messages\" (\"external_message_id\")",
+    "CREATE INDEX \"assistant_ai_messages_external_session_id_a51a811a\" ON \"assistant_ai_messages\" (\"external_session_id\")",
+    "CREATE INDEX \"assistant_ai_messages_source_bc0210bd\" ON \"assistant_ai_messages\" (\"source\")",
+    "CREATE INDEX \"assistant_s_assista_56e644_idx\" ON \"assistant_step_messages\" (\"assistant_message_id\", \"sequence_index\")",
+    "CREATE INDEX \"assistant_s_assista_7b4f9a_idx\" ON \"assistant_step_messages\" (\"assistant_id\", \"created_at\")",
+    "CREATE INDEX \"assistant_s_externa_ca23ce_idx\" ON \"assistant_step_messages\" (\"external_part_id\")",
+    "CREATE INDEX \"assistant_s_source_cd7ca9_idx\" ON \"assistant_step_messages\" (\"source\", \"external_session_id\", \"external_message_id\")",
+    "CREATE INDEX \"assistant_step_messages_assistant_id_29bbe602\" ON \"assistant_step_messages\" (\"assistant_id\")",
+    "CREATE INDEX \"assistant_step_messages_assistant_message_id_ddc7abcc\" ON \"assistant_step_messages\" (\"assistant_message_id\")",
+    "CREATE INDEX \"assistant_step_messages_created_at_d9605cf8\" ON \"assistant_step_messages\" (\"created_at\")",
+    "CREATE INDEX \"assistant_step_messages_external_message_id_cb45ce40\" ON \"assistant_step_messages\" (\"external_message_id\")",
+    "CREATE INDEX \"assistant_step_messages_external_part_id_46b0e645\" ON \"assistant_step_messages\" (\"external_part_id\")",
+    "CREATE INDEX \"assistant_step_messages_external_session_id_5e378341\" ON \"assistant_step_messages\" (\"external_session_id\")",
+    "CREATE INDEX \"assistant_step_messages_source_f781e535\" ON \"assistant_step_messages\" (\"source\")",
+    "CREATE INDEX \"assistant_step_messages_tool_call_id_af8802bd\" ON \"assistant_step_messages\" (\"tool_call_id\")",
+    "CREATE INDEX \"assistant_t_assista_9b4371_idx\" ON \"assistant_tool_messages\" (\"assistant_id\", \"created_at\")",
+    "CREATE INDEX \"assistant_t_externa_6b9d9e_idx\" ON \"assistant_tool_messages\" (\"external_part_id\")",
+    "CREATE INDEX \"assistant_t_source_d815c7_idx\" ON \"assistant_tool_messages\" (\"source\", \"external_session_id\", \"external_message_id\")",
+    "CREATE INDEX \"assistant_t_step_id_335427_idx\" ON \"assistant_tool_messages\" (\"step_id\", \"sequence_index\")",
+    "CREATE INDEX \"assistant_tool_messages_assistant_id_6ec81602\" ON \"assistant_tool_messages\" (\"assistant_id\")",
+    "CREATE INDEX \"assistant_tool_messages_created_at_237835ca\" ON \"assistant_tool_messages\" (\"created_at\")",
+    "CREATE INDEX \"assistant_tool_messages_external_message_id_4dc7a646\" ON \"assistant_tool_messages\" (\"external_message_id\")",
+    "CREATE INDEX \"assistant_tool_messages_external_part_id_78f21a57\" ON \"assistant_tool_messages\" (\"external_part_id\")",
+    "CREATE INDEX \"assistant_tool_messages_external_session_id_d0c55101\" ON \"assistant_tool_messages\" (\"external_session_id\")",
+    "CREATE INDEX \"assistant_tool_messages_source_3bd22a82\" ON \"assistant_tool_messages\" (\"source\")",
+    "CREATE INDEX \"assistant_tool_messages_step_id_6c1b62e4\" ON \"assistant_tool_messages\" (\"step_id\")",
+    "CREATE INDEX \"assistant_tool_messages_tool_call_id_4a9b2d20\" ON \"assistant_tool_messages\" (\"tool_call_id\")",
+    "CREATE INDEX \"assistant_u_assista_519fc7_idx\" ON \"assistant_user_messages\" (\"assistant_id\", \"created_at\")",
+    "CREATE INDEX \"assistant_u_source_56ce32_idx\" ON \"assistant_user_messages\" (\"source\", \"external_session_id\", \"external_message_id\")",
+    "CREATE INDEX \"assistant_user_messages_assistant_id_b4b2c281\" ON \"assistant_user_messages\" (\"assistant_id\")",
+    "CREATE INDEX \"assistant_user_messages_created_at_d8937da8\" ON \"assistant_user_messages\" (\"created_at\")",
+    "CREATE INDEX \"assistant_user_messages_external_message_id_b537353f\" ON \"assistant_user_messages\" (\"external_message_id\")",
+    "CREATE INDEX \"assistant_user_messages_external_session_id_2d62ef39\" ON \"assistant_user_messages\" (\"external_session_id\")",
+    "CREATE INDEX \"assistant_user_messages_source_155d3607\" ON \"assistant_user_messages\" (\"source\")",
+    "CREATE INDEX \"assistant_user_messages_user_sender_id_6d754cae\" ON \"assistant_user_messages\" (\"user_sender_id\")",
+    "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")",
+    "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")",
+    "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")",
+    "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")",
+    "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")",
+    "CREATE INDEX \"channel_cha_convers_a23be7_idx\" ON \"channel_character_messages\" (\"conversation_link_id\", \"created_at\")",
+    "CREATE INDEX \"channel_cha_send_st_2b08b1_idx\" ON \"channel_character_messages\" (\"send_status\", \"created_at\")",
+    "CREATE INDEX \"channel_character_messages_character_sender_id_c333730e\" ON \"channel_character_messages\" (\"character_sender_id\")",
+    "CREATE INDEX \"channel_character_messages_conversation_link_id_d5489219\" ON \"channel_character_messages\" (\"conversation_link_id\")",
+    "CREATE INDEX \"channel_character_messages_created_at_a0c3ad72\" ON \"channel_character_messages\" (\"created_at\")",
+    "CREATE INDEX \"channel_character_messages_external_message_id_8260132f\" ON \"channel_character_messages\" (\"external_message_id\")",
+    "CREATE INDEX \"channel_character_messages_owner_user_id_26fc439e\" ON \"channel_character_messages\" (\"owner_user_id\")",
+    "CREATE INDEX \"channel_character_messages_send_status_0e1a611b\" ON \"channel_character_messages\" (\"send_status\")",
+    "CREATE INDEX \"channel_con_channel_89c67e_idx\" ON \"channel_conversation_link\" (\"channel\", \"scope\", \"scope_id\")",
+    "CREATE INDEX \"channel_con_owner_u_d76149_idx\" ON \"channel_conversation_link\" (\"owner_user_id\", \"updated_at\")",
+    "CREATE INDEX \"channel_conversation_link_channel_5524e3a1\" ON \"channel_conversation_link\" (\"channel\")",
+    "CREATE INDEX \"channel_conversation_link_owner_user_id_bf04f1b3\" ON \"channel_conversation_link\" (\"owner_user_id\")",
+    "CREATE INDEX \"channel_conversation_link_scope_e51f9723\" ON \"channel_conversation_link\" (\"scope\")",
+    "CREATE INDEX \"channel_conversation_link_scope_id_31312f02\" ON \"channel_conversation_link\" (\"scope_id\")",
+    "CREATE INDEX \"channel_ext_channel_3840be_idx\" ON \"channel_external_app\" (\"channel\", \"app_id\")",
+    "CREATE INDEX \"channel_ext_channel_77dfeb_idx\" ON \"channel_external_app\" (\"channel\", \"enabled\")",
+    "CREATE INDEX \"channel_ext_owner_u_bb8f0b_idx\" ON \"channel_external_app\" (\"owner_user_id\", \"current_status\")",
+    "CREATE INDEX \"channel_external_app_app_id_4457ab06\" ON \"channel_external_app\" (\"app_id\")",
+    "CREATE INDEX \"channel_external_app_channel_03e782a6\" ON \"channel_external_app\" (\"channel\")",
+    "CREATE INDEX \"channel_external_app_current_status_70cb2985\" ON \"channel_external_app\" (\"current_status\")",
+    "CREATE INDEX \"channel_external_app_enabled_16ee7801\" ON \"channel_external_app\" (\"enabled\")",
+    "CREATE INDEX \"channel_external_app_owner_user_id_b30ac1a5\" ON \"channel_external_app\" (\"owner_user_id\")",
+    "CREATE INDEX \"channel_sys_convers_3b1eb6_idx\" ON \"channel_system_events\" (\"conversation_link_id\", \"received_at\")",
+    "CREATE INDEX \"channel_sys_event_t_5372d8_idx\" ON \"channel_system_events\" (\"event_type\", \"received_at\")",
+    "CREATE INDEX \"channel_sys_process_c60cfb_idx\" ON \"channel_system_events\" (\"processed\", \"received_at\")",
+    "CREATE INDEX \"channel_system_events_conversation_link_id_7d71dea0\" ON \"channel_system_events\" (\"conversation_link_id\")",
+    "CREATE INDEX \"channel_system_events_event_type_b828d3fd\" ON \"channel_system_events\" (\"event_type\")",
+    "CREATE INDEX \"channel_system_events_external_app_id_1b1116cd\" ON \"channel_system_events\" (\"external_app_id\")",
+    "CREATE INDEX \"channel_system_events_external_event_id_8cc9dbd2\" ON \"channel_system_events\" (\"external_event_id\")",
+    "CREATE INDEX \"channel_system_events_owner_user_id_ecc43658\" ON \"channel_system_events\" (\"owner_user_id\")",
+    "CREATE INDEX \"channel_system_events_processed_efefa455\" ON \"channel_system_events\" (\"processed\")",
+    "CREATE INDEX \"channel_system_events_received_at_b23ba4ae\" ON \"channel_system_events\" (\"received_at\")",
+    "CREATE INDEX \"channel_use_convers_0bcf2e_idx\" ON \"channel_user_messages\" (\"conversation_link_id\", \"created_at\")",
+    "CREATE INDEX \"channel_use_sender__3704a0_idx\" ON \"channel_user_messages\" (\"sender_platform_id\", \"created_at\")",
+    "CREATE INDEX \"channel_user_messages_conversation_link_id_64f8d764\" ON \"channel_user_messages\" (\"conversation_link_id\")",
+    "CREATE INDEX \"channel_user_messages_created_at_81b2f7df\" ON \"channel_user_messages\" (\"created_at\")",
+    "CREATE INDEX \"channel_user_messages_external_message_id_c1c96912\" ON \"channel_user_messages\" (\"external_message_id\")",
+    "CREATE INDEX \"channel_user_messages_owner_user_id_ca10d642\" ON \"channel_user_messages\" (\"owner_user_id\")",
+    "CREATE INDEX \"channel_user_messages_sender_platform_id_910eaa69\" ON \"channel_user_messages\" (\"sender_platform_id\")",
+    "CREATE INDEX \"characters__ai_memo_adb8d7_idx\" ON \"characters_character\" (\"ai_memory_entity_id\")",
+    "CREATE INDEX \"characters__ai_talk_eb79d6_idx\" ON \"characters_character\" (\"ai_talk_entity_id\")",
+    "CREATE INDEX \"characters__creator_c25606_idx\" ON \"characters_character\" (\"creator_id\")",
+    "CREATE INDEX \"characters__name_6d8b81_idx\" ON \"characters_character\" (\"name\")",
+    "CREATE INDEX \"characters__origin__a09a62_idx\" ON \"characters_character\" (\"origin_world_id\")",
+    "CREATE INDEX \"characters__stt_con_ec892f_idx\" ON \"characters_character\" (\"stt_config_id\")",
+    "CREATE INDEX \"characters__tts_con_ac22c2_idx\" ON \"characters_character\" (\"tts_config_id\")",
+    "CREATE INDEX \"characters__vision__fb8525_idx\" ON \"characters_character\" (\"vision_ai_entity_id\")",
+    "CREATE INDEX \"characters_character_agent_visual_costume_id_c1d93146\" ON \"characters_character\" (\"agent_visual_costume_id\")",
+    "CREATE INDEX \"characters_character_ai_memory_entity_id_220281ee\" ON \"characters_character\" (\"ai_memory_entity_id\")",
+    "CREATE INDEX \"characters_character_ai_talk_entity_id_cb0d3d15\" ON \"characters_character\" (\"ai_talk_entity_id\")",
+    "CREATE INDEX \"characters_character_creator_id_6d2aa99f\" ON \"characters_character\" (\"creator_id\")",
+    "CREATE INDEX \"characters_character_default_visual_action_id_e1448f41\" ON \"characters_character\" (\"default_visual_action_id\")",
+    "CREATE INDEX \"characters_character_origin_world_id_f3d699ab\" ON \"characters_character\" (\"origin_world_id\")",
+    "CREATE INDEX \"characters_character_stt_config_id_3bd13241\" ON \"characters_character\" (\"stt_config_id\")",
+    "CREATE INDEX \"characters_character_tts_config_id_11594cca\" ON \"characters_character\" (\"tts_config_id\")",
+    "CREATE INDEX \"characters_character_vision_ai_entity_id_32f793cc\" ON \"characters_character\" (\"vision_ai_entity_id\")",
+    "CREATE INDEX \"characters_character_worlds_character_id_c0e73032\" ON \"characters_character_worlds\" (\"character_id\")",
+    "CREATE UNIQUE INDEX \"characters_character_worlds_character_id_world_id_297d6cdb_uniq\" ON \"characters_character_worlds\" (\"character_id\", \"world_id\")",
+    "CREATE INDEX \"characters_character_worlds_world_id_04249858\" ON \"characters_character_worlds\" (\"world_id\")",
+    "CREATE INDEX \"characters_costume_character_id_f45897e5\" ON \"characters_costume\" (\"character_id\")",
+    "CREATE INDEX \"characters_costume_costume_id_7de565c9\" ON \"characters_costume\" (\"costume_id\")",
+    "CREATE INDEX \"characters_spine_asset_costume_id_101b48c2\" ON \"characters_spine_asset\" (\"costume_id\")",
+    "CREATE INDEX \"characters_spine_texture_asset_id_af17c50a\" ON \"characters_spine_texture\" (\"asset_id\")",
+    "CREATE INDEX \"characters_sticker_character_id_65979292\" ON \"characters_sticker\" (\"character_id\")",
+    "CREATE INDEX \"characters_visual_action_character_id_be47038a\" ON \"characters_visual_action\" (\"character_id\")",
+    "CREATE INDEX \"characters_visual_action_frame_action_id_85b5bf2d\" ON \"characters_visual_action_frame\" (\"action_id\")",
+    "CREATE INDEX \"characters_visual_action_group_character_id_c7cdfade\" ON \"characters_visual_action_group\" (\"character_id\")",
+    "CREATE INDEX \"characters_visual_action_group_item_action_id_08393efd\" ON \"characters_visual_action_group_item\" (\"action_id\")",
+    "CREATE INDEX \"characters_visual_action_group_item_group_id_588cfa7c\" ON \"characters_visual_action_group_item\" (\"group_id\")",
+    "CREATE INDEX \"charsticker_enabled_idx\" ON \"characters_sticker\" (\"character_id\", \"enabled\", \"priority\")",
+    "CREATE INDEX \"charvact_char_enabled_idx\" ON \"characters_visual_action\" (\"character_id\", \"enabled\", \"priority\")",
+    "CREATE INDEX \"charvact_char_intent_idx\" ON \"characters_visual_action\" (\"character_id\", \"intent\")",
+    "CREATE INDEX \"charvact_frame_order_idx\" ON \"characters_visual_action_frame\" (\"action_id\", \"frame_index\")",
+    "CREATE INDEX \"charvgrp_char_enabled_idx\" ON \"characters_visual_action_group\" (\"character_id\", \"enabled\", \"trigger\", \"priority\")",
+    "CREATE INDEX \"charvgrp_char_trigger_idx\" ON \"characters_visual_action_group\" (\"character_id\", \"trigger\")",
+    "CREATE INDEX \"charvgrpi_group_enabled_idx\" ON \"characters_visual_action_group_item\" (\"group_id\", \"enabled\", \"priority\")",
+    "CREATE INDEX \"context_com_created_01d1e3_idx\" ON \"context_compaction_checkpoint\" (\"created_at\")",
+    "CREATE INDEX \"context_com_thread__08a6de_idx\" ON \"context_compaction_checkpoint\" (\"thread_id\", \"stream_key\", \"status\")",
+    "CREATE INDEX \"context_com_thread__c0feb1_idx\" ON \"context_compaction_checkpoint\" (\"thread_id\", \"stream_key\", \"version\" DESC)",
+    "CREATE INDEX \"context_com_through_0e7252_idx\" ON \"context_compaction_checkpoint\" (\"through_event_id\")",
+    "CREATE INDEX \"context_compaction_checkpoint_status_a0d0a15e\" ON \"context_compaction_checkpoint\" (\"status\")",
+    "CREATE INDEX \"context_compaction_checkpoint_thread_id_1ba9841f\" ON \"context_compaction_checkpoint\" (\"thread_id\")",
+    "CREATE INDEX \"context_compaction_checkpoint_through_event_id_3b009bed\" ON \"context_compaction_checkpoint\" (\"through_event_id\")",
+    "CREATE INDEX \"context_con_charact_ae6f56_idx\" ON \"context_contextmemory\" (\"character_id\")",
+    "CREATE INDEX \"context_con_created_364acd_idx\" ON \"context_contextmemory\" (\"created_at\")",
+    "CREATE INDEX \"context_con_last_bu_b7e0f5_idx\" ON \"context_contextmemory\" (\"last_build_at\")",
+    "CREATE INDEX \"context_con_source__19128d_idx\" ON \"context_conversation_event\" (\"source_type\", \"source_id\")",
+    "CREATE INDEX \"context_con_thread__003e89_idx\" ON \"context_conversation_event\" (\"thread_id\", \"sequence\")",
+    "CREATE INDEX \"context_con_thread__b03ac4_idx\" ON \"context_conversation_event\" (\"thread_id\", \"occurred_at\")",
+    "CREATE INDEX \"context_con_updated_7f9fb1_idx\" ON \"context_contextmemory\" (\"updated_at\")",
+    "CREATE INDEX \"context_conversation_event_occurred_at_617358d8\" ON \"context_conversation_event\" (\"occurred_at\")",
+    "CREATE INDEX \"context_conversation_event_thread_id_1628c5b4\" ON \"context_conversation_event\" (\"thread_id\")",
+    "CREATE INDEX \"django_admin_log_content_type_id_c4bce8eb\" ON \"django_admin_log\" (\"content_type_id\")",
+    "CREATE INDEX \"django_admin_log_user_id_c564eba6\" ON \"django_admin_log\" (\"user_id\")",
+    "CREATE UNIQUE INDEX \"django_content_type_app_label_model_76bd3d3b_uniq\" ON \"django_content_type\" (\"app_label\", \"model\")",
+    "CREATE INDEX \"django_session_expire_date_a5c62663\" ON \"django_session\" (\"expire_date\")",
+    "CREATE INDEX \"esp32_call_device_state_idx\" ON \"esp32_call_invite\" (\"device_id\", \"status\", \"created_at\")",
+    "CREATE INDEX \"esp32_call_expires_idx\" ON \"esp32_call_invite\" (\"expires_at\")",
+    "CREATE INDEX \"esp32_call_invite_device_id_16441f7e\" ON \"esp32_call_invite\" (\"device_id\")",
+    "CREATE INDEX \"esp32_call_invite_owner_id_61daaf0f\" ON \"esp32_call_invite\" (\"owner_id\")",
+    "CREATE INDEX \"esp32_call_lease_deadline_5e6b4273\" ON \"esp32_call_lease\" (\"deadline\")",
+    "CREATE INDEX \"esp32_claim_device_state_idx\" ON \"esp32_device_claim\" (\"device_id\", \"consumed\", \"expires_at\")",
+    "CREATE INDEX \"esp32_claim_expires_idx\" ON \"esp32_device_claim\" (\"expires_at\")",
+    "CREATE INDEX \"esp32_cmd_device_state_idx\" ON \"esp32_device_command\" (\"device_id\", \"status\", \"created_at\")",
+    "CREATE INDEX \"esp32_cmd_expires_idx\" ON \"esp32_device_command\" (\"expires_at\")",
+    "CREATE INDEX \"esp32_devic_current_f7133a_idx\" ON \"esp32_device\" (\"current_assistant_id\")",
+    "CREATE INDEX \"esp32_devic_device__46a53d_idx\" ON \"esp32_device_session\" (\"device_id\", \"connected\")",
+    "CREATE INDEX \"esp32_devic_esp_dev_3f911b_idx\" ON \"esp32_device\" (\"esp_device_id\")",
+    "CREATE INDEX \"esp32_devic_esp_sta_61646a_idx\" ON \"esp32_device\" (\"esp_status\", \"esp_last_seen\")",
+    "CREATE INDEX \"esp32_devic_expires_0d1007_idx\" ON \"esp32_device_session\" (\"expires_at\")",
+    "CREATE INDEX \"esp32_devic_last_se_ec6e08_idx\" ON \"esp32_device_session\" (\"last_seen\")",
+    "CREATE INDEX \"esp32_devic_owner_i_ed2c6a_idx\" ON \"esp32_device\" (\"owner_id\", \"esp_status\")",
+    "CREATE INDEX \"esp32_device_claim_claimed_by_id_18e92afc\" ON \"esp32_device_claim\" (\"claimed_by_id\")",
+    "CREATE INDEX \"esp32_device_claim_device_id_56cf371e\" ON \"esp32_device_claim\" (\"device_id\")",
+    "CREATE INDEX \"esp32_device_command_device_id_ec8ebca5\" ON \"esp32_device_command\" (\"device_id\")",
+    "CREATE INDEX \"esp32_device_command_owner_id_09767e21\" ON \"esp32_device_command\" (\"owner_id\")",
+    "CREATE INDEX \"esp32_device_current_assistant_id_8b58e2fc\" ON \"esp32_device\" (\"current_assistant_id\")",
+    "CREATE INDEX \"esp32_device_owner_id_265f0258\" ON \"esp32_device\" (\"owner_id\")",
+    "CREATE INDEX \"esp32_device_session_device_id_f8ea3b99\" ON \"esp32_device_session\" (\"device_id\")",
+    "CREATE UNIQUE INDEX \"esp_one_live_connection\" ON \"esp32_device_session\" (\"device_id\") WHERE \"connected\"",
+    "CREATE INDEX \"favorabilit_charact_f33327_idx\" ON \"favorability_emotion_profile\" (\"character_id\", \"updated_at\")",
+    "CREATE INDEX \"favorabilit_last_in_0b3366_idx\" ON \"favorability_emotion_profile\" (\"last_interaction_at\")",
+    "CREATE UNIQUE INDEX \"memory_active_fact_key_unique\" ON \"memory_memo\" (\"character_id\", \"owner_scope\", \"fact_key\") WHERE (\"status\" = 'active' AND NOT (\"fact_key\" = ''))",
+    "CREATE INDEX \"memory_character_scope_idx\" ON \"memory_memo\" (\"character_id\", \"scope\", \"memory_type\")",
+    "CREATE INDEX \"memory_memo_charact_40184e_idx\" ON \"memory_memo\" (\"character_id\", \"memory_type\")",
+    "CREATE INDEX \"memory_memo_charact_4d7b6c_idx\" ON \"memory_memo\" (\"character_id\", \"source\")",
+    "CREATE INDEX \"memory_memo_character_id_35fc1a7d\" ON \"memory_memo\" (\"character_id\")",
+    "CREATE INDEX \"memory_memo_supersedes_id_df5cf0d4\" ON \"memory_memo\" (\"supersedes_id\")",
+    "CREATE INDEX \"memory_owner_status_idx\" ON \"memory_memo\" (\"character_id\", \"owner_scope\", \"status\")",
+    "CREATE INDEX \"memory_proposal_character_id_d3bbc769\" ON \"memory_proposal\" (\"character_id\")",
+    "CREATE INDEX \"memory_work_character_id_32ec46e4\" ON \"memory_work\" (\"character_id\")",
+    "CREATE INDEX \"memory_work_due_idx\" ON \"memory_work\" (\"status\", \"available_at\")",
+    "CREATE INDEX \"message_selection_assistant_id_702ba5b9\" ON \"message_selection\" (\"assistant_id\")",
+    "CREATE INDEX \"message_selection_character_id_b5b8a8a0\" ON \"message_selection\" (\"character_id\")",
+    "CREATE INDEX \"message_selection_option_selection_id_36ecbf2d\" ON \"message_selection_option\" (\"selection_id\")",
+    "CREATE INDEX \"message_selection_parent_id_94fedb08\" ON \"message_selection\" (\"parent_id\")",
+    "CREATE INDEX \"message_selection_thread_id_2a8b5135\" ON \"message_selection\" (\"thread_id\")",
+    "CREATE INDEX \"message_selection_user_id_0f008f5f\" ON \"message_selection\" (\"user_id\")",
+    "CREATE INDEX \"narrative_scene_characters_character_id_d6d49120\" ON \"narrative_thread_characters\" (\"character_id\")",
+    "CREATE INDEX \"narrative_scene_characters_thread_id_6e6e2e33\" ON \"narrative_thread_characters\" (\"thread_id\")",
+    "CREATE UNIQUE INDEX \"narrative_scene_characters_thread_id_character_id_7ecd6435_uniq\" ON \"narrative_thread_characters\" (\"thread_id\", \"character_id\")",
+    "CREATE INDEX \"narrative_t_created_dbda0b_idx\" ON \"narrative_thread\" (\"created_at\")",
+    "CREATE INDEX \"narrative_t_last_in_f33d6b_idx\" ON \"narrative_thread\" (\"last_interaction_at\")",
+    "CREATE INDEX \"narrative_t_parent__a9c0e8_idx\" ON \"narrative_thread\" (\"parent_world_id\", \"thread_type\", \"owner_user_id\")",
+    "CREATE INDEX \"narrative_t_parent__bfa020_idx\" ON \"narrative_thread\" (\"parent_world_id\", \"thread_type\", \"dm_character_id\")",
+    "CREATE INDEX \"narrative_thread_creator_id_309eddb4\" ON \"narrative_thread\" (\"creator_id\")",
+    "CREATE INDEX \"narrative_thread_dm_character_id_432d5c6d\" ON \"narrative_thread\" (\"dm_character_id\")",
+    "CREATE INDEX \"narrative_thread_owner_user_id_7ef66e59\" ON \"narrative_thread\" (\"owner_user_id\")",
+    "CREATE INDEX \"narrative_thread_parent_world_id_9af638d3\" ON \"narrative_thread\" (\"parent_world_id\")",
+    "CREATE INDEX \"narrative_w_creator_89fbf8_idx\" ON \"narrative_world\" (\"creator_id\", \"created_at\")",
+    "CREATE INDEX \"narrative_world_creator_id_f861118b\" ON \"narrative_world\" (\"creator_id\")",
+    "CREATE INDEX \"qq_bot_access_rule_bot_id_c46f5780\" ON \"qq_bot_access_rule\" (\"bot_id\")",
+    "CREATE UNIQUE INDEX \"qq_bot_access_rule_bot_id_target_type_target_qq_number_5181be38_uniq\" ON \"qq_bot_access_rule\" (\"bot_id\", \"target_type\", \"target_qq_number\")",
+    "CREATE INDEX \"qq_bot_assistant_id_9b13d696\" ON \"qq_bot\" (\"assistant_id\")",
+    "CREATE INDEX \"qq_bot_automation_rule_bot_id_795fd7e2\" ON \"qq_bot_automation_rule\" (\"bot_id\")",
+    "CREATE INDEX \"qq_bot_bot_id_c30320_idx\" ON \"qq_bot\" (\"bot_id\")",
+    "CREATE INDEX \"qq_bot_charact_06c848_idx\" ON \"qq_bot\" (\"character_id\", \"status\")",
+    "CREATE INDEX \"qq_bot_character_id_bed496ff\" ON \"qq_bot\" (\"character_id\")",
+    "CREATE INDEX \"qq_bot_chat_bot_id_029607_idx\" ON \"qq_bot_chat_session\" (\"bot_id\", \"qq_number\", \"is_group\")",
+    "CREATE INDEX \"qq_bot_chat_favorability_bot_id_4b274b56\" ON \"qq_bot_chat_favorability\" (\"bot_id\")",
+    "CREATE UNIQUE INDEX \"qq_bot_chat_favorability_bot_id_character_id_qq_number_ede27b98_uniq\" ON \"qq_bot_chat_favorability\" (\"bot_id\", \"character_id\", \"qq_number\")",
+    "CREATE INDEX \"qq_bot_chat_message_external_message_id_48db1f37\" ON \"qq_bot_chat_message\" (\"external_message_id\")",
+    "CREATE INDEX \"qq_bot_chat_message_session_id_4119281c\" ON \"qq_bot_chat_message\" (\"session_id\")",
+    "CREATE INDEX \"qq_bot_chat_session_2ec46d_idx\" ON \"qq_bot_chat_message\" (\"session_id\", \"created_at\")",
+    "CREATE INDEX \"qq_bot_chat_session_bot_id_5bbe7f25\" ON \"qq_bot_chat_session\" (\"bot_id\")",
+    "CREATE UNIQUE INDEX \"qq_bot_chat_session_bot_id_qq_number_is_group_7c934bae_uniq\" ON \"qq_bot_chat_session\" (\"bot_id\", \"qq_number\", \"is_group\")",
+    "CREATE INDEX \"qq_bot_devi_bot_id_eec2f0_idx\" ON \"qq_bot_device_credential\" (\"bot_id\", \"revoked_at\")",
+    "CREATE INDEX \"qq_bot_devi_device__3db33b_idx\" ON \"qq_bot_device_credential\" (\"device_id\")",
+    "CREATE INDEX \"qq_bot_device_credential_bot_id_a182a91a\" ON \"qq_bot_device_credential\" (\"bot_id\")",
+    "CREATE INDEX \"qq_bot_event_bot_id_69c6dd93\" ON \"qq_bot_event\" (\"bot_id\")",
+    "CREATE INDEX \"qq_bot_event_delivery_event_id_7f305063\" ON \"qq_bot_event_delivery\" (\"event_id\")",
+    "CREATE INDEX \"qq_bot_event_delivery_rule_id_c059db20\" ON \"qq_bot_event_delivery\" (\"rule_id\")",
+    "CREATE INDEX \"qq_bot_fav_bot_char_qq_idx\" ON \"qq_bot_chat_favorability\" (\"bot_id\", \"character_id\", \"qq_number\")",
+    "CREATE INDEX \"qq_bot_fav_char_qq_idx\" ON \"qq_bot_chat_favorability\" (\"character_id\", \"qq_number\")",
+    "CREATE INDEX \"qq_bot_group_input_session_id_e5a365f1\" ON \"qq_bot_group_input\" (\"session_id\")",
+    "CREATE INDEX \"qq_bot_group_member_bot_id_03376670\" ON \"qq_bot_group_member\" (\"bot_id\")",
+    "CREATE UNIQUE INDEX \"qq_bot_group_member_bot_id_group_qq_number_user_qq_number_c3ef4eb4_uniq\" ON \"qq_bot_group_member\" (\"bot_id\", \"group_qq_number\", \"user_qq_number\")",
+    "CREATE INDEX \"qq_bot_group_memory_segment_bot_id_236d0d66\" ON \"qq_bot_group_memory_segment\" (\"bot_id\")",
+    "CREATE INDEX \"qq_bot_group_memory_segment_end_message_id_d83d32b5\" ON \"qq_bot_group_memory_segment\" (\"end_message_id\")",
+    "CREATE INDEX \"qq_bot_group_memory_segment_session_id_61a1c679\" ON \"qq_bot_group_memory_segment\" (\"session_id\")",
+    "CREATE INDEX \"qq_bot_group_memory_segment_start_message_id_cee16626\" ON \"qq_bot_group_memory_segment\" (\"start_message_id\")",
+    "CREATE INDEX \"qq_bot_member_bot_group_idx\" ON \"qq_bot_group_member\" (\"bot_id\", \"group_qq_number\")",
+    "CREATE INDEX \"qq_bot_member_bot_user_idx\" ON \"qq_bot_group_member\" (\"bot_id\", \"user_qq_number\")",
+    "CREATE INDEX \"qq_bot_owner_i_7c8fd1_idx\" ON \"qq_bot\" (\"owner_id\", \"status\")",
+    "CREATE INDEX \"qq_bot_owner_id_3c820b0d\" ON \"qq_bot\" (\"owner_id\")",
+    "CREATE INDEX \"qq_bot_pair_expires_d161da_idx\" ON \"qq_bot_pairing_token\" (\"expires_at\")",
+    "CREATE INDEX \"qq_bot_pair_owner_i_d1c140_idx\" ON \"qq_bot_pairing_token\" (\"owner_id\", \"consumed_at\")",
+    "CREATE INDEX \"qq_bot_pair_token_a6c453_idx\" ON \"qq_bot_pairing_token\" (\"token\")",
+    "CREATE INDEX \"qq_bot_pairing_token_bot_id_2c940cfc\" ON \"qq_bot_pairing_token\" (\"bot_id\")",
+    "CREATE INDEX \"qq_bot_pairing_token_owner_id_7f9d27f3\" ON \"qq_bot_pairing_token\" (\"owner_id\")",
+    "CREATE INDEX \"qq_bot_setting_default_idx\" ON \"qq_bot_user_setting\" (\"default_bot_id\")",
+    "CREATE INDEX \"qq_bot_status_81dd2b_idx\" ON \"qq_bot\" (\"status\", \"last_seen\")",
+    "CREATE INDEX \"qq_bot_user_bot_qq_idx\" ON \"qq_bot_user_profile\" (\"bot_id\", \"qq_number\")",
+    "CREATE INDEX \"qq_bot_user_profile_bot_id_b7c6e400\" ON \"qq_bot_user_profile\" (\"bot_id\")",
+    "CREATE UNIQUE INDEX \"qq_bot_user_profile_bot_id_qq_number_9b8a5aff_uniq\" ON \"qq_bot_user_profile\" (\"bot_id\", \"qq_number\")",
+    "CREATE INDEX \"qq_bot_user_qq_idx\" ON \"qq_bot_user_profile\" (\"qq_number\")",
+    "CREATE INDEX \"qq_bot_user_setting_default_bot_id_1eb90fa8\" ON \"qq_bot_user_setting\" (\"default_bot_id\")",
+    "CREATE INDEX \"qq_group_input_pending\" ON \"qq_bot_group_input\" (\"session_id\", \"state\", \"id\")",
+    "CREATE INDEX \"qqbot_access_scope_idx\" ON \"qq_bot_access_rule\" (\"bot_id\", \"target_type\", \"effect\")",
+    "CREATE INDEX \"qqbot_access_target_idx\" ON \"qq_bot_access_rule\" (\"bot_id\", \"target_type\", \"target_qq_number\")",
+    "CREATE INDEX \"qqbot_delivery_pending\" ON \"qq_bot_event_delivery\" (\"status\", \"created_at\")",
+    "CREATE INDEX \"qqbot_event_bot_time\" ON \"qq_bot_event\" (\"bot_id\", \"received_at\")",
+    "CREATE UNIQUE INDEX \"qqbot_event_request_key\" ON \"qq_bot_event\" (\"bot_id\", \"request_key\") WHERE NOT (\"request_key\" = '')",
+    "CREATE INDEX \"qqbot_gmem_end_msg_idx\" ON \"qq_bot_group_memory_segment\" (\"session_id\", \"end_message_id\")",
+    "CREATE INDEX \"qqbot_gmem_group_idx\" ON \"qq_bot_group_memory_segment\" (\"bot_id\", \"group_qq_number\", \"end_time\" DESC)",
+    "CREATE INDEX \"qqbot_gmem_session_idx\" ON \"qq_bot_group_memory_segment\" (\"session_id\", \"character_id\", \"level\", \"end_time\" DESC)",
+    "CREATE UNIQUE INDEX \"qqbot_one_super_admin_per_bot\" ON \"qq_bot_access_rule\" (\"bot_id\") WHERE \"permission_level\" = 'super_admin'",
+    "CREATE INDEX \"qqbot_perm_level_idx\" ON \"qq_bot_access_rule\" (\"bot_id\", \"target_type\", \"permission_level\")",
+    "CREATE INDEX \"story_call__charact_06d58d_idx\" ON \"story_call_process\" (\"character_id\", \"status\")",
+    "CREATE INDEX \"story_call__charact_f2c72d_idx\" ON \"story_call_session\" (\"character_id\", \"started_at\")",
+    "CREATE INDEX \"story_call__message_114eaa_idx\" ON \"story_call_message_audio_segment\" (\"message_id\", \"status\")",
+    "CREATE INDEX \"story_call__owner_u_ac7bc3_idx\" ON \"story_call_session\" (\"owner_user_id\", \"started_at\")",
+    "CREATE INDEX \"story_call__owner_u_cc9152_idx\" ON \"story_call_process\" (\"owner_user_id\", \"status\")",
+    "CREATE INDEX \"story_call__process_9372a3_idx\" ON \"story_call_message\" (\"process_id\", \"created_at\")",
+    "CREATE INDEX \"story_call__process_a87919_idx\" ON \"story_call_session\" (\"process_id\", \"started_at\")",
+    "CREATE INDEX \"story_call__session_9e125f_idx\" ON \"story_call_message\" (\"session_id\", \"created_at\")",
+    "CREATE INDEX \"story_call_message_audio_segment_created_at_bd0f3046\" ON \"story_call_message_audio_segment\" (\"created_at\")",
+    "CREATE INDEX \"story_call_message_audio_segment_message_id_69b3c450\" ON \"story_call_message_audio_segment\" (\"message_id\")",
+    "CREATE INDEX \"story_call_message_audio_segment_status_7bcd6432\" ON \"story_call_message_audio_segment\" (\"status\")",
+    "CREATE INDEX \"story_call_message_character_sender_id_1d5e1397\" ON \"story_call_message\" (\"character_sender_id\")",
+    "CREATE INDEX \"story_call_message_created_at_93b393e5\" ON \"story_call_message\" (\"created_at\")",
+    "CREATE INDEX \"story_call_message_process_id_09915f18\" ON \"story_call_message\" (\"process_id\")",
+    "CREATE INDEX \"story_call_message_sender_type_523489cc\" ON \"story_call_message\" (\"sender_type\")",
+    "CREATE INDEX \"story_call_message_session_id_2992073f\" ON \"story_call_message\" (\"session_id\")",
+    "CREATE INDEX \"story_call_message_user_id_af21d2bd\" ON \"story_call_message\" (\"user_id\")",
+    "CREATE INDEX \"story_call_process_agent_session_id_3504b294\" ON \"story_call_process\" (\"agent_session_id\")",
+    "CREATE INDEX \"story_call_process_character_id_6e6a7e90\" ON \"story_call_process\" (\"character_id\")",
+    "CREATE INDEX \"story_call_process_created_at_49fd19f3\" ON \"story_call_process\" (\"created_at\")",
+    "CREATE INDEX \"story_call_process_last_call_at_b59a7e1b\" ON \"story_call_process\" (\"last_call_at\")",
+    "CREATE INDEX \"story_call_process_owner_user_id_1b502d46\" ON \"story_call_process\" (\"owner_user_id\")",
+    "CREATE INDEX \"story_call_process_status_7acc51fa\" ON \"story_call_process\" (\"status\")",
+    "CREATE INDEX \"story_call_session_character_id_1dea7ff3\" ON \"story_call_session\" (\"character_id\")",
+    "CREATE INDEX \"story_call_session_created_at_d124a1fc\" ON \"story_call_session\" (\"created_at\")",
+    "CREATE INDEX \"story_call_session_owner_user_id_fe5d8648\" ON \"story_call_session\" (\"owner_user_id\")",
+    "CREATE INDEX \"story_call_session_process_id_eb632b40\" ON \"story_call_session\" (\"process_id\")",
+    "CREATE INDEX \"story_call_session_started_at_2019237f\" ON \"story_call_session\" (\"started_at\")",
+    "CREATE INDEX \"story_call_session_status_4bd8f68e\" ON \"story_call_session\" (\"status\")",
+    "CREATE INDEX \"story_game__agent_s_bc9112_idx\" ON \"story_game_session\" (\"agent_session_id\", \"status\")",
+    "CREATE INDEX \"story_game__charact_e68659_idx\" ON \"story_game_participant\" (\"character_id\")",
+    "CREATE INDEX \"story_game__created_c2dba2_idx\" ON \"story_game_turn\" (\"created_at\")",
+    "CREATE INDEX \"story_game__game_id_b66559_idx\" ON \"story_game_session\" (\"game_id\", \"created_at\")",
+    "CREATE INDEX \"story_game__session_03b460_idx\" ON \"story_game_turn\" (\"session_id\", \"turn_index\")",
+    "CREATE INDEX \"story_game__session_71536f_idx\" ON \"story_game_participant\" (\"session_id\", \"actor_type\")",
+    "CREATE INDEX \"story_game__user_id_83c897_idx\" ON \"story_game_session\" (\"user_id\", \"status\")",
+    "CREATE INDEX \"story_game__user_id_feef55_idx\" ON \"story_game_participant\" (\"user_id\")",
+    "CREATE INDEX \"story_game_participant_actor_type_6ad57497\" ON \"story_game_participant\" (\"actor_type\")",
+    "CREATE INDEX \"story_game_participant_character_id_fef57b80\" ON \"story_game_participant\" (\"character_id\")",
+    "CREATE INDEX \"story_game_participant_session_id_8ad730dd\" ON \"story_game_participant\" (\"session_id\")",
+    "CREATE INDEX \"story_game_participant_user_id_04fd637b\" ON \"story_game_participant\" (\"user_id\")",
+    "CREATE INDEX \"story_game_session_agent_session_id_ad9a702c\" ON \"story_game_session\" (\"agent_session_id\")",
+    "CREATE INDEX \"story_game_session_created_at_29711a32\" ON \"story_game_session\" (\"created_at\")",
+    "CREATE INDEX \"story_game_session_game_id_12eb3ec2\" ON \"story_game_session\" (\"game_id\")",
+    "CREATE INDEX \"story_game_session_primary_character_id_51a36f00\" ON \"story_game_session\" (\"primary_character_id\")",
+    "CREATE INDEX \"story_game_session_status_3bc0a202\" ON \"story_game_session\" (\"status\")",
+    "CREATE INDEX \"story_game_session_user_id_d23b03f0\" ON \"story_game_session\" (\"user_id\")",
+    "CREATE INDEX \"story_game_turn_actor_character_id_f8100416\" ON \"story_game_turn\" (\"actor_character_id\")",
+    "CREATE INDEX \"story_game_turn_actor_type_17358d9f\" ON \"story_game_turn\" (\"actor_type\")",
+    "CREATE INDEX \"story_game_turn_actor_user_id_50424648\" ON \"story_game_turn\" (\"actor_user_id\")",
+    "CREATE INDEX \"story_game_turn_created_at_345a25cc\" ON \"story_game_turn\" (\"created_at\")",
+    "CREATE INDEX \"story_game_turn_session_id_a34af9c9\" ON \"story_game_turn\" (\"session_id\")",
+    "CREATE UNIQUE INDEX \"story_game_turn_session_id_turn_index_ec483a0f_uniq\" ON \"story_game_turn\" (\"session_id\", \"turn_index\")",
+    "CREATE INDEX \"stt_user_co_config__5634eb_idx\" ON \"stt_user_config\" (\"config_name\")",
+    "CREATE INDEX \"stt_user_co_created_adcb8a_idx\" ON \"stt_user_config\" (\"created_at\")",
+    "CREATE INDEX \"stt_user_co_default_0edf56_idx\" ON \"stt_user_config\" (\"default_language\")",
+    "CREATE INDEX \"stt_user_co_user_id_62fe6d_idx\" ON \"stt_user_config\" (\"user_id\")",
+    "CREATE INDEX \"stt_user_config_user_id_28788fdf\" ON \"stt_user_config\" (\"user_id\")",
+    "CREATE UNIQUE INDEX \"stt_user_config_user_id_config_name_0a8be02c_uniq\" ON \"stt_user_config\" (\"user_id\", \"config_name\")",
+    "CREATE INDEX \"tts_synthes_tts_con_0e9c8a_idx\" ON \"tts_synthesis_cache\" (\"tts_config_id\", \"last_accessed_at\")",
+    "CREATE INDEX \"tts_synthes_user_id_6d1653_idx\" ON \"tts_synthesis_cache\" (\"user_id\", \"last_accessed_at\")",
+    "CREATE INDEX \"tts_synthesis_cache_config_fingerprint_b335bd3f\" ON \"tts_synthesis_cache\" (\"config_fingerprint\")",
+    "CREATE INDEX \"tts_synthesis_cache_text_hash_5a69a6bc\" ON \"tts_synthesis_cache\" (\"text_hash\")",
+    "CREATE INDEX \"tts_synthesis_cache_tts_config_id_2dd620e8\" ON \"tts_synthesis_cache\" (\"tts_config_id\")",
+    "CREATE INDEX \"tts_synthesis_cache_user_id_1a04a27a\" ON \"tts_synthesis_cache\" (\"user_id\")",
+    "CREATE INDEX \"tts_user_co_config__aef42e_idx\" ON \"tts_user_config\" (\"config_name\")",
+    "CREATE INDEX \"tts_user_co_created_9eccc7_idx\" ON \"tts_user_config\" (\"created_at\")",
+    "CREATE INDEX \"tts_user_co_default_e8f812_idx\" ON \"tts_user_config\" (\"default_role\")",
+    "CREATE INDEX \"tts_user_co_user_id_a44473_idx\" ON \"tts_user_config\" (\"user_id\")",
+    "CREATE INDEX \"tts_user_config_user_id_9757ce80\" ON \"tts_user_config\" (\"user_id\")",
+    "CREATE UNIQUE INDEX \"tts_user_config_user_id_config_name_69cfb291_uniq\" ON \"tts_user_config\" (\"user_id\", \"config_name\")",
+    "CREATE UNIQUE INDEX \"uniq_Agent_self_awake_external_run\" ON \"Agent_self_awake_run\" (\"user_id\", \"source_service\", \"external_run_id\") WHERE NOT (\"external_run_id\" = '')",
+    "CREATE UNIQUE INDEX \"uniq_character_default_costume\" ON \"characters_costume\" (\"character_id\") WHERE \"is_default\"",
+    "CREATE UNIQUE INDEX \"uniq_context_checkpoint_ready\" ON \"context_compaction_checkpoint\" (\"thread_id\", \"stream_key\") WHERE \"status\" = 'ready'",
+    "CREATE UNIQUE INDEX \"uniq_dm_thread_per_world_user_character\" ON \"narrative_thread\" (\"parent_world_id\", \"owner_user_id\", \"dm_character_id\", \"thread_type\") WHERE \"thread_type\" = 'dm'",
+    "CREATE UNIQUE INDEX \"uniq_qqbot_conversation_seq\" ON \"qq_bot_chat_message\" (\"session_id\", \"conversation_seq\") WHERE \"conversation_seq\" > 0",
+    "CREATE UNIQUE INDEX \"uniq_qqbot_session_external_message\" ON \"qq_bot_chat_message\" (\"session_id\", \"external_message_id\") WHERE NOT (\"external_message_id\" = '')",
+    "CREATE UNIQUE INDEX \"unique_choice_default_ai_per_user\" ON \"ai_ai_entity\" (\"user_id\") WHERE \"is_choice_default\"",
+    "CREATE UNIQUE INDEX \"unique_vision_default_ai_per_user\" ON \"ai_ai_entity\" (\"user_id\") WHERE \"is_vision_default\"",
+    "CREATE INDEX \"user_agent_char_id_idx\" ON \"user_agent_settings\" (\"default_character_id\")",
+    "CREATE INDEX \"user_agent_current_id_idx\" ON \"user_agent_settings\" (\"current_character_id\")",
+    "CREATE INDEX \"user_agent_settings_current_character_id_c189f2b2\" ON \"user_agent_settings\" (\"current_character_id\")",
+    "CREATE INDEX \"user_agent_settings_default_character_id_c3a812dc\" ON \"user_agent_settings\" (\"default_character_id\")",
+    "CREATE INDEX \"user_agent_user_id_idx\" ON \"user_agent_settings\" (\"user_id\")",
+    "CREATE INDEX \"user_assistant_settings_last_assistant_id_67d09619\" ON \"user_assistant_settings\" (\"last_assistant_id\")",
+    "CREATE INDEX \"user_memo_created_e8b88b_idx\" ON \"user_memo\" (\"created_at\")",
+    "CREATE INDEX \"user_memo_status_71e526_idx\" ON \"user_memo\" (\"status\", \"last_triggered_at\")",
+    "CREATE INDEX \"user_memo_user_id_26df44_idx\" ON \"user_memo\" (\"user_id\", \"remind_at\")",
+    "CREATE INDEX \"user_memo_user_id_8cee32_idx\" ON \"user_memo\" (\"user_id\", \"status\", \"kind\")",
+    "CREATE INDEX \"user_memo_user_id_c9a969_idx\" ON \"user_memo\" (\"user_id\", \"due_at\")",
+    "CREATE INDEX \"user_memo_user_id_e691a2ab\" ON \"user_memo\" (\"user_id\")",
+    "CREATE INDEX \"user_memo_user_id_eb55bb_idx\" ON \"user_memo\" (\"user_id\", \"snoozed_until\")",
+    "CREATE INDEX \"user_world_identities_user_id_034c6010\" ON \"user_world_identities\" (\"user_id\")",
+    "CREATE UNIQUE INDEX \"user_world_identities_user_id_world_id_df4d81f2_uniq\" ON \"user_world_identities\" (\"user_id\", \"world_id\")",
+    "CREATE INDEX \"user_world_identities_world_id_3f93ae0b\" ON \"user_world_identities\" (\"world_id\")",
+    "CREATE INDEX \"users_activity_presence_received_at_508e78cf\" ON \"users_activity_presence\" (\"received_at\")",
+    "CREATE INDEX \"users_auth__absolut_ca6b92_idx\" ON \"users_auth_token\" (\"absolute_expires_at\")",
+    "CREATE INDEX \"users_auth__expires_79b071_idx\" ON \"users_auth_token\" (\"expires_at\")",
+    "CREATE INDEX \"users_auth__user_id_63f26f_idx\" ON \"users_auth_token\" (\"user_id\", \"client_type\")",
+    "CREATE INDEX \"users_auth__user_id_f7636a_idx\" ON \"users_auth_token\" (\"user_id\", \"client_id\")",
+    "CREATE INDEX \"users_auth_token_absolute_expires_at_1bd25594\" ON \"users_auth_token\" (\"absolute_expires_at\")",
+    "CREATE INDEX \"users_auth_token_client_id_6605b5f9\" ON \"users_auth_token\" (\"client_id\")",
+    "CREATE INDEX \"users_auth_token_client_type_49dca780\" ON \"users_auth_token\" (\"client_type\")",
+    "CREATE INDEX \"users_auth_token_created_e8bc1aba\" ON \"users_auth_token\" (\"created\")",
+    "CREATE INDEX \"users_auth_token_expires_at_9e7ea732\" ON \"users_auth_token\" (\"expires_at\")",
+    "CREATE INDEX \"users_auth_token_user_id_b8c88f6a\" ON \"users_auth_token\" (\"user_id\")",
+    "CREATE INDEX \"users_user_groups_group_id_9afc8d0e\" ON \"users_user_groups\" (\"group_id\")",
+    "CREATE INDEX \"users_user_groups_user_id_5f6f5a90\" ON \"users_user_groups\" (\"user_id\")",
+    "CREATE UNIQUE INDEX \"users_user_groups_user_id_group_id_b88eab82_uniq\" ON \"users_user_groups\" (\"user_id\", \"group_id\")",
+    "CREATE INDEX \"users_user_role_b76f4c51\" ON \"users_user\" (\"role\")",
+    "CREATE INDEX \"users_user_user_permissions_permission_id_0b93982e\" ON \"users_user_user_permissions\" (\"permission_id\")",
+    "CREATE INDEX \"users_user_user_permissions_user_id_20aca447\" ON \"users_user_user_permissions\" (\"user_id\")",
+    "CREATE UNIQUE INDEX \"users_user_user_permissions_user_id_permission_id_43338c45_uniq\" ON \"users_user_user_permissions\" (\"user_id\", \"permission_id\")",
+    "CREATE INDEX \"users_user_ws_session_id_095c6a98\" ON \"users_user\" (\"ws_session_id\")",
+    "CREATE INDEX \"vision_anal_related_41023a_idx\" ON \"vision_analysis_run\" (\"related_session_id\")",
+    "CREATE INDEX \"vision_anal_related_a1fd2a_idx\" ON \"vision_analysis_run\" (\"related_message_id\")",
+    "CREATE INDEX \"vision_anal_status_0ec804_idx\" ON \"vision_analysis_run\" (\"status\", \"created_at\" DESC)",
+    "CREATE INDEX \"vision_anal_user_id_80d9dd_idx\" ON \"vision_analysis_run\" (\"user_id\", \"created_at\" DESC)",
+    "CREATE INDEX \"vision_anal_vision__9bae45_idx\" ON \"vision_analysis_run\" (\"vision_config_id\", \"created_at\" DESC)",
+    "CREATE INDEX \"vision_analysis_run_user_id_c4817b64\" ON \"vision_analysis_run\" (\"user_id\")",
+    "CREATE INDEX \"vision_analysis_run_vision_config_id_fa4eceec\" ON \"vision_analysis_run\" (\"vision_config_id\")",
+    "CREATE INDEX \"vision_conf_created_6ebdca_idx\" ON \"vision_config\" (\"created_at\")",
+    "CREATE INDEX \"vision_conf_user_id_e44625_idx\" ON \"vision_config\" (\"user_id\", \"status\")",
+    "CREATE INDEX \"vision_conf_vendor_1d13a1_idx\" ON \"vision_config\" (\"vendor\")",
+    "CREATE INDEX \"vision_conf_vision__81ba73_idx\" ON \"vision_config\" (\"vision_model\")",
+    "CREATE INDEX \"vision_config_ai_entity_id_2cf0396a\" ON \"vision_config\" (\"ai_entity_id\")",
+    "CREATE INDEX \"vision_config_user_id_7c568caf\" ON \"vision_config\" (\"user_id\")",
+    "CREATE UNIQUE INDEX \"vision_config_user_id_vision_name_6b02ecfb_uniq\" ON \"vision_config\" (\"user_id\", \"vision_name\")",
+    "CREATE UNIQUE INDEX \"vision_one_default_per_user\" ON \"vision_config\" (\"user_id\") WHERE \"is_default\"",
+    "CREATE INDEX \"vtu_workspa_user_id_485a1b_idx\" ON \"vtu_workspace\" (\"user_id\", \"assistant_id\")",
+    "CREATE INDEX \"vtu_workspa_user_id_ee6144_idx\" ON \"vtu_workspace\" (\"user_id\", \"is_default\" DESC, \"updated_at\" DESC)",
+    "CREATE INDEX \"vtu_workspace_assistant_id_5141f997\" ON \"vtu_workspace\" (\"assistant_id\")",
+    "CREATE INDEX \"vtu_workspace_user_id_1629ea6d\" ON \"vtu_workspace\" (\"user_id\")",
+    "CREATE INDEX \"world_character_messages_character_sender_id_724b0ef7\" ON \"world_character_messages\" (\"character_sender_id\")",
+    "CREATE INDEX \"world_character_messages_created_at_dee0b645\" ON \"world_character_messages\" (\"created_at\")",
+    "CREATE INDEX \"world_character_messages_thread_id_4a9dfa25\" ON \"world_character_messages\" (\"thread_id\")",
+    "CREATE INDEX \"world_user_messages_created_at_ee6b41df\" ON \"world_user_messages\" (\"created_at\")",
+    "CREATE INDEX \"world_user_messages_thread_id_7f57d64a\" ON \"world_user_messages\" (\"thread_id\")",
+    "CREATE INDEX \"world_user_messages_user_id_c5ed2a42\" ON \"world_user_messages\" (\"user_id\")",
+    "CREATE INDEX \"world_vector_snapshots_created_at_c3bef608\" ON \"world_vector_snapshots\" (\"created_at\")",
+    "CREATE INDEX \"world_vector_snapshots_creator_id_5c03c8cb\" ON \"world_vector_snapshots\" (\"creator_id\")",
+    "CREATE INDEX \"world_vector_snapshots_previous_snapshot_id_a3c2e5ea\" ON \"world_vector_snapshots\" (\"previous_snapshot_id\")",
+    "CREATE INDEX \"world_vector_snapshots_world_id_f2cf82cc\" ON \"world_vector_snapshots\" (\"world_id\")"
+  ],
+  "migrations": [
+    [
+      "contenttypes",
+      "0001_initial"
+    ],
+    [
+      "contenttypes",
+      "0002_remove_content_type_name"
+    ],
+    [
+      "auth",
+      "0001_initial"
+    ],
+    [
+      "auth",
+      "0002_alter_permission_name_max_length"
+    ],
+    [
+      "auth",
+      "0003_alter_user_email_max_length"
+    ],
+    [
+      "auth",
+      "0004_alter_user_username_opts"
+    ],
+    [
+      "auth",
+      "0005_alter_user_last_login_null"
+    ],
+    [
+      "auth",
+      "0006_require_contenttypes_0002"
+    ],
+    [
+      "auth",
+      "0007_alter_validators_add_error_messages"
+    ],
+    [
+      "auth",
+      "0008_alter_user_username_max_length"
+    ],
+    [
+      "auth",
+      "0009_alter_user_last_name_max_length"
+    ],
+    [
+      "auth",
+      "0010_alter_group_name_max_length"
+    ],
+    [
+      "auth",
+      "0011_update_proxy_permissions"
+    ],
+    [
+      "auth",
+      "0012_alter_user_first_name_max_length"
+    ],
+    [
+      "Users",
+      "0001_initial"
+    ],
+    [
+      "Vision",
+      "0001_initial"
+    ],
+    [
+      "Vision",
+      "0002_alter_visionconfig_vendor_and_more"
+    ],
+    [
+      "Vision",
+      "0003_visionanalysisrun"
+    ],
+    [
+      "Vision",
+      "0004_visionconfig_is_default"
+    ],
+    [
+      "AI",
+      "0001_initial"
+    ],
+    [
+      "Characters",
+      "0001_initial"
+    ],
+    [
+      "AI",
+      "0002_initial"
+    ],
+    [
+      "AI",
+      "0003_initial"
+    ],
+    [
+      "AI",
+      "0004_aientity_is_multimodal"
+    ],
+    [
+      "AI",
+      "0005_alter_aientity_status"
+    ],
+    [
+      "AI",
+      "0006_aientity_params"
+    ],
+    [
+      "AI",
+      "0007_remove_aientity_vendor_params"
+    ],
+    [
+      "AI",
+      "0008_aientity_is_choice_default"
+    ],
+    [
+      "Vision",
+      "0005_visionconfig_ai_entity"
+    ],
+    [
+      "AI",
+      "0009_unify_vision_with_ai"
+    ],
+    [
+      "Thread",
+      "0001_initial"
+    ],
+    [
+      "Qq_bot",
+      "0001_initial"
+    ],
+    [
+      "Qq_bot",
+      "0002_initial"
+    ],
+    [
+      "Qq_bot",
+      "0003_initial"
+    ],
+    [
+      "Qq_bot",
+      "0004_chat_session_and_message"
+    ],
+    [
+      "Qq_bot",
+      "0005_chat_favorability_and_memory"
+    ],
+    [
+      "Qq_bot",
+      "0006_session_scoped_favorability_memory"
+    ],
+    [
+      "Qq_bot",
+      "0007_remove_qqbot_qq_bot_bound_r_1778bf_idx_and_more"
+    ],
+    [
+      "STT",
+      "0001_initial"
+    ],
+    [
+      "STT",
+      "0002_initial"
+    ],
+    [
+      "STT",
+      "0003_alter_sttuserconfig_vendor"
+    ],
+    [
+      "STT",
+      "0004_align_gsv_defaults"
+    ],
+    [
+      "World",
+      "0001_initial"
+    ],
+    [
+      "TTS",
+      "0001_initial"
+    ],
+    [
+      "TTS",
+      "0002_initial"
+    ],
+    [
+      "Characters",
+      "0002_initial"
+    ],
+    [
+      "Characters",
+      "0003_character_origin_world_character_worlds_and_more"
+    ],
+    [
+      "Characters",
+      "0004_remove_parent_world_field"
+    ],
+    [
+      "Characters",
+      "0005_add_new_memory_fields"
+    ],
+    [
+      "Characters",
+      "0006_alter_character_conversation_history_limit"
+    ],
+    [
+      "Characters",
+      "0007_alter_character_name"
+    ],
+    [
+      "Characters",
+      "0008_character_signature"
+    ],
+    [
+      "Characters",
+      "0009_character_stt_config"
+    ],
+    [
+      "Characters",
+      "0010_character_visual_asset"
+    ],
+    [
+      "Characters",
+      "0011_remove_character_visual_resource_fields"
+    ],
+    [
+      "Qq_bot",
+      "0008_bind_character_to_bot"
+    ],
+    [
+      "Qq_bot",
+      "0009_bot_favorability_emotion_vector"
+    ],
+    [
+      "Qq_bot",
+      "0010_global_bot_favorability"
+    ],
+    [
+      "Qq_bot",
+      "0011_user_profile_and_group_member"
+    ],
+    [
+      "Qq_bot",
+      "0012_qqbot_signature"
+    ],
+    [
+      "Qq_bot",
+      "0013_qqbot_access_rule"
+    ],
+    [
+      "Qq_bot",
+      "0014_qqbot_access_rule_permission_level"
+    ],
+    [
+      "Qq_bot",
+      "0015_qqbot_group_memory_segment"
+    ],
+    [
+      "Qq_bot",
+      "0016_qqbot_super_admin_permission"
+    ],
+    [
+      "Qq_bot",
+      "0017_qqbot_pairing_token"
+    ],
+    [
+      "Qq_bot",
+      "0018_qqbot_user_setting"
+    ],
+    [
+      "Qq_bot",
+      "0019_qqbot_message_external_id"
+    ],
+    [
+      "Qq_bot",
+      "0020_qqbot_device_credential"
+    ],
+    [
+      "Qq_bot",
+      "0021_qqbot_synced_profile"
+    ],
+    [
+      "Qq_bot",
+      "0022_qqbot_session_reply_mode"
+    ],
+    [
+      "Qq_bot",
+      "0023_qqbot_card_style"
+    ],
+    [
+      "Qq_bot",
+      "0024_napcat_durable_events"
+    ],
+    [
+      "Qq_bot",
+      "0025_qqbot_agent_tool_progress_enabled"
+    ],
+    [
+      "Qq_bot",
+      "0026_qqbot_agent_reply_card_enabled"
+    ],
+    [
+      "Characters",
+      "0012_dynamic_standing_assets"
+    ],
+    [
+      "Characters",
+      "0013_charactervisualaction_charactervisualactionframe_and_more"
+    ],
+    [
+      "Characters",
+      "0014_visual_action_chinese_name_contract"
+    ],
+    [
+      "Characters",
+      "0015_charactervisualaction_visual_preference"
+    ],
+    [
+      "Characters",
+      "0016_character_visual_preference"
+    ],
+    [
+      "Characters",
+      "0017_character_visual_preference_static_default"
+    ],
+    [
+      "Characters",
+      "0018_charactervisualactiongroup_and_more"
+    ],
+    [
+      "Characters",
+      "0019_remove_charactervisualactiongroup_uniq_character_visual_action_group_and_more"
+    ],
+    [
+      "Characters",
+      "0020_character_vision_config"
+    ],
+    [
+      "Characters",
+      "0021_character_default_visual_action"
+    ],
+    [
+      "Characters",
+      "0022_charactersticker"
+    ],
+    [
+      "Characters",
+      "0022_character_spine_assets"
+    ],
+    [
+      "Characters",
+      "0023_merge_spine_assets_character_sticker"
+    ],
+    [
+      "Characters",
+      "0024_characterspineasset_metadata"
+    ],
+    [
+      "Characters",
+      "0025_replace_vision_config_with_ai_entity"
+    ],
+    [
+      "Characters",
+      "0026_characterspineasset_layout"
+    ],
+    [
+      "Characters",
+      "0027_multiple_spine_assets"
+    ],
+    [
+      "Characters",
+      "0028_character_costumes"
+    ],
+    [
+      "Assistant",
+      "0001_initial"
+    ],
+    [
+      "Assistant",
+      "0002_initial"
+    ],
+    [
+      "Assistant",
+      "0003_initial"
+    ],
+    [
+      "Assistant",
+      "0004_initial"
+    ],
+    [
+      "Assistant",
+      "0005_initial"
+    ],
+    [
+      "Assistant",
+      "0006_remove_assistant_service_fields"
+    ],
+    [
+      "Assistant",
+      "0007_remove_assistant_is_assistant_mode"
+    ],
+    [
+      "Assistant",
+      "0008_assistant_visual_preferences"
+    ],
+    [
+      "Qq_bot",
+      "0027_qqbot_assistant"
+    ],
+    [
+      "Qq_bot",
+      "0028_qqbot_active_ws_channel"
+    ],
+    [
+      "Memory",
+      "0001_initial"
+    ],
+    [
+      "Memory",
+      "0002_memory_tags"
+    ],
+    [
+      "Memory",
+      "0003_memory_scope"
+    ],
+    [
+      "Qq_bot",
+      "0029_unify_chat_memory"
+    ],
+    [
+      "Memory",
+      "0004_memory_engine"
+    ],
+    [
+      "Characters",
+      "0029_character_identity"
+    ],
+    [
+      "TTS",
+      "0003_alter_ttsuserconfig_vendor"
+    ],
+    [
+      "TTS",
+      "0004_alter_ttsuserconfig_service_url_and_more"
+    ],
+    [
+      "TTS",
+      "0005_ttssynthesiscache"
+    ],
+    [
+      "Agent",
+      "0001_initial"
+    ],
+    [
+      "Agent",
+      "0002_selfawakerunmodel_selfawakediarymodel_and_more"
+    ],
+    [
+      "Agent",
+      "0003_self_awake_diary_memory"
+    ],
+    [
+      "Agent",
+      "0004_alter_selfawakerunmodel_should_interrupt_user"
+    ],
+    [
+      "Agent",
+      "0005_externalemailaccountmodel"
+    ],
+    [
+      "Agent",
+      "0006_self_awake_event_fields"
+    ],
+    [
+      "Agent",
+      "0007_agentmessagemap_orchestration_payload_and_more"
+    ],
+    [
+      "Agent",
+      "0008_agentdirectorrun"
+    ],
+    [
+      "Agent",
+      "0009_agentsessionmap_agent_context_payload"
+    ],
+    [
+      "Agent",
+      "0010_remove_assistant_message_markup"
+    ],
+    [
+      "Agent",
+      "0011_rename_agent_context_to_session_events"
+    ],
+    [
+      "Agent",
+      "0012_discard_legacy_session_context"
+    ],
+    [
+      "Agent",
+      "0009_agentskillinstallation"
+    ],
+    [
+      "Agent",
+      "0011_merge_20260722_1946"
+    ],
+    [
+      "Agent",
+      "0013_merge_20260723_0300"
+    ],
+    [
+      "Agent",
+      "0014_agentmemory"
+    ],
+    [
+      "Agent",
+      "0015_agentmemory_agent_character"
+    ],
+    [
+      "Agent",
+      "0016_migrate_legacy_assistant_memories"
+    ],
+    [
+      "Agent",
+      "0017_remove_user_memory_scope"
+    ],
+    [
+      "Agent",
+      "0018_self_awake_diary_author"
+    ],
+    [
+      "Agent",
+      "0019_agentmessagespeechsegment"
+    ],
+    [
+      "Agent",
+      "0020_alter_agentskillinstallation_source_type"
+    ],
+    [
+      "Agent",
+      "0021_agent_connectors"
+    ],
+    [
+      "Agent",
+      "0022_agentconnector_thread_sessions"
+    ],
+    [
+      "Agent",
+      "0023_user_scoped_connectors"
+    ],
+    [
+      "Agent",
+      "0024_character_identity"
+    ],
+    [
+      "AgentSettings",
+      "0001_initial"
+    ],
+    [
+      "AgentSettings",
+      "0002_agent_settings_indexes"
+    ],
+    [
+      "AgentSettings",
+      "0003_agent_settings_cleanup"
+    ],
+    [
+      "AgentSettings",
+      "0004_agent_settings_current_assistant"
+    ],
+    [
+      "AgentSettings",
+      "0005_agent_settings_permission_mode"
+    ],
+    [
+      "AgentSettings",
+      "0006_agent_settings_three_permission_modes"
+    ],
+    [
+      "AgentSettings",
+      "0007_character_identity"
+    ],
+    [
+      "VTUWorkspace",
+      "0001_initial"
+    ],
+    [
+      "VTUWorkspace",
+      "0002_vtuworkspace_workspace_layout"
+    ],
+    [
+      "VTUWorkspace",
+      "0003_alter_vtuworkspace_schema_version"
+    ],
+    [
+      "VTUWorkspace",
+      "0004_character_identity"
+    ],
+    [
+      "Selection",
+      "0001_initial"
+    ],
+    [
+      "Selection",
+      "0002_initial"
+    ],
+    [
+      "Selection",
+      "0003_initial"
+    ],
+    [
+      "Selection",
+      "0004_selection_updated_at"
+    ],
+    [
+      "Selection",
+      "0005_character_identity"
+    ],
+    [
+      "Qq_bot",
+      "0030_group_shared_history"
+    ],
+    [
+      "Qq_bot",
+      "0031_qqbot_agent_reply_length"
+    ],
+    [
+      "Qq_bot",
+      "0032_qqbot_agent_tts_mode"
+    ],
+    [
+      "Qq_bot",
+      "0033_qqbot_agent_prompt_mode_enabled"
+    ],
+    [
+      "Qq_bot",
+      "0034_character_identity"
+    ],
+    [
+      "Esp32",
+      "0001_initial"
+    ],
+    [
+      "Esp32",
+      "0002_initial"
+    ],
+    [
+      "Esp32",
+      "0003_device_auth_and_sessions"
+    ],
+    [
+      "Esp32",
+      "0004_esp32deviceclaim"
+    ],
+    [
+      "Esp32",
+      "0005_esp32devicecommand"
+    ],
+    [
+      "Esp32",
+      "0006_esp32callinvite"
+    ],
+    [
+      "Esp32",
+      "0007_character_identity"
+    ],
+    [
+      "AssistantUserMessage",
+      "0001_initial"
+    ],
+    [
+      "AssistantUserMessage",
+      "0002_initial"
+    ],
+    [
+      "AssistantUserMessage",
+      "0003_assistantusermessagemodel_attachments_and_more"
+    ],
+    [
+      "AssistantUserMessage",
+      "0004_character_identity"
+    ],
+    [
+      "AssistantMessage",
+      "0001_initial"
+    ],
+    [
+      "AssistantStepMessage",
+      "0001_initial"
+    ],
+    [
+      "AssistantToolMessage",
+      "0001_initial"
+    ],
+    [
+      "AssistantMessage",
+      "0002_initial"
+    ],
+    [
+      "AssistantMessage",
+      "0003_assistantmessagemodel_attachments_and_more"
+    ],
+    [
+      "AssistantStepMessage",
+      "0002_assistantstepmessagemodel_external_message_id_and_more"
+    ],
+    [
+      "AssistantToolMessage",
+      "0002_assistanttoolmessagemodel_error_and_more"
+    ],
+    [
+      "AssistantToolMessage",
+      "0003_character_identity"
+    ],
+    [
+      "AssistantStepMessage",
+      "0003_character_identity"
+    ],
+    [
+      "AssistantSettings",
+      "0001_initial"
+    ],
+    [
+      "AssistantSettings",
+      "0002_initial"
+    ],
+    [
+      "AssistantSettings",
+      "0003_character_identity"
+    ],
+    [
+      "AssistantMessage",
+      "0004_character_identity"
+    ],
+    [
+      "Assistant",
+      "0009_character_identity"
+    ],
+    [
+      "World",
+      "0002_remove_world_narrative_w_status_40b41d_idx_and_more"
+    ],
+    [
+      "Thread",
+      "0002_initial"
+    ],
+    [
+      "Thread",
+      "0003_remove_thread_narrative_s_parent__5846fb_idx_and_more"
+    ],
+    [
+      "Thread",
+      "0004_thread_last_interaction_at_and_more"
+    ],
+    [
+      "Thread",
+      "0005_rename_scene_to_thread"
+    ],
+    [
+      "Thread",
+      "0006_rename_m2m_table"
+    ],
+    [
+      "Thread",
+      "0007_remove_character_reply_order"
+    ],
+    [
+      "Thread",
+      "0008_rename_narrative_s_parent__bb9afc_idx_narrative_t_parent__a9c0e8_idx_and_more"
+    ],
+    [
+      "Thread",
+      "0009_thread_character_reply_order"
+    ],
+    [
+      "Thread",
+      "0010_normalize_thread_choice_values"
+    ],
+    [
+      "Call",
+      "0001_initial"
+    ],
+    [
+      "Call",
+      "0002_call_message_audio_segments"
+    ],
+    [
+      "Call",
+      "0003_agent_call_sessions"
+    ],
+    [
+      "Call",
+      "0004_remove_duplicate_call_threads"
+    ],
+    [
+      "Call",
+      "0005_independent_call_history"
+    ],
+    [
+      "ConversationLink",
+      "0001_initial"
+    ],
+    [
+      "ConversationLink",
+      "0002_initial"
+    ],
+    [
+      "ConversationLink",
+      "0003_conversationlink_user_scoped_unique"
+    ],
+    [
+      "ChannelUserMessage",
+      "0001_initial"
+    ],
+    [
+      "ChannelUserMessage",
+      "0002_initial"
+    ],
+    [
+      "ChannelUserMessage",
+      "0003_initial"
+    ],
+    [
+      "ExternalApp",
+      "0001_initial"
+    ],
+    [
+      "ChannelSystemEvent",
+      "0001_initial"
+    ],
+    [
+      "ChannelSystemEvent",
+      "0002_initial"
+    ],
+    [
+      "ChannelSystemEvent",
+      "0003_initial"
+    ],
+    [
+      "ChannelSystemEvent",
+      "0004_initial"
+    ],
+    [
+      "ChannelCharacterMessage",
+      "0001_initial"
+    ],
+    [
+      "ChannelCharacterMessage",
+      "0002_initial"
+    ],
+    [
+      "ChannelCharacterMessage",
+      "0003_initial"
+    ],
+    [
+      "ChannelCharacterMessage",
+      "0004_initial"
+    ],
+    [
+      "ConversationLink",
+      "0004_standalone_sessions"
+    ],
+    [
+      "ChannelCharacterMessage",
+      "0005_standalone_sessions"
+    ],
+    [
+      "ChannelSystemEvent",
+      "0005_standalone_sessions"
+    ],
+    [
+      "ChannelUserMessage",
+      "0004_standalone_sessions"
+    ],
+    [
+      "World",
+      "0003_world_creator_name"
+    ],
+    [
+      "Characters",
+      "0030_character_background_context"
+    ],
+    [
+      "Characters",
+      "0031_character_visual_models"
+    ],
+    [
+      "Context",
+      "0001_initial"
+    ],
+    [
+      "Context",
+      "0002_conversationevent_conversationcompactioncheckpoint"
+    ],
+    [
+      "DefaultIdentity",
+      "0001_initial"
+    ],
+    [
+      "Esp32",
+      "0008_connection_lifecycle"
+    ],
+    [
+      "Esp32",
+      "0009_agent_call_sessions"
+    ],
+    [
+      "Esp32",
+      "0010_remove_invite_world"
+    ],
+    [
+      "ExternalApp",
+      "0002_initial"
+    ],
+    [
+      "ExternalApp",
+      "0003_initial"
+    ],
+    [
+      "ExternalApp",
+      "0004_standalone_sessions"
+    ],
+    [
+      "Favorability",
+      "0001_initial"
+    ],
+    [
+      "Game",
+      "0001_initial"
+    ],
+    [
+      "Game",
+      "0002_standalone_sessions"
+    ],
+    [
+      "Memo",
+      "0001_initial"
+    ],
+    [
+      "Memory",
+      "0005_character_bank"
+    ],
+    [
+      "Memory",
+      "0006_recall_count"
+    ],
+    [
+      "Memory",
+      "0007_retire_vector_jobs"
+    ],
+    [
+      "TTS",
+      "0006_preserve_audio_after_config_deletion"
+    ],
+    [
+      "Task_timer",
+      "0001_initial"
+    ],
+    [
+      "WorldMessage",
+      "0001_initial"
+    ],
+    [
+      "UserMessage",
+      "0001_initial"
+    ],
+    [
+      "UserMessage",
+      "0002_initial"
+    ],
+    [
+      "UserMessage",
+      "0003_repair_thread_foreign_keys"
+    ],
+    [
+      "UserMessage",
+      "0004_user_message_vision_attachments"
+    ],
+    [
+      "User_preferences",
+      "0001_initial"
+    ],
+    [
+      "User_preferences",
+      "0002_initial"
+    ],
+    [
+      "User_preferences",
+      "0002_alter_userpreference_user"
+    ],
+    [
+      "User_preferences",
+      "0003_merge_0002_initial_0002_alter_userpreference_user"
+    ],
+    [
+      "User_preferences",
+      "0004_userpreference_call_transcript_commit_on_sentence_end_and_more"
+    ],
+    [
+      "User_preferences",
+      "0005_alter_userpreference_call_transcript_submit_mode"
+    ],
+    [
+      "User_preferences",
+      "0006_userpreference_call_tts_strip_parentheses"
+    ],
+    [
+      "User_preferences",
+      "0007_userpreference_chat_auto_scroll_locked"
+    ],
+    [
+      "User_preferences",
+      "0008_userpreference_environment"
+    ],
+    [
+      "User_preferences",
+      "0009_userpreference_chat_thoughts_default_expanded"
+    ],
+    [
+      "Users",
+      "0002_remove_user_avatar"
+    ],
+    [
+      "Users",
+      "0003_userauthtoken"
+    ],
+    [
+      "Users",
+      "0004_useractivitypresence"
+    ],
+    [
+      "Users",
+      "0005_userauthtoken_absolute_expiry"
+    ],
+    [
+      "Users",
+      "0006_activity_refresh"
+    ],
+    [
+      "Users",
+      "0007_mobile_pairing"
+    ],
+    [
+      "WorldIdentity",
+      "0001_initial"
+    ],
+    [
+      "WorldIdentity",
+      "0002_split_background_fields"
+    ],
+    [
+      "WorldMessage",
+      "0002_world_message_attachments"
+    ],
+    [
+      "WorldMessage",
+      "0003_world_message_vision_info"
+    ],
+    [
+      "WorldMessage",
+      "0004_backfill_world_message_vision_info"
+    ],
+    [
+      "World_vector",
+      "0001_initial"
+    ],
+    [
+      "admin",
+      "0001_initial"
+    ],
+    [
+      "admin",
+      "0002_logentry_remove_auto_add"
+    ],
+    [
+      "admin",
+      "0003_logentry_add_action_flag_choices"
+    ],
+    [
+      "authtoken",
+      "0001_initial"
+    ],
+    [
+      "authtoken",
+      "0002_auto_20160226_1747"
+    ],
+    [
+      "authtoken",
+      "0003_tokenproxy"
+    ],
+    [
+      "authtoken",
+      "0004_alter_tokenproxy_options"
+    ],
+    [
+      "sessions",
+      "0001_initial"
+    ]
+  ],
+  "types": [
+    [
+      1,
+      "admin",
+      "logentry"
+    ],
+    [
+      2,
+      "auth",
+      "group"
+    ],
+    [
+      3,
+      "auth",
+      "permission"
+    ],
+    [
+      4,
+      "contenttypes",
+      "contenttype"
+    ],
+    [
+      5,
+      "sessions",
+      "session"
+    ],
+    [
+      6,
+      "authtoken",
+      "token"
+    ],
+    [
+      7,
+      "authtoken",
+      "tokenproxy"
+    ],
+    [
+      8,
+      "Users",
+      "mobilepairing"
+    ],
+    [
+      9,
+      "Users",
+      "user"
+    ],
+    [
+      10,
+      "Users",
+      "useractivitypresence"
+    ],
+    [
+      11,
+      "Users",
+      "userauthtoken"
+    ],
+    [
+      12,
+      "DefaultIdentity",
+      "defaultidentity"
+    ],
+    [
+      13,
+      "WorldIdentity",
+      "worldidentity"
+    ],
+    [
+      14,
+      "VTUWorkspace",
+      "vtuworkspace"
+    ],
+    [
+      15,
+      "Characters",
+      "character"
+    ],
+    [
+      16,
+      "Characters",
+      "charactercostume"
+    ],
+    [
+      17,
+      "Characters",
+      "characterspineasset"
+    ],
+    [
+      18,
+      "Characters",
+      "characterspinetexture"
+    ],
+    [
+      19,
+      "Characters",
+      "charactersticker"
+    ],
+    [
+      20,
+      "Characters",
+      "charactervisualaction"
+    ],
+    [
+      21,
+      "Characters",
+      "charactervisualactionframe"
+    ],
+    [
+      22,
+      "Characters",
+      "charactervisualactiongroup"
+    ],
+    [
+      23,
+      "Characters",
+      "charactervisualactiongroupitem"
+    ],
+    [
+      24,
+      "UserMessage",
+      "worldusermessagemodel"
+    ],
+    [
+      25,
+      "WorldMessage",
+      "worldmessagemodel"
+    ],
+    [
+      26,
+      "AssistantMessage",
+      "assistantmessagemodel"
+    ],
+    [
+      27,
+      "AssistantUserMessage",
+      "assistantusermessagemodel"
+    ],
+    [
+      28,
+      "AssistantToolMessage",
+      "assistanttoolmessagemodel"
+    ],
+    [
+      29,
+      "AssistantStepMessage",
+      "assistantstepmessagemodel"
+    ],
+    [
+      30,
+      "Selection",
+      "selection"
+    ],
+    [
+      31,
+      "Selection",
+      "selectionoption"
+    ],
+    [
+      32,
+      "ChannelUserMessage",
+      "channelusermessagemodel"
+    ],
+    [
+      33,
+      "ChannelCharacterMessage",
+      "channelcharactermessagemodel"
+    ],
+    [
+      34,
+      "ChannelSystemEvent",
+      "channelsystemeventmodel"
+    ],
+    [
+      35,
+      "Call",
+      "callmessage"
+    ],
+    [
+      36,
+      "Call",
+      "callmessageaudiosegment"
+    ],
+    [
+      37,
+      "Call",
+      "callprocess"
+    ],
+    [
+      38,
+      "Call",
+      "callsession"
+    ],
+    [
+      39,
+      "World",
+      "world"
+    ],
+    [
+      40,
+      "World_vector",
+      "worldvectorsnapshot"
+    ],
+    [
+      41,
+      "Thread",
+      "thread"
+    ],
+    [
+      42,
+      "Game",
+      "gameparticipant"
+    ],
+    [
+      43,
+      "Game",
+      "gamesession"
+    ],
+    [
+      44,
+      "Game",
+      "gameturn"
+    ],
+    [
+      45,
+      "ExternalApp",
+      "externalapp"
+    ],
+    [
+      46,
+      "ConversationLink",
+      "conversationlink"
+    ],
+    [
+      47,
+      "AI",
+      "aientity"
+    ],
+    [
+      48,
+      "Vision",
+      "visionanalysisrun"
+    ],
+    [
+      49,
+      "Vision",
+      "visionconfig"
+    ],
+    [
+      50,
+      "Context",
+      "contextmemory"
+    ],
+    [
+      51,
+      "Context",
+      "conversationcompactioncheckpoint"
+    ],
+    [
+      52,
+      "Context",
+      "conversationevent"
+    ],
+    [
+      53,
+      "Memory",
+      "memory"
+    ],
+    [
+      54,
+      "Memory",
+      "memoryproposal"
+    ],
+    [
+      55,
+      "Memory",
+      "memorywork"
+    ],
+    [
+      56,
+      "Favorability",
+      "emotionprofile"
+    ],
+    [
+      57,
+      "User_preferences",
+      "userpreference"
+    ],
+    [
+      58,
+      "AssistantSettings",
+      "assistantsettings"
+    ],
+    [
+      59,
+      "AgentSettings",
+      "agentsettings"
+    ],
+    [
+      60,
+      "Memo",
+      "memo"
+    ],
+    [
+      61,
+      "Agent",
+      "agentconnector"
+    ],
+    [
+      62,
+      "Agent",
+      "agentconnectorevent"
+    ],
+    [
+      63,
+      "Agent",
+      "agentdirectorrun"
+    ],
+    [
+      64,
+      "Agent",
+      "agentmemory"
+    ],
+    [
+      65,
+      "Agent",
+      "agentmessagemap"
+    ],
+    [
+      66,
+      "Agent",
+      "agentmessagespeechsegment"
+    ],
+    [
+      67,
+      "Agent",
+      "agentsessionmap"
+    ],
+    [
+      68,
+      "Agent",
+      "agentsessionparticipant"
+    ],
+    [
+      69,
+      "Agent",
+      "agentskillinstallation"
+    ],
+    [
+      70,
+      "Agent",
+      "agentworkmemorymodel"
+    ],
+    [
+      71,
+      "Agent",
+      "externalemailaccountmodel"
+    ],
+    [
+      72,
+      "Agent",
+      "selfawakeactionmodel"
+    ],
+    [
+      73,
+      "Agent",
+      "selfawakediarymodel"
+    ],
+    [
+      74,
+      "Agent",
+      "selfawakerunmodel"
+    ],
+    [
+      75,
+      "Task_timer",
+      "timertriggerlog"
+    ],
+    [
+      76,
+      "Esp32",
+      "esp32callinvite"
+    ],
+    [
+      77,
+      "Esp32",
+      "esp32calllease"
+    ],
+    [
+      78,
+      "Esp32",
+      "esp32device"
+    ],
+    [
+      79,
+      "Esp32",
+      "esp32deviceclaim"
+    ],
+    [
+      80,
+      "Esp32",
+      "esp32devicecommand"
+    ],
+    [
+      81,
+      "Esp32",
+      "esp32devicesession"
+    ],
+    [
+      82,
+      "Qq_bot",
+      "qqbot"
+    ],
+    [
+      83,
+      "Qq_bot",
+      "qqbotaccessrule"
+    ],
+    [
+      84,
+      "Qq_bot",
+      "qqbotautomationrule"
+    ],
+    [
+      85,
+      "Qq_bot",
+      "qqbotdevicecredential"
+    ],
+    [
+      86,
+      "Qq_bot",
+      "qqbotevent"
+    ],
+    [
+      87,
+      "Qq_bot",
+      "qqboteventdelivery"
+    ],
+    [
+      88,
+      "Qq_bot",
+      "qqbotfavorability"
+    ],
+    [
+      89,
+      "Qq_bot",
+      "qqbotgroupinput"
+    ],
+    [
+      90,
+      "Qq_bot",
+      "qqbotgroupmember"
+    ],
+    [
+      91,
+      "Qq_bot",
+      "qqbotgroupmemorysegment"
+    ],
+    [
+      92,
+      "Qq_bot",
+      "qqbotmessage"
+    ],
+    [
+      93,
+      "Qq_bot",
+      "qqbotpairingtoken"
+    ],
+    [
+      94,
+      "Qq_bot",
+      "qqbotsession"
+    ],
+    [
+      95,
+      "Qq_bot",
+      "qqbotuserprofile"
+    ],
+    [
+      96,
+      "Qq_bot",
+      "qqbotusersetting"
+    ],
+    [
+      97,
+      "STT",
+      "sttuserconfig"
+    ],
+    [
+      98,
+      "TTS",
+      "ttssynthesiscache"
+    ],
+    [
+      99,
+      "TTS",
+      "ttsuserconfig"
+    ]
+  ],
+  "permissions": [
+    [
+      1,
+      "Can add log entry",
+      1,
+      "add_logentry"
+    ],
+    [
+      2,
+      "Can change log entry",
+      1,
+      "change_logentry"
+    ],
+    [
+      3,
+      "Can delete log entry",
+      1,
+      "delete_logentry"
+    ],
+    [
+      4,
+      "Can view log entry",
+      1,
+      "view_logentry"
+    ],
+    [
+      5,
+      "Can add permission",
+      3,
+      "add_permission"
+    ],
+    [
+      6,
+      "Can change permission",
+      3,
+      "change_permission"
+    ],
+    [
+      7,
+      "Can delete permission",
+      3,
+      "delete_permission"
+    ],
+    [
+      8,
+      "Can view permission",
+      3,
+      "view_permission"
+    ],
+    [
+      9,
+      "Can add group",
+      2,
+      "add_group"
+    ],
+    [
+      10,
+      "Can change group",
+      2,
+      "change_group"
+    ],
+    [
+      11,
+      "Can delete group",
+      2,
+      "delete_group"
+    ],
+    [
+      12,
+      "Can view group",
+      2,
+      "view_group"
+    ],
+    [
+      13,
+      "Can add content type",
+      4,
+      "add_contenttype"
+    ],
+    [
+      14,
+      "Can change content type",
+      4,
+      "change_contenttype"
+    ],
+    [
+      15,
+      "Can delete content type",
+      4,
+      "delete_contenttype"
+    ],
+    [
+      16,
+      "Can view content type",
+      4,
+      "view_contenttype"
+    ],
+    [
+      17,
+      "Can add session",
+      5,
+      "add_session"
+    ],
+    [
+      18,
+      "Can change session",
+      5,
+      "change_session"
+    ],
+    [
+      19,
+      "Can delete session",
+      5,
+      "delete_session"
+    ],
+    [
+      20,
+      "Can view session",
+      5,
+      "view_session"
+    ],
+    [
+      21,
+      "Can add Token",
+      6,
+      "add_token"
+    ],
+    [
+      22,
+      "Can change Token",
+      6,
+      "change_token"
+    ],
+    [
+      23,
+      "Can delete Token",
+      6,
+      "delete_token"
+    ],
+    [
+      24,
+      "Can view Token",
+      6,
+      "view_token"
+    ],
+    [
+      25,
+      "Can add Token",
+      7,
+      "add_tokenproxy"
+    ],
+    [
+      26,
+      "Can change Token",
+      7,
+      "change_tokenproxy"
+    ],
+    [
+      27,
+      "Can delete Token",
+      7,
+      "delete_tokenproxy"
+    ],
+    [
+      28,
+      "Can view Token",
+      7,
+      "view_tokenproxy"
+    ],
+    [
+      29,
+      "Can add 用户",
+      9,
+      "add_user"
+    ],
+    [
+      30,
+      "Can change 用户",
+      9,
+      "change_user"
+    ],
+    [
+      31,
+      "Can delete 用户",
+      9,
+      "delete_user"
+    ],
+    [
+      32,
+      "Can view 用户",
+      9,
+      "view_user"
+    ],
+    [
+      33,
+      "Can add 用户登录Token",
+      11,
+      "add_userauthtoken"
+    ],
+    [
+      34,
+      "Can change 用户登录Token",
+      11,
+      "change_userauthtoken"
+    ],
+    [
+      35,
+      "Can delete 用户登录Token",
+      11,
+      "delete_userauthtoken"
+    ],
+    [
+      36,
+      "Can view 用户登录Token",
+      11,
+      "view_userauthtoken"
+    ],
+    [
+      37,
+      "Can add 用户活动事实快照",
+      10,
+      "add_useractivitypresence"
+    ],
+    [
+      38,
+      "Can change 用户活动事实快照",
+      10,
+      "change_useractivitypresence"
+    ],
+    [
+      39,
+      "Can delete 用户活动事实快照",
+      10,
+      "delete_useractivitypresence"
+    ],
+    [
+      40,
+      "Can view 用户活动事实快照",
+      10,
+      "view_useractivitypresence"
+    ],
+    [
+      41,
+      "Can add mobile pairing",
+      8,
+      "add_mobilepairing"
+    ],
+    [
+      42,
+      "Can change mobile pairing",
+      8,
+      "change_mobilepairing"
+    ],
+    [
+      43,
+      "Can delete mobile pairing",
+      8,
+      "delete_mobilepairing"
+    ],
+    [
+      44,
+      "Can view mobile pairing",
+      8,
+      "view_mobilepairing"
+    ],
+    [
+      45,
+      "Can add 默认身份",
+      12,
+      "add_defaultidentity"
+    ],
+    [
+      46,
+      "Can change 默认身份",
+      12,
+      "change_defaultidentity"
+    ],
+    [
+      47,
+      "Can delete 默认身份",
+      12,
+      "delete_defaultidentity"
+    ],
+    [
+      48,
+      "Can view 默认身份",
+      12,
+      "view_defaultidentity"
+    ],
+    [
+      49,
+      "Can add 世界绑定身份",
+      13,
+      "add_worldidentity"
+    ],
+    [
+      50,
+      "Can change 世界绑定身份",
+      13,
+      "change_worldidentity"
+    ],
+    [
+      51,
+      "Can delete 世界绑定身份",
+      13,
+      "delete_worldidentity"
+    ],
+    [
+      52,
+      "Can view 世界绑定身份",
+      13,
+      "view_worldidentity"
+    ],
+    [
+      53,
+      "Can add vtu workspace",
+      14,
+      "add_vtuworkspace"
+    ],
+    [
+      54,
+      "Can change vtu workspace",
+      14,
+      "change_vtuworkspace"
+    ],
+    [
+      55,
+      "Can delete vtu workspace",
+      14,
+      "delete_vtuworkspace"
+    ],
+    [
+      56,
+      "Can view vtu workspace",
+      14,
+      "view_vtuworkspace"
+    ],
+    [
+      57,
+      "Can add 角色",
+      15,
+      "add_character"
+    ],
+    [
+      58,
+      "Can change 角色",
+      15,
+      "change_character"
+    ],
+    [
+      59,
+      "Can delete 角色",
+      15,
+      "delete_character"
+    ],
+    [
+      60,
+      "Can view 角色",
+      15,
+      "view_character"
+    ],
+    [
+      61,
+      "Can add 角色立绘动作",
+      20,
+      "add_charactervisualaction"
+    ],
+    [
+      62,
+      "Can change 角色立绘动作",
+      20,
+      "change_charactervisualaction"
+    ],
+    [
+      63,
+      "Can delete 角色立绘动作",
+      20,
+      "delete_charactervisualaction"
+    ],
+    [
+      64,
+      "Can view 角色立绘动作",
+      20,
+      "view_charactervisualaction"
+    ],
+    [
+      65,
+      "Can add 角色动态立绘帧",
+      21,
+      "add_charactervisualactionframe"
+    ],
+    [
+      66,
+      "Can change 角色动态立绘帧",
+      21,
+      "change_charactervisualactionframe"
+    ],
+    [
+      67,
+      "Can delete 角色动态立绘帧",
+      21,
+      "delete_charactervisualactionframe"
+    ],
+    [
+      68,
+      "Can view 角色动态立绘帧",
+      21,
+      "view_charactervisualactionframe"
+    ],
+    [
+      69,
+      "Can add 角色立绘动作组",
+      22,
+      "add_charactervisualactiongroup"
+    ],
+    [
+      70,
+      "Can change 角色立绘动作组",
+      22,
+      "change_charactervisualactiongroup"
+    ],
+    [
+      71,
+      "Can delete 角色立绘动作组",
+      22,
+      "delete_charactervisualactiongroup"
+    ],
+    [
+      72,
+      "Can view 角色立绘动作组",
+      22,
+      "view_charactervisualactiongroup"
+    ],
+    [
+      73,
+      "Can add 角色立绘动作组条目",
+      23,
+      "add_charactervisualactiongroupitem"
+    ],
+    [
+      74,
+      "Can change 角色立绘动作组条目",
+      23,
+      "change_charactervisualactiongroupitem"
+    ],
+    [
+      75,
+      "Can delete 角色立绘动作组条目",
+      23,
+      "delete_charactervisualactiongroupitem"
+    ],
+    [
+      76,
+      "Can view 角色立绘动作组条目",
+      23,
+      "view_charactervisualactiongroupitem"
+    ],
+    [
+      77,
+      "Can add character sticker",
+      19,
+      "add_charactersticker"
+    ],
+    [
+      78,
+      "Can change character sticker",
+      19,
+      "change_charactersticker"
+    ],
+    [
+      79,
+      "Can delete character sticker",
+      19,
+      "delete_charactersticker"
+    ],
+    [
+      80,
+      "Can view character sticker",
+      19,
+      "view_charactersticker"
+    ],
+    [
+      81,
+      "Can add 角色 Spine 资源",
+      17,
+      "add_characterspineasset"
+    ],
+    [
+      82,
+      "Can change 角色 Spine 资源",
+      17,
+      "change_characterspineasset"
+    ],
+    [
+      83,
+      "Can delete 角色 Spine 资源",
+      17,
+      "delete_characterspineasset"
+    ],
+    [
+      84,
+      "Can view 角色 Spine 资源",
+      17,
+      "view_characterspineasset"
+    ],
+    [
+      85,
+      "Can add 角色 Spine 纹理",
+      18,
+      "add_characterspinetexture"
+    ],
+    [
+      86,
+      "Can change 角色 Spine 纹理",
+      18,
+      "change_characterspinetexture"
+    ],
+    [
+      87,
+      "Can delete 角色 Spine 纹理",
+      18,
+      "delete_characterspinetexture"
+    ],
+    [
+      88,
+      "Can view 角色 Spine 纹理",
+      18,
+      "view_characterspinetexture"
+    ],
+    [
+      89,
+      "Can add 角色服装",
+      16,
+      "add_charactercostume"
+    ],
+    [
+      90,
+      "Can change 角色服装",
+      16,
+      "change_charactercostume"
+    ],
+    [
+      91,
+      "Can delete 角色服装",
+      16,
+      "delete_charactercostume"
+    ],
+    [
+      92,
+      "Can view 角色服装",
+      16,
+      "view_charactercostume"
+    ],
+    [
+      93,
+      "Can add 场景用户消息",
+      24,
+      "add_worldusermessagemodel"
+    ],
+    [
+      94,
+      "Can change 场景用户消息",
+      24,
+      "change_worldusermessagemodel"
+    ],
+    [
+      95,
+      "Can delete 场景用户消息",
+      24,
+      "delete_worldusermessagemodel"
+    ],
+    [
+      96,
+      "Can view 场景用户消息",
+      24,
+      "view_worldusermessagemodel"
+    ],
+    [
+      97,
+      "Can add 场景角色消息",
+      25,
+      "add_worldmessagemodel"
+    ],
+    [
+      98,
+      "Can change 场景角色消息",
+      25,
+      "change_worldmessagemodel"
+    ],
+    [
+      99,
+      "Can delete 场景角色消息",
+      25,
+      "delete_worldmessagemodel"
+    ],
+    [
+      100,
+      "Can view 场景角色消息",
+      25,
+      "view_worldmessagemodel"
+    ],
+    [
+      101,
+      "Can add 助手回复消息",
+      26,
+      "add_assistantmessagemodel"
+    ],
+    [
+      102,
+      "Can change 助手回复消息",
+      26,
+      "change_assistantmessagemodel"
+    ],
+    [
+      103,
+      "Can delete 助手回复消息",
+      26,
+      "delete_assistantmessagemodel"
+    ],
+    [
+      104,
+      "Can view 助手回复消息",
+      26,
+      "view_assistantmessagemodel"
+    ],
+    [
+      105,
+      "Can add 助手用户消息",
+      27,
+      "add_assistantusermessagemodel"
+    ],
+    [
+      106,
+      "Can change 助手用户消息",
+      27,
+      "change_assistantusermessagemodel"
+    ],
+    [
+      107,
+      "Can delete 助手用户消息",
+      27,
+      "delete_assistantusermessagemodel"
+    ],
+    [
+      108,
+      "Can view 助手用户消息",
+      27,
+      "view_assistantusermessagemodel"
+    ],
+    [
+      109,
+      "Can add 助手工具消息",
+      28,
+      "add_assistanttoolmessagemodel"
+    ],
+    [
+      110,
+      "Can change 助手工具消息",
+      28,
+      "change_assistanttoolmessagemodel"
+    ],
+    [
+      111,
+      "Can delete 助手工具消息",
+      28,
+      "delete_assistanttoolmessagemodel"
+    ],
+    [
+      112,
+      "Can view 助手工具消息",
+      28,
+      "view_assistanttoolmessagemodel"
+    ],
+    [
+      113,
+      "Can add 助手步骤消息",
+      29,
+      "add_assistantstepmessagemodel"
+    ],
+    [
+      114,
+      "Can change 助手步骤消息",
+      29,
+      "change_assistantstepmessagemodel"
+    ],
+    [
+      115,
+      "Can delete 助手步骤消息",
+      29,
+      "delete_assistantstepmessagemodel"
+    ],
+    [
+      116,
+      "Can view 助手步骤消息",
+      29,
+      "view_assistantstepmessagemodel"
+    ],
+    [
+      117,
+      "Can add 互动选项项",
+      31,
+      "add_selectionoption"
+    ],
+    [
+      118,
+      "Can change 互动选项项",
+      31,
+      "change_selectionoption"
+    ],
+    [
+      119,
+      "Can delete 互动选项项",
+      31,
+      "delete_selectionoption"
+    ],
+    [
+      120,
+      "Can view 互动选项项",
+      31,
+      "view_selectionoption"
+    ],
+    [
+      121,
+      "Can add 互动选项",
+      30,
+      "add_selection"
+    ],
+    [
+      122,
+      "Can change 互动选项",
+      30,
+      "change_selection"
+    ],
+    [
+      123,
+      "Can delete 互动选项",
+      30,
+      "delete_selection"
+    ],
+    [
+      124,
+      "Can view 互动选项",
+      30,
+      "view_selection"
+    ],
+    [
+      125,
+      "Can add channel user message model",
+      32,
+      "add_channelusermessagemodel"
+    ],
+    [
+      126,
+      "Can change channel user message model",
+      32,
+      "change_channelusermessagemodel"
+    ],
+    [
+      127,
+      "Can delete channel user message model",
+      32,
+      "delete_channelusermessagemodel"
+    ],
+    [
+      128,
+      "Can view channel user message model",
+      32,
+      "view_channelusermessagemodel"
+    ],
+    [
+      129,
+      "Can add channel character message model",
+      33,
+      "add_channelcharactermessagemodel"
+    ],
+    [
+      130,
+      "Can change channel character message model",
+      33,
+      "change_channelcharactermessagemodel"
+    ],
+    [
+      131,
+      "Can delete channel character message model",
+      33,
+      "delete_channelcharactermessagemodel"
+    ],
+    [
+      132,
+      "Can view channel character message model",
+      33,
+      "view_channelcharactermessagemodel"
+    ],
+    [
+      133,
+      "Can add channel system event model",
+      34,
+      "add_channelsystemeventmodel"
+    ],
+    [
+      134,
+      "Can change channel system event model",
+      34,
+      "change_channelsystemeventmodel"
+    ],
+    [
+      135,
+      "Can delete channel system event model",
+      34,
+      "delete_channelsystemeventmodel"
+    ],
+    [
+      136,
+      "Can view channel system event model",
+      34,
+      "view_channelsystemeventmodel"
+    ],
+    [
+      137,
+      "Can add call process",
+      37,
+      "add_callprocess"
+    ],
+    [
+      138,
+      "Can change call process",
+      37,
+      "change_callprocess"
+    ],
+    [
+      139,
+      "Can delete call process",
+      37,
+      "delete_callprocess"
+    ],
+    [
+      140,
+      "Can view call process",
+      37,
+      "view_callprocess"
+    ],
+    [
+      141,
+      "Can add call session",
+      38,
+      "add_callsession"
+    ],
+    [
+      142,
+      "Can change call session",
+      38,
+      "change_callsession"
+    ],
+    [
+      143,
+      "Can delete call session",
+      38,
+      "delete_callsession"
+    ],
+    [
+      144,
+      "Can view call session",
+      38,
+      "view_callsession"
+    ],
+    [
+      145,
+      "Can add call message",
+      35,
+      "add_callmessage"
+    ],
+    [
+      146,
+      "Can change call message",
+      35,
+      "change_callmessage"
+    ],
+    [
+      147,
+      "Can delete call message",
+      35,
+      "delete_callmessage"
+    ],
+    [
+      148,
+      "Can view call message",
+      35,
+      "view_callmessage"
+    ],
+    [
+      149,
+      "Can add call message audio segment",
+      36,
+      "add_callmessageaudiosegment"
+    ],
+    [
+      150,
+      "Can change call message audio segment",
+      36,
+      "change_callmessageaudiosegment"
+    ],
+    [
+      151,
+      "Can delete call message audio segment",
+      36,
+      "delete_callmessageaudiosegment"
+    ],
+    [
+      152,
+      "Can view call message audio segment",
+      36,
+      "view_callmessageaudiosegment"
+    ],
+    [
+      153,
+      "Can add 世界",
+      39,
+      "add_world"
+    ],
+    [
+      154,
+      "Can change 世界",
+      39,
+      "change_world"
+    ],
+    [
+      155,
+      "Can delete 世界",
+      39,
+      "delete_world"
+    ],
+    [
+      156,
+      "Can view 世界",
+      39,
+      "view_world"
+    ],
+    [
+      157,
+      "Can add 世界向量快照",
+      40,
+      "add_worldvectorsnapshot"
+    ],
+    [
+      158,
+      "Can change 世界向量快照",
+      40,
+      "change_worldvectorsnapshot"
+    ],
+    [
+      159,
+      "Can delete 世界向量快照",
+      40,
+      "delete_worldvectorsnapshot"
+    ],
+    [
+      160,
+      "Can view 世界向量快照",
+      40,
+      "view_worldvectorsnapshot"
+    ],
+    [
+      161,
+      "Can add thread",
+      41,
+      "add_thread"
+    ],
+    [
+      162,
+      "Can change thread",
+      41,
+      "change_thread"
+    ],
+    [
+      163,
+      "Can delete thread",
+      41,
+      "delete_thread"
+    ],
+    [
+      164,
+      "Can view thread",
+      41,
+      "view_thread"
+    ],
+    [
+      165,
+      "Can add game session",
+      43,
+      "add_gamesession"
+    ],
+    [
+      166,
+      "Can change game session",
+      43,
+      "change_gamesession"
+    ],
+    [
+      167,
+      "Can delete game session",
+      43,
+      "delete_gamesession"
+    ],
+    [
+      168,
+      "Can view game session",
+      43,
+      "view_gamesession"
+    ],
+    [
+      169,
+      "Can add game participant",
+      42,
+      "add_gameparticipant"
+    ],
+    [
+      170,
+      "Can change game participant",
+      42,
+      "change_gameparticipant"
+    ],
+    [
+      171,
+      "Can delete game participant",
+      42,
+      "delete_gameparticipant"
+    ],
+    [
+      172,
+      "Can view game participant",
+      42,
+      "view_gameparticipant"
+    ],
+    [
+      173,
+      "Can add game turn",
+      44,
+      "add_gameturn"
+    ],
+    [
+      174,
+      "Can change game turn",
+      44,
+      "change_gameturn"
+    ],
+    [
+      175,
+      "Can delete game turn",
+      44,
+      "delete_gameturn"
+    ],
+    [
+      176,
+      "Can view game turn",
+      44,
+      "view_gameturn"
+    ],
+    [
+      177,
+      "Can add external app",
+      45,
+      "add_externalapp"
+    ],
+    [
+      178,
+      "Can change external app",
+      45,
+      "change_externalapp"
+    ],
+    [
+      179,
+      "Can delete external app",
+      45,
+      "delete_externalapp"
+    ],
+    [
+      180,
+      "Can view external app",
+      45,
+      "view_externalapp"
+    ],
+    [
+      181,
+      "Can add conversation link",
+      46,
+      "add_conversationlink"
+    ],
+    [
+      182,
+      "Can change conversation link",
+      46,
+      "change_conversationlink"
+    ],
+    [
+      183,
+      "Can delete conversation link",
+      46,
+      "delete_conversationlink"
+    ],
+    [
+      184,
+      "Can view conversation link",
+      46,
+      "view_conversationlink"
+    ],
+    [
+      185,
+      "Can add AI实体",
+      47,
+      "add_aientity"
+    ],
+    [
+      186,
+      "Can change AI实体",
+      47,
+      "change_aientity"
+    ],
+    [
+      187,
+      "Can delete AI实体",
+      47,
+      "delete_aientity"
+    ],
+    [
+      188,
+      "Can view AI实体",
+      47,
+      "view_aientity"
+    ],
+    [
+      189,
+      "Can add Vision配置",
+      49,
+      "add_visionconfig"
+    ],
+    [
+      190,
+      "Can change Vision配置",
+      49,
+      "change_visionconfig"
+    ],
+    [
+      191,
+      "Can delete Vision配置",
+      49,
+      "delete_visionconfig"
+    ],
+    [
+      192,
+      "Can view Vision配置",
+      49,
+      "view_visionconfig"
+    ],
+    [
+      193,
+      "Can add Vision分析记录",
+      48,
+      "add_visionanalysisrun"
+    ],
+    [
+      194,
+      "Can change Vision分析记录",
+      48,
+      "change_visionanalysisrun"
+    ],
+    [
+      195,
+      "Can delete Vision分析记录",
+      48,
+      "delete_visionanalysisrun"
+    ],
+    [
+      196,
+      "Can view Vision分析记录",
+      48,
+      "view_visionanalysisrun"
+    ],
+    [
+      197,
+      "Can add 角色上下文配置",
+      50,
+      "add_contextmemory"
+    ],
+    [
+      198,
+      "Can change 角色上下文配置",
+      50,
+      "change_contextmemory"
+    ],
+    [
+      199,
+      "Can delete 角色上下文配置",
+      50,
+      "delete_contextmemory"
+    ],
+    [
+      200,
+      "Can view 角色上下文配置",
+      50,
+      "view_contextmemory"
+    ],
+    [
+      201,
+      "Can add conversation event",
+      52,
+      "add_conversationevent"
+    ],
+    [
+      202,
+      "Can change conversation event",
+      52,
+      "change_conversationevent"
+    ],
+    [
+      203,
+      "Can delete conversation event",
+      52,
+      "delete_conversationevent"
+    ],
+    [
+      204,
+      "Can view conversation event",
+      52,
+      "view_conversationevent"
+    ],
+    [
+      205,
+      "Can add conversation compaction checkpoint",
+      51,
+      "add_conversationcompactioncheckpoint"
+    ],
+    [
+      206,
+      "Can change conversation compaction checkpoint",
+      51,
+      "change_conversationcompactioncheckpoint"
+    ],
+    [
+      207,
+      "Can delete conversation compaction checkpoint",
+      51,
+      "delete_conversationcompactioncheckpoint"
+    ],
+    [
+      208,
+      "Can view conversation compaction checkpoint",
+      51,
+      "view_conversationcompactioncheckpoint"
+    ],
+    [
+      209,
+      "Can add Memory",
+      53,
+      "add_memory"
+    ],
+    [
+      210,
+      "Can change Memory",
+      53,
+      "change_memory"
+    ],
+    [
+      211,
+      "Can delete Memory",
+      53,
+      "delete_memory"
+    ],
+    [
+      212,
+      "Can view Memory",
+      53,
+      "view_memory"
+    ],
+    [
+      213,
+      "Can add memory work",
+      55,
+      "add_memorywork"
+    ],
+    [
+      214,
+      "Can change memory work",
+      55,
+      "change_memorywork"
+    ],
+    [
+      215,
+      "Can delete memory work",
+      55,
+      "delete_memorywork"
+    ],
+    [
+      216,
+      "Can view memory work",
+      55,
+      "view_memorywork"
+    ],
+    [
+      217,
+      "Can add memory proposal",
+      54,
+      "add_memoryproposal"
+    ],
+    [
+      218,
+      "Can change memory proposal",
+      54,
+      "change_memoryproposal"
+    ],
+    [
+      219,
+      "Can delete memory proposal",
+      54,
+      "delete_memoryproposal"
+    ],
+    [
+      220,
+      "Can view memory proposal",
+      54,
+      "view_memoryproposal"
+    ],
+    [
+      221,
+      "Can add 好感度",
+      56,
+      "add_emotionprofile"
+    ],
+    [
+      222,
+      "Can change 好感度",
+      56,
+      "change_emotionprofile"
+    ],
+    [
+      223,
+      "Can delete 好感度",
+      56,
+      "delete_emotionprofile"
+    ],
+    [
+      224,
+      "Can view 好感度",
+      56,
+      "view_emotionprofile"
+    ],
+    [
+      225,
+      "Can add 用户偏好",
+      57,
+      "add_userpreference"
+    ],
+    [
+      226,
+      "Can change 用户偏好",
+      57,
+      "change_userpreference"
+    ],
+    [
+      227,
+      "Can delete 用户偏好",
+      57,
+      "delete_userpreference"
+    ],
+    [
+      228,
+      "Can view 用户偏好",
+      57,
+      "view_userpreference"
+    ],
+    [
+      229,
+      "Can add Assistant Settings",
+      58,
+      "add_assistantsettings"
+    ],
+    [
+      230,
+      "Can change Assistant Settings",
+      58,
+      "change_assistantsettings"
+    ],
+    [
+      231,
+      "Can delete Assistant Settings",
+      58,
+      "delete_assistantsettings"
+    ],
+    [
+      232,
+      "Can view Assistant Settings",
+      58,
+      "view_assistantsettings"
+    ],
+    [
+      233,
+      "Can add Agent 用户配置",
+      59,
+      "add_agentsettings"
+    ],
+    [
+      234,
+      "Can change Agent 用户配置",
+      59,
+      "change_agentsettings"
+    ],
+    [
+      235,
+      "Can delete Agent 用户配置",
+      59,
+      "delete_agentsettings"
+    ],
+    [
+      236,
+      "Can view Agent 用户配置",
+      59,
+      "view_agentsettings"
+    ],
+    [
+      237,
+      "Can add 用户备忘录",
+      60,
+      "add_memo"
+    ],
+    [
+      238,
+      "Can change 用户备忘录",
+      60,
+      "change_memo"
+    ],
+    [
+      239,
+      "Can delete 用户备忘录",
+      60,
+      "delete_memo"
+    ],
+    [
+      240,
+      "Can view 用户备忘录",
+      60,
+      "view_memo"
+    ],
+    [
+      241,
+      "Can add Agent 会话映射",
+      67,
+      "add_agentsessionmap"
+    ],
+    [
+      242,
+      "Can change Agent 会话映射",
+      67,
+      "change_agentsessionmap"
+    ],
+    [
+      243,
+      "Can delete Agent 会话映射",
+      67,
+      "delete_agentsessionmap"
+    ],
+    [
+      244,
+      "Can view Agent 会话映射",
+      67,
+      "view_agentsessionmap"
+    ],
+    [
+      245,
+      "Can add Agent 消息映射",
+      65,
+      "add_agentmessagemap"
+    ],
+    [
+      246,
+      "Can change Agent 消息映射",
+      65,
+      "change_agentmessagemap"
+    ],
+    [
+      247,
+      "Can delete Agent 消息映射",
+      65,
+      "delete_agentmessagemap"
+    ],
+    [
+      248,
+      "Can view Agent 消息映射",
+      65,
+      "view_agentmessagemap"
+    ],
+    [
+      249,
+      "Can add Agent 自醒运行",
+      74,
+      "add_selfawakerunmodel"
+    ],
+    [
+      250,
+      "Can change Agent 自醒运行",
+      74,
+      "change_selfawakerunmodel"
+    ],
+    [
+      251,
+      "Can delete Agent 自醒运行",
+      74,
+      "delete_selfawakerunmodel"
+    ],
+    [
+      252,
+      "Can view Agent 自醒运行",
+      74,
+      "view_selfawakerunmodel"
+    ],
+    [
+      253,
+      "Can add Agent 自醒日记",
+      73,
+      "add_selfawakediarymodel"
+    ],
+    [
+      254,
+      "Can change Agent 自醒日记",
+      73,
+      "change_selfawakediarymodel"
+    ],
+    [
+      255,
+      "Can delete Agent 自醒日记",
+      73,
+      "delete_selfawakediarymodel"
+    ],
+    [
+      256,
+      "Can view Agent 自醒日记",
+      73,
+      "view_selfawakediarymodel"
+    ],
+    [
+      257,
+      "Can add Agent 自醒动作",
+      72,
+      "add_selfawakeactionmodel"
+    ],
+    [
+      258,
+      "Can change Agent 自醒动作",
+      72,
+      "change_selfawakeactionmodel"
+    ],
+    [
+      259,
+      "Can delete Agent 自醒动作",
+      72,
+      "delete_selfawakeactionmodel"
+    ],
+    [
+      260,
+      "Can view Agent 自醒动作",
+      72,
+      "view_selfawakeactionmodel"
+    ],
+    [
+      261,
+      "Can add Agent 工作记忆",
+      70,
+      "add_agentworkmemorymodel"
+    ],
+    [
+      262,
+      "Can change Agent 工作记忆",
+      70,
+      "change_agentworkmemorymodel"
+    ],
+    [
+      263,
+      "Can delete Agent 工作记忆",
+      70,
+      "delete_agentworkmemorymodel"
+    ],
+    [
+      264,
+      "Can view Agent 工作记忆",
+      70,
+      "view_agentworkmemorymodel"
+    ],
+    [
+      265,
+      "Can add Agent 外部邮件账号",
+      71,
+      "add_externalemailaccountmodel"
+    ],
+    [
+      266,
+      "Can change Agent 外部邮件账号",
+      71,
+      "change_externalemailaccountmodel"
+    ],
+    [
+      267,
+      "Can delete Agent 外部邮件账号",
+      71,
+      "delete_externalemailaccountmodel"
+    ],
+    [
+      268,
+      "Can view Agent 外部邮件账号",
+      71,
+      "view_externalemailaccountmodel"
+    ],
+    [
+      269,
+      "Can add agent session participant",
+      68,
+      "add_agentsessionparticipant"
+    ],
+    [
+      270,
+      "Can change agent session participant",
+      68,
+      "change_agentsessionparticipant"
+    ],
+    [
+      271,
+      "Can delete agent session participant",
+      68,
+      "delete_agentsessionparticipant"
+    ],
+    [
+      272,
+      "Can view agent session participant",
+      68,
+      "view_agentsessionparticipant"
+    ],
+    [
+      273,
+      "Can add agent director run",
+      63,
+      "add_agentdirectorrun"
+    ],
+    [
+      274,
+      "Can change agent director run",
+      63,
+      "change_agentdirectorrun"
+    ],
+    [
+      275,
+      "Can delete agent director run",
+      63,
+      "delete_agentdirectorrun"
+    ],
+    [
+      276,
+      "Can view agent director run",
+      63,
+      "view_agentdirectorrun"
+    ],
+    [
+      277,
+      "Can add Agent 技能安装记录",
+      69,
+      "add_agentskillinstallation"
+    ],
+    [
+      278,
+      "Can change Agent 技能安装记录",
+      69,
+      "change_agentskillinstallation"
+    ],
+    [
+      279,
+      "Can delete Agent 技能安装记录",
+      69,
+      "delete_agentskillinstallation"
+    ],
+    [
+      280,
+      "Can view Agent 技能安装记录",
+      69,
+      "view_agentskillinstallation"
+    ],
+    [
+      281,
+      "Can add agent memory",
+      64,
+      "add_agentmemory"
+    ],
+    [
+      282,
+      "Can change agent memory",
+      64,
+      "change_agentmemory"
+    ],
+    [
+      283,
+      "Can delete agent memory",
+      64,
+      "delete_agentmemory"
+    ],
+    [
+      284,
+      "Can view agent memory",
+      64,
+      "view_agentmemory"
+    ],
+    [
+      285,
+      "Can add agent message speech segment",
+      66,
+      "add_agentmessagespeechsegment"
+    ],
+    [
+      286,
+      "Can change agent message speech segment",
+      66,
+      "change_agentmessagespeechsegment"
+    ],
+    [
+      287,
+      "Can delete agent message speech segment",
+      66,
+      "delete_agentmessagespeechsegment"
+    ],
+    [
+      288,
+      "Can view agent message speech segment",
+      66,
+      "view_agentmessagespeechsegment"
+    ],
+    [
+      289,
+      "Can add agent connector",
+      61,
+      "add_agentconnector"
+    ],
+    [
+      290,
+      "Can change agent connector",
+      61,
+      "change_agentconnector"
+    ],
+    [
+      291,
+      "Can delete agent connector",
+      61,
+      "delete_agentconnector"
+    ],
+    [
+      292,
+      "Can view agent connector",
+      61,
+      "view_agentconnector"
+    ],
+    [
+      293,
+      "Can add agent connector event",
+      62,
+      "add_agentconnectorevent"
+    ],
+    [
+      294,
+      "Can change agent connector event",
+      62,
+      "change_agentconnectorevent"
+    ],
+    [
+      295,
+      "Can delete agent connector event",
+      62,
+      "delete_agentconnectorevent"
+    ],
+    [
+      296,
+      "Can view agent connector event",
+      62,
+      "view_agentconnectorevent"
+    ],
+    [
+      297,
+      "Can add 定时触发日志",
+      75,
+      "add_timertriggerlog"
+    ],
+    [
+      298,
+      "Can change 定时触发日志",
+      75,
+      "change_timertriggerlog"
+    ],
+    [
+      299,
+      "Can delete 定时触发日志",
+      75,
+      "delete_timertriggerlog"
+    ],
+    [
+      300,
+      "Can view 定时触发日志",
+      75,
+      "view_timertriggerlog"
+    ],
+    [
+      301,
+      "Can add ESP32 Device",
+      78,
+      "add_esp32device"
+    ],
+    [
+      302,
+      "Can change ESP32 Device",
+      78,
+      "change_esp32device"
+    ],
+    [
+      303,
+      "Can delete ESP32 Device",
+      78,
+      "delete_esp32device"
+    ],
+    [
+      304,
+      "Can view ESP32 Device",
+      78,
+      "view_esp32device"
+    ],
+    [
+      305,
+      "Can add es p32 device session",
+      81,
+      "add_esp32devicesession"
+    ],
+    [
+      306,
+      "Can change es p32 device session",
+      81,
+      "change_esp32devicesession"
+    ],
+    [
+      307,
+      "Can delete es p32 device session",
+      81,
+      "delete_esp32devicesession"
+    ],
+    [
+      308,
+      "Can view es p32 device session",
+      81,
+      "view_esp32devicesession"
+    ],
+    [
+      309,
+      "Can add es p32 device claim",
+      79,
+      "add_esp32deviceclaim"
+    ],
+    [
+      310,
+      "Can change es p32 device claim",
+      79,
+      "change_esp32deviceclaim"
+    ],
+    [
+      311,
+      "Can delete es p32 device claim",
+      79,
+      "delete_esp32deviceclaim"
+    ],
+    [
+      312,
+      "Can view es p32 device claim",
+      79,
+      "view_esp32deviceclaim"
+    ],
+    [
+      313,
+      "Can add es p32 device command",
+      80,
+      "add_esp32devicecommand"
+    ],
+    [
+      314,
+      "Can change es p32 device command",
+      80,
+      "change_esp32devicecommand"
+    ],
+    [
+      315,
+      "Can delete es p32 device command",
+      80,
+      "delete_esp32devicecommand"
+    ],
+    [
+      316,
+      "Can view es p32 device command",
+      80,
+      "view_esp32devicecommand"
+    ],
+    [
+      317,
+      "Can add es p32 call invite",
+      76,
+      "add_esp32callinvite"
+    ],
+    [
+      318,
+      "Can change es p32 call invite",
+      76,
+      "change_esp32callinvite"
+    ],
+    [
+      319,
+      "Can delete es p32 call invite",
+      76,
+      "delete_esp32callinvite"
+    ],
+    [
+      320,
+      "Can view es p32 call invite",
+      76,
+      "view_esp32callinvite"
+    ],
+    [
+      321,
+      "Can add es p32 call lease",
+      77,
+      "add_esp32calllease"
+    ],
+    [
+      322,
+      "Can change es p32 call lease",
+      77,
+      "change_esp32calllease"
+    ],
+    [
+      323,
+      "Can delete es p32 call lease",
+      77,
+      "delete_esp32calllease"
+    ],
+    [
+      324,
+      "Can view es p32 call lease",
+      77,
+      "view_esp32calllease"
+    ],
+    [
+      325,
+      "Can add QQ机器人",
+      82,
+      "add_qqbot"
+    ],
+    [
+      326,
+      "Can change QQ机器人",
+      82,
+      "change_qqbot"
+    ],
+    [
+      327,
+      "Can delete QQ机器人",
+      82,
+      "delete_qqbot"
+    ],
+    [
+      328,
+      "Can view QQ机器人",
+      82,
+      "view_qqbot"
+    ],
+    [
+      329,
+      "Can add QQBot会话",
+      94,
+      "add_qqbotsession"
+    ],
+    [
+      330,
+      "Can change QQBot会话",
+      94,
+      "change_qqbotsession"
+    ],
+    [
+      331,
+      "Can delete QQBot会话",
+      94,
+      "delete_qqbotsession"
+    ],
+    [
+      332,
+      "Can view QQBot会话",
+      94,
+      "view_qqbotsession"
+    ],
+    [
+      333,
+      "Can add QQBot消息",
+      92,
+      "add_qqbotmessage"
+    ],
+    [
+      334,
+      "Can change QQBot消息",
+      92,
+      "change_qqbotmessage"
+    ],
+    [
+      335,
+      "Can delete QQBot消息",
+      92,
+      "delete_qqbotmessage"
+    ],
+    [
+      336,
+      "Can view QQBot消息",
+      92,
+      "view_qqbotmessage"
+    ],
+    [
+      337,
+      "Can add BOT好感度",
+      88,
+      "add_qqbotfavorability"
+    ],
+    [
+      338,
+      "Can change BOT好感度",
+      88,
+      "change_qqbotfavorability"
+    ],
+    [
+      339,
+      "Can delete BOT好感度",
+      88,
+      "delete_qqbotfavorability"
+    ],
+    [
+      340,
+      "Can view BOT好感度",
+      88,
+      "view_qqbotfavorability"
+    ],
+    [
+      341,
+      "Can add QQBot用户资料",
+      95,
+      "add_qqbotuserprofile"
+    ],
+    [
+      342,
+      "Can change QQBot用户资料",
+      95,
+      "change_qqbotuserprofile"
+    ],
+    [
+      343,
+      "Can delete QQBot用户资料",
+      95,
+      "delete_qqbotuserprofile"
+    ],
+    [
+      344,
+      "Can view QQBot用户资料",
+      95,
+      "view_qqbotuserprofile"
+    ],
+    [
+      345,
+      "Can add QQBot群成员",
+      90,
+      "add_qqbotgroupmember"
+    ],
+    [
+      346,
+      "Can change QQBot群成员",
+      90,
+      "change_qqbotgroupmember"
+    ],
+    [
+      347,
+      "Can delete QQBot群成员",
+      90,
+      "delete_qqbotgroupmember"
+    ],
+    [
+      348,
+      "Can view QQBot群成员",
+      90,
+      "view_qqbotgroupmember"
+    ],
+    [
+      349,
+      "Can add QQBot访问规则",
+      83,
+      "add_qqbotaccessrule"
+    ],
+    [
+      350,
+      "Can change QQBot访问规则",
+      83,
+      "change_qqbotaccessrule"
+    ],
+    [
+      351,
+      "Can delete QQBot访问规则",
+      83,
+      "delete_qqbotaccessrule"
+    ],
+    [
+      352,
+      "Can view QQBot访问规则",
+      83,
+      "view_qqbotaccessrule"
+    ],
+    [
+      353,
+      "Can add BOT群聊记忆段",
+      91,
+      "add_qqbotgroupmemorysegment"
+    ],
+    [
+      354,
+      "Can change BOT群聊记忆段",
+      91,
+      "change_qqbotgroupmemorysegment"
+    ],
+    [
+      355,
+      "Can delete BOT群聊记忆段",
+      91,
+      "delete_qqbotgroupmemorysegment"
+    ],
+    [
+      356,
+      "Can view BOT群聊记忆段",
+      91,
+      "view_qqbotgroupmemorysegment"
+    ],
+    [
+      357,
+      "Can add QQBot绑定令牌",
+      93,
+      "add_qqbotpairingtoken"
+    ],
+    [
+      358,
+      "Can change QQBot绑定令牌",
+      93,
+      "change_qqbotpairingtoken"
+    ],
+    [
+      359,
+      "Can delete QQBot绑定令牌",
+      93,
+      "delete_qqbotpairingtoken"
+    ],
+    [
+      360,
+      "Can view QQBot绑定令牌",
+      93,
+      "view_qqbotpairingtoken"
+    ],
+    [
+      361,
+      "Can add QQBot用户设置",
+      96,
+      "add_qqbotusersetting"
+    ],
+    [
+      362,
+      "Can change QQBot用户设置",
+      96,
+      "change_qqbotusersetting"
+    ],
+    [
+      363,
+      "Can delete QQBot用户设置",
+      96,
+      "delete_qqbotusersetting"
+    ],
+    [
+      364,
+      "Can view QQBot用户设置",
+      96,
+      "view_qqbotusersetting"
+    ],
+    [
+      365,
+      "Can add QQBot设备凭证",
+      85,
+      "add_qqbotdevicecredential"
+    ],
+    [
+      366,
+      "Can change QQBot设备凭证",
+      85,
+      "change_qqbotdevicecredential"
+    ],
+    [
+      367,
+      "Can delete QQBot设备凭证",
+      85,
+      "delete_qqbotdevicecredential"
+    ],
+    [
+      368,
+      "Can view QQBot设备凭证",
+      85,
+      "view_qqbotdevicecredential"
+    ],
+    [
+      369,
+      "Can add qq bot event",
+      86,
+      "add_qqbotevent"
+    ],
+    [
+      370,
+      "Can change qq bot event",
+      86,
+      "change_qqbotevent"
+    ],
+    [
+      371,
+      "Can delete qq bot event",
+      86,
+      "delete_qqbotevent"
+    ],
+    [
+      372,
+      "Can view qq bot event",
+      86,
+      "view_qqbotevent"
+    ],
+    [
+      373,
+      "Can add qq bot automation rule",
+      84,
+      "add_qqbotautomationrule"
+    ],
+    [
+      374,
+      "Can change qq bot automation rule",
+      84,
+      "change_qqbotautomationrule"
+    ],
+    [
+      375,
+      "Can delete qq bot automation rule",
+      84,
+      "delete_qqbotautomationrule"
+    ],
+    [
+      376,
+      "Can view qq bot automation rule",
+      84,
+      "view_qqbotautomationrule"
+    ],
+    [
+      377,
+      "Can add qq bot event delivery",
+      87,
+      "add_qqboteventdelivery"
+    ],
+    [
+      378,
+      "Can change qq bot event delivery",
+      87,
+      "change_qqboteventdelivery"
+    ],
+    [
+      379,
+      "Can delete qq bot event delivery",
+      87,
+      "delete_qqboteventdelivery"
+    ],
+    [
+      380,
+      "Can view qq bot event delivery",
+      87,
+      "view_qqboteventdelivery"
+    ],
+    [
+      381,
+      "Can add qq bot group input",
+      89,
+      "add_qqbotgroupinput"
+    ],
+    [
+      382,
+      "Can change qq bot group input",
+      89,
+      "change_qqbotgroupinput"
+    ],
+    [
+      383,
+      "Can delete qq bot group input",
+      89,
+      "delete_qqbotgroupinput"
+    ],
+    [
+      384,
+      "Can view qq bot group input",
+      89,
+      "view_qqbotgroupinput"
+    ],
+    [
+      385,
+      "Can add STT用户配置",
+      97,
+      "add_sttuserconfig"
+    ],
+    [
+      386,
+      "Can change STT用户配置",
+      97,
+      "change_sttuserconfig"
+    ],
+    [
+      387,
+      "Can delete STT用户配置",
+      97,
+      "delete_sttuserconfig"
+    ],
+    [
+      388,
+      "Can view STT用户配置",
+      97,
+      "view_sttuserconfig"
+    ],
+    [
+      389,
+      "Can add TTS用户配置",
+      99,
+      "add_ttsuserconfig"
+    ],
+    [
+      390,
+      "Can change TTS用户配置",
+      99,
+      "change_ttsuserconfig"
+    ],
+    [
+      391,
+      "Can delete TTS用户配置",
+      99,
+      "delete_ttsuserconfig"
+    ],
+    [
+      392,
+      "Can view TTS用户配置",
+      99,
+      "view_ttsuserconfig"
+    ],
+    [
+      393,
+      "Can add tts synthesis cache",
+      98,
+      "add_ttssynthesiscache"
+    ],
+    [
+      394,
+      "Can change tts synthesis cache",
+      98,
+      "change_ttssynthesiscache"
+    ],
+    [
+      395,
+      "Can delete tts synthesis cache",
+      98,
+      "delete_ttssynthesiscache"
+    ],
+    [
+      396,
+      "Can view tts synthesis cache",
+      98,
+      "view_ttssynthesiscache"
+    ]
+  ]
+}

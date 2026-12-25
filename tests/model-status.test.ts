@@ -76,7 +76,7 @@ test('model.read reports every requested actor and cannot mask a missing binding
     assert.equal(partial.available, false)
     assert.deepEqual(partial.actors.map(actor => actor.available), [true, false])
     models.bindActors(session.id, [binding(1), binding(2)])
-    assert.equal((await read({ sessionId: session.id }) as { available: boolean }).available, false)
+    assert.equal((await read({ sessionId: session.id }) as { available: boolean }).available, true)
     assert.equal(models.resolveDirector(session.id), undefined)
     models.bindActors(session.id, [binding(1), binding(2)], binding(1).main.model)
     const ready = await read({ sessionId: session.id }) as { available: boolean; mode: string; actors: { actorId: number }[] }

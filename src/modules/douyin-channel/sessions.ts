@@ -1,4 +1,4 @@
-import { MonClient, acquireMonServiceToken } from '@eden/integrations'
+import { channelDirectory } from '../mon/index.ts'
 import type { MonServiceIdentity } from '@eden/integrations'
 import type { EdenDatabase } from '@eden/store'
 import type { DouyinTurn } from '@eden/api'
@@ -31,8 +31,7 @@ export class DouyinSessions {
         "SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running','held') LIMIT 1").get(saved.id))
         throw new Error('请等待当前抖音任务结束后再切换会话')
     }
-    const token = await acquireMonServiceToken(this.identity, this.signal)
-    const client = new MonClient(this.identity.coreBaseUrl, token)
+    const {client,token} = await channelDirectory(this.mon,this.identity,this.signal)
     const detail = parseCoreAssistant(await client.get(`/api/agent/characters/${input.character_id}/`, this.signal), input.character_id)
     if (String(detail.character.id) !== String(input.character_id)) throw new Error('抖音角色已变化，请重新绑定')
     const model = await loadMonCatalog(client, input.character_id, this.signal)

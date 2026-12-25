@@ -1,4 +1,3 @@
-import proto from 'onnx-proto'
 import type { onnx } from 'onnx-proto'
 
 export interface BertConfig {
@@ -9,7 +8,7 @@ export interface BertConfig {
 interface Weight { dtype: string; shape: number[]; data_offsets: [number, number] }
 
 /** Encode the supplied BERT safetensors as standard ONNX operators; no Python exporter or Rust process. */
-export function bertGraph(weights: Buffer, config: BertConfig): Uint8Array {
+export function bertGraph(weights: Buffer, config: BertConfig, proto: typeof import('onnx-proto')): Uint8Array {
   const headerLength = Number(weights.readBigUInt64LE(0))
   if (!Number.isSafeInteger(headerLength) || headerLength < 2 || headerLength > 16 * 1024 * 1024) throw new Error('模型权重头无效')
   const header = JSON.parse(weights.subarray(8, 8 + headerLength).toString('utf8')) as Record<string, Weight>

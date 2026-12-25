@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, renameSync, lstatSync } from "node:fs"
 import path from "node:path"
-import { EdenDatabase } from "@eden/store"
+import { EdenDatabase, accountStorage, agentDatabase } from "@eden/store"
 import {
   AccountAuthentication,
   accountKey,
@@ -34,7 +34,7 @@ export class AccountRuntimes {
   constructor(readonly config: ServerConfig) {
     this.authentication =
       config.origin === "mon"
-        ? new AccountAuthentication(config.monIdentity?.coreBaseUrl ?? config.coreBaseUrl ?? "http://127.0.0.1:40011")
+        ? new AccountAuthentication(config.monIdentity?.coreBaseUrl ?? config.coreBaseUrl ?? "http://127.0.0.1:40011", config.identityStore)
         : undefined
   }
   async start(): Promise<void> {
@@ -67,9 +67,10 @@ export class AccountRuntimes {
       if (!existsSync(filename)) continue
       try {
         const account = JSON.parse(readFileSync(filename, "utf8")) as Account
-        this.validate(account)
+        const resumed = this.resumeSource(account)
+        this.validate(resumed)
         if (this.directoryKey(account) !== entry.name) throw new Error("Persisted account directory identity mismatch")
-        await this.get(account)
+        await this.get(resumed)
       } catch (error) {
         this.failedAccounts.add(entry.name)
         if (!(error instanceof AccountStartupError)) this.failure("account.resume", entry.name, error)
@@ -108,12 +109,22 @@ export class AccountRuntimes {
     }
     return pending
   }
+  private resumeSource(account:Account) {
+    const active = this.authentication!.coreBaseUrl
+    const saved = new URL(account.coreBaseUrl).href
+    if (saved === new URL(active).href) return account
+    if (!this.config.identityStore || this.config.coreHttpPort !== this.config.port ||
+      new URL(active).href !== 'http://127.0.0.1:40092/' || saved !== 'http://127.0.0.1:40011/')
+      throw new Error('Persisted account source mismatch')
+    return {...account,coreBaseUrl:active}
+  }
   private validate(account: Account) {
     if (
       typeof account.userId !== "string" ||
       !account.userId ||
       account.userId.length > 128 ||
       typeof account.coreBaseUrl !== "string" ||
+      new URL(account.coreBaseUrl).href !== new URL(this.authentication!.coreBaseUrl).href ||
       account.key !== accountKey(this.authentication!.coreBaseUrl, account.userId) ||
       account.key !== accountKey(account.coreBaseUrl, account.userId)
     )
@@ -125,11 +136,17 @@ export class AccountRuntimes {
   private async open(account: Account): Promise<RuntimeScope> {
     const directory = this.directoryKey(account),
       root = path.join(this.config.dataRoot, "accounts", directory),
-      dataRoot = path.join(root, "storage")
+      dataRoot = accountStorage(root)
     if (!this.privateDataRoots.includes(dataRoot)) this.privateDataRoots.push(dataRoot)
     await this.atStage("account.metadata", directory, () => {
       mkdirSync(root, { recursive: true, mode: 0o700 })
       if (lstatSync(root).isSymbolicLink()) throw new Error("Account directory cannot be redirected")
+      const file = path.join(root,"account.json")
+      if (existsSync(file)) {
+        const saved = this.resumeSource(JSON.parse(readFileSync(file,"utf8")) as Account)
+        this.validate(saved)
+        if (saved.key !== account.key) throw new Error("Persisted account directory identity mismatch")
+      }
     })
     await this.atStage("account.import", directory, () => importAccountPartition(this.config.dataRoot, dataRoot, account))
     const runtime = await this.atStage("account.services", directory, async () => {
@@ -145,7 +162,7 @@ export class AccountRuntimes {
         ...this.config,
         account,
         dataRoot,
-        databasePath: path.join(dataRoot, "eden-agent.db"),
+        databasePath: agentDatabase(dataRoot),
         monIdentity: service ? this.config.monIdentity : undefined,
         selfAwakeScheduleFile: service ? this.config.selfAwakeScheduleFile : undefined,
         coreBaseUrl: this.authentication!.coreBaseUrl,

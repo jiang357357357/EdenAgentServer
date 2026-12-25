@@ -1,5 +1,5 @@
 import { DEFAULT_APPEARANCE, DEFAULT_PANEL_OPACITY, panelOpacitySchema, replyLengthSchema } from "@eden/api"
-import { baseThemeSchema, type BaseTheme, accentThemeSchema, type AccentTheme } from "@eden/api"
+import { messageStyleSchema, type MessageStyle, baseThemeSchema, type BaseTheme, accentThemeSchema, type AccentTheme } from "@eden/api"
 import { currentAccount } from "../accounts/index.ts"
 import type { EdenDatabase } from "@eden/store"
 
@@ -32,14 +32,16 @@ export class UiPreferenceRepository {
       const componentFontScale = validFontScale(value.componentFontScale) ? value.componentFontScale : legacyScale
       const panelOpacity = panelOpacitySchema.catch(DEFAULT_PANEL_OPACITY).parse(value.panelOpacity)
       if (validFontScale(chatFontScale) && validFontScale(componentFontScale)) {
-        return { chatFontScale, componentFontScale, panelOpacity, baseTheme: baseThemeSchema.catch(DEFAULT_APPEARANCE.baseTheme).parse(value.baseTheme), backgroundMode: value.backgroundMode === "theme" ? "theme" as const : "wallpaper" as const, accentTheme: accentThemeSchema.catch(DEFAULT_APPEARANCE.accentTheme).parse(value.accentTheme) }
+        const messageStyle = messageStyleSchema.catch(DEFAULT_APPEARANCE.messageStyle).parse(value.messageStyle)
+        const keywordHighlight = typeof value.keywordHighlight === "boolean" ? value.keywordHighlight : DEFAULT_APPEARANCE.keywordHighlight
+        return { keywordHighlight, messageStyle, chatFontScale, componentFontScale, panelOpacity, baseTheme: baseThemeSchema.catch(DEFAULT_APPEARANCE.baseTheme).parse(value.baseTheme), backgroundMode: value.backgroundMode === "theme" ? "theme" as const : "wallpaper" as const, accentTheme: accentThemeSchema.catch(DEFAULT_APPEARANCE.accentTheme).parse(value.accentTheme) }
       }
     } catch {
       /* A corrupt preference falls back to the standard interface size. */
     }
     return { ...DEFAULT_APPEARANCE }
   }
-  updateAppearance(input: { chatFontScale: number; componentFontScale: number; panelOpacity?: number; accentTheme?: AccentTheme; baseTheme?: BaseTheme; backgroundMode?: "theme" | "wallpaper" }) {
+  updateAppearance(input: { keywordHighlight?: boolean; messageStyle?: MessageStyle; chatFontScale: number; componentFontScale: number; panelOpacity?: number; accentTheme?: AccentTheme; baseTheme?: BaseTheme; backgroundMode?: "theme" | "wallpaper" }) {
     const key = `ui.appearance:${currentAccount()?.key ?? "local"}`
     this.database.connection.prepare(
       "INSERT INTO runtime_settings VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",

@@ -10,6 +10,7 @@ test('lost receipt blocks channel fallback and automatic replay, while explicit 
   const memo = f.create(), job = f.stage(); await f.finish()
   assert.equal(f.writes.length, 1)
   assert.equal(f.jobs.read(job.id).state, 'unknown')
+  assert.equal(f.memos.read(memo.id).status, 'active')
   assert.equal(f.memos.read(memo.id).lastTriggeredAt, null)
   f.deliveries.recover(); f.jobs.recover(); f.memos.recoverSchedules(); await f.service.drain()
   assert.equal(f.writes.length, 1)
@@ -17,6 +18,7 @@ test('lost receipt blocks channel fallback and automatic replay, while explicit 
   f.recovery.resolveOutcome(job.id, current.updatedAt, 'completed', '用户核对邮箱，确认已经收到')
   assert.equal(f.jobs.read(job.id).state, 'completed')
   assert.ok(f.memos.read(memo.id).lastTriggeredAt)
+  assert.equal(f.memos.read(memo.id).status, 'done')
 })
 
 test('a malformed QQ success without message ID stays unknown', async t => {

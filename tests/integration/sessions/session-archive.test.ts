@@ -9,6 +9,24 @@ import { InputRepository } from '../../../src/modules/sessions/input/input-repos
 import { accountKey, withAccount } from '../../../src/modules/accounts/index.ts'
 import { sessionRoutes } from '../../../src/transport/rpc/session.routes.ts'
 
+test('compact list preserves identity fallbacks without changing stored or legacy participants', async t => {
+  const database = new EdenDatabase(':memory:', 'local'), repository = new SessionRepository(database, 'local')
+  const service = new SessionService(repository, undefined)
+  t.after(async () => { await service.close(); database.close() })
+  const routes = sessionRoutes(service)
+  const profile = { character: { id: 12, stt_config_id: 34, biography: 'detail only' } }
+  const actors = [{ actorId: 1, actorName: 'A', profile }, { actorId: 2, characterId: 7, sttConfigId: 8, profile }]
+  const session = repository.create('Roster', actors)
+  const rows = await routes['session.list']!({ compactParticipants: true }) as { participants: unknown[] }[]
+  assert.deepEqual(rows[0]!.participants, [
+    { actorId: 1, actorName: 'A', characterId: 12, sttConfigId: 34 },
+    { actorId: 2, characterId: 7, sttConfigId: 8 },
+  ])
+  const original = await routes['session.list']!({}) as { participants: unknown[] }[]
+  assert.deepEqual(original[0]!.participants, actors)
+  assert.deepEqual(repository.read(session.id).participants, actors)
+})
+
 test('archive persists across restarts, keeps messages and queued work, and restores without closing the session', async t => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'eden-session-archive-')))
   const filename = path.join(root, 'session.sqlite')

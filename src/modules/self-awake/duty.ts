@@ -1,7 +1,7 @@
-import { MonClient, MonServiceCredentials, type MonServiceIdentity } from '@eden/integrations'
+import { MonClient, MonHttpError, MonServiceCredentials, type MonServiceIdentity } from '@eden/integrations'
 import type { EdenDatabase } from '@eden/store'
-import { accountKey } from '../accounts/index.ts'
-import { assistantParticipant } from '../mon/index.ts'
+import { serviceCredentials, accountKey, type IdentityStore } from '../accounts/index.ts'
+import { assistantParticipant, NativeCatalog } from '../mon/index.ts'
 import { wakeRoleFromAuthor, type WakeRoleIdentity } from './role-identity.ts'
 
 /** Core is authoritative; an unreadable current assistant grants no role an autonomous wake. */
@@ -14,8 +14,8 @@ export class SelfAwakeDuty {
   private checkedAt = 0
   private resumeInputs?: () => void
 
-  constructor(private readonly database: EdenDatabase, private readonly identity: MonServiceIdentity) {
-    this.credentials = new MonServiceCredentials(identity, this.lifetime.signal)
+  constructor(private readonly database: EdenDatabase, private readonly identity: MonServiceIdentity, private readonly store?:IdentityStore) {
+    this.credentials = serviceCredentials(identity, this.lifetime.signal, store)
     this.account = accountKey(identity.coreBaseUrl, identity.userId)
   }
 
@@ -36,6 +36,17 @@ export class SelfAwakeDuty {
     return this.pending ??= this.read().finally(() => { this.checkedAt = Date.now(); this.pending = undefined })
   }
 
+  async scheduledRole() {
+    try { return await this.refresh() }
+    catch (error) {
+      // Newly registered accounts have no assistant until one is created.
+      if (this.store && error instanceof MonHttpError && error.status === 404 &&
+        !this.store.readOnly(db=>db.prepare('SELECT 1 FROM characters_character WHERE creator_id=? LIMIT 1').get(this.identity.userId)))
+        return null
+      throw error
+    }
+  }
+
   async refreshForClaim(now: number): Promise<void> {
     const due = this.selected && this.database.connection.prepare(`SELECT 1 FROM jobs j
       JOIN self_awake_role_scopes r ON r.session_id=j.session_id
@@ -49,7 +60,10 @@ export class SelfAwakeDuty {
     const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(3000)])
     try {
       const token = await this.credentials.token(signal)
-      const client = new MonClient(this.identity.coreBaseUrl, token, this.credentials)
+      const {userId,coreBaseUrl} = this.identity
+      const client = this.store
+        ? new NativeCatalog(this.store,{userId,coreBaseUrl,key:this.account},token,this.credentials)
+        : new MonClient(coreBaseUrl,token,this.credentials)
       const author = assistantParticipant(await client.get('/api/agent/characters/current/', signal))
       const role = wakeRoleFromAuthor('mon', this.account, author)
       if (!role) throw new Error('当前值日生缺少可识别的角色')

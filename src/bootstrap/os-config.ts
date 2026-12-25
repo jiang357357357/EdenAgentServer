@@ -1,3 +1,4 @@
+import { osDatabaseRelative } from '@eden/store'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -5,7 +6,7 @@ import type { OsConfig } from '../modules/os/index.ts'
 import type { MonServiceIdentity } from '@eden/integrations'
 
 export function osConfig(workspaceRoot: string | undefined, dataRoot: string, identity: MonServiceIdentity | undefined,
-  env: NodeJS.ProcessEnv): OsConfig | undefined {
+  env: NodeJS.ProcessEnv, identityStore?: OsConfig['identityStore']): OsConfig | undefined {
   if (!ownsLocalCapabilities(workspaceRoot, dataRoot, env)) return undefined
   const root = path.resolve(env.EDEN_AGENT_OS_ROOT ?? legacyRoot(workspaceRoot!) ?? path.join(dataRoot, 'os'))
   const filename = path.join(root, '.monconfig')
@@ -26,8 +27,10 @@ export function osConfig(workspaceRoot: string | undefined, dataRoot: string, id
   const componentVersion = productVersion(workspaceRoot)
   const legacyWakeDir = wakeFile ? path.dirname(path.resolve(wakeFile)) : file('self_awake', 'DATA_DIR', 'Data/SelfAwake')
   const legacyMemoDir = file('memo', 'DATA_DIR', 'Data/MemoScheduler')
-  const account = identity && !wakeFile ? createHash('sha256').update(`${identity.coreBaseUrl.replace(/\/$/, '')}\n${identity.userId}`).digest('hex') : undefined
-  return { root, identity, componentVersion, databasePath: file('database', 'NAME', 'Data/DB/SQLite/monos_db.sqlite3'),
+  const source = identity?.coreBaseUrl.replace(/\/$/, '')
+  const namespace = source === 'http://127.0.0.1:40092' ? 'http://127.0.0.1:40011' : source
+  const account = identity && !wakeFile ? createHash('sha256').update(`${namespace}\n${identity.userId}`).digest('hex') : undefined
+  return { root, identity, identityStore, componentVersion, databasePath: file('database', 'NAME', osDatabaseRelative),
     vectorDir: file('database', 'VECTOR_DIR', 'Data/DB/Vector'), legacyVectorDir: file('database', 'LEGACY_FAISS_DIR', 'Data/DB/FAISS'),
     modelPath: file('model', 'MODEL_PATH', 'Data/Models/bge-small-zh-v1.5'),
     wakeDir: account ? path.join(legacyWakeDir, 'accounts', account) : legacyWakeDir,

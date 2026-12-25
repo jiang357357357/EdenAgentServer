@@ -58,7 +58,7 @@ export class DesktopReminderRepository {
         }
         // Internal wake sessions are not chat destinations. Resolve only an owned, single-role app conversation.
         const author = item.author
-        const id = author && typeof author === 'object' && !Array.isArray(author) ? author.characterId : null
+        const id = characterId(author)
         if ((!app && source?.purpose !== 'self_awake') || id == null || !String(id).trim()) return { ...item, chatSessionId: null }
         chats ??= this.sessions.list(100, false, false, 'user_chat', 'app', false)
         const match = chats.find(chat => {
@@ -84,4 +84,8 @@ export class DesktopReminderRepository {
     if (result.event) this.sessions.events.publish(result.event)
     return result.reminder
   }
+}
+
+function characterId(author: unknown) {
+  return author && typeof author === 'object' && !Array.isArray(author) && 'characterId' in author ? author.characterId : null
 }

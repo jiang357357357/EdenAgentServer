@@ -1,11 +1,10 @@
 import { z } from 'zod'
-import { rememberPeer } from '../sessions/channel-peer.ts'
+import { rememberPeer, type SessionService } from '../sessions/index.ts'
 import { attachmentRefsSchema, QQ_FILE_MAX_ATTACHMENTS, qqSharedContextSchema, qqSharedMessageSchema } from '@eden/api'
 import type { MonServiceIdentity } from '@eden/integrations'
-import { MonClient, acquireMonServiceToken } from '@eden/integrations'
+import { channelDirectory } from '../mon/index.ts'
 import type { EdenDatabase } from '@eden/store'
 import { accountKey, withAccount } from '../accounts/index.ts'
-import type { SessionService } from '../sessions/index.ts'
 import { assistantParticipant, loadMonCatalog } from '../mon/index.ts'
 import type { MonBindingService } from '../mon/index.ts'
 import { QqSharedRepository } from './shared-repository.ts'
@@ -145,8 +144,7 @@ export class QqSharedBridge {
   }
 
   private async author(input: { character_id: number }) {
-    const token = await acquireMonServiceToken(this.identity, this.signal)
-    const client = new MonClient(this.identity.coreBaseUrl, token)
+    const {client,token} = await channelDirectory(this.mon,this.identity,this.signal)
     const catalog = await loadMonCatalog(client, input.character_id, this.signal)
     if (!catalog.binding || String(catalog.catalog.character.id) !== String(input.character_id)) throw new Error('QQ group character has no available model')
     const participant = assistantParticipant(await client.get(`/api/agent/characters/${input.character_id}/`, this.signal))

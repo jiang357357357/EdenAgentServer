@@ -22,10 +22,7 @@ export class MemoDeliveryEffects {
       if (!row) return tool.execute(input, context)
       const policy = record(JSON.parse(String(row.target_json)))
       if (tool.name === 'control_esp32_device') {
-        if (channel !== 'device') throw new Error('提醒不能修改设备设置')
-        if ((policy.deviceId !== undefined && policy.deviceId !== input.deviceId)
-          || (policy.deviceAction !== undefined && policy.deviceAction !== input.action))
-          throw new Error('请使用提醒指定的设备和动作')
+        assertDeviceAction(channel, policy, input)
       }
       if (!channel) throw new Error('设备操作不能作为提醒回执')
       this.begin(row, channel, `${turnId}:${context.callId}`)
@@ -106,4 +103,11 @@ export class MemoDeliveryEffects {
       } catch { /* A status read is safe to retry; the original command is never resent. */ }
     }
   }
+}
+
+function assertDeviceAction(channel: ReturnType<typeof communicationChannel>, policy: ReturnType<typeof record>, input: Parameters<RuntimeTool['execute']>[0]) {
+  if (channel !== 'device') throw new Error('提醒不能修改设备设置')
+  if ((policy.deviceId !== undefined && policy.deviceId !== input.deviceId)
+    || (policy.deviceAction !== undefined && policy.deviceAction !== input.action))
+    throw new Error('请使用提醒指定的设备和动作')
 }

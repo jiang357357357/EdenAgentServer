@@ -1,9 +1,12 @@
+import { effortCapabilities } from './reasoning.ts'
 import type { RuntimeModel } from '@eden/runtime-pi'
 import type { RuntimeOrigin } from '@eden/api'
 import type { ModelBinding } from './contracts.ts'
 
 export function modelStatus(origin: RuntimeOrigin, model?: RuntimeModel, binding?: ModelBinding) {
+  const effort = model && effortCapabilities(model)
   return {
+    ...(effort ? { effort } : {}),
     id: model?.id ?? '', provider: model?.provider ?? '', api: 'openai-completions',
     baseUrl: model?.baseUrl ?? null, contextWindow: model?.contextWindow ?? null, maxTokens: model?.maxTokens ?? null,
     source: origin === 'local' ? 'env' : 'core', aiEntityId: binding?.entityId ?? null,

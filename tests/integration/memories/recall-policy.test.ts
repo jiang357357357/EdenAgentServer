@@ -10,6 +10,32 @@ import type { CharacterBank } from '../../../src/modules/memories/character-bank
 const account = (id: string) => ({ userId: id, coreBaseUrl: 'http://localhost:40011', key: accountKey('http://localhost:40011', id) })
 const scope = { scopeType: 'agent_character' as const, scopeKey: '11' }
 
+test('a roster change during recall discards the shared result even when the acting character stays', async context => withAccount(account('first'), async () => {
+  const f = fixture(context)
+  let calls = 0
+  const recall = f.recall(async () => {
+    calls++
+    f.db.connection.prepare(`UPDATE inputs SET metadata_json=json_set(metadata_json,'$.participants[#]',
+      json_object('actorId',2,'characterId',22)) WHERE turn_id=?`).run(f.input.turnId)
+    return { items:[{id:9,content:'single actor only',kind:'fact',core:true}] }
+  })
+  assert.equal(await recall.prompt(f.session.id,f.input.turnId,'query',1),'')
+  assert.equal(await recall.prompt(f.session.id,f.input.turnId,'query',1),'')
+  assert.equal(calls,1)
+}))
+
+test('same text occupies one prompt slot while private and shared IDs stay independent', async context => withAccount(account('first'), async () => {
+  const f = fixture(context)
+  const privateRow = f.memories.create(scope, 'same fact')
+  f.memories.create(scope, 'private detail')
+  const recall = f.recall(async () => ({items:[{id:88,content:'same fact',kind:'fact',core:true}]}))
+  const prompt = await recall.prompt(f.session.id, f.input.turnId, 'query')
+  assert.equal(prompt.split('same fact').length,2)
+  assert.match(prompt,/"id":88/)
+  assert.match(prompt,/private detail/)
+  assert.equal(f.memories.read(scope,privateRow.id).content,'same fact')
+}))
+
 function fixture(context: test.TestContext) {
   const db = new EdenDatabase(':memory:', 'mon')
   context.after(() => db.close())

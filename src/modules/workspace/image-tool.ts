@@ -11,7 +11,7 @@ const imageOutput = z.object({ content: z.array(z.object({ type: z.literal('imag
   mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']) })).length(1) })
 
 export function localImageTool(workspace: WorkspaceService): RuntimeTool {
-  return { name: 'read_image', revision: 'eden.files.image.v1', executionMode: 'sequential',
+  return { name: 'read_image', revision: 'eden.files.image.v1', executionMode: 'parallel',
     description: toolDescription('read_image'),
     parameters: toJson(z.toJSONSchema(schema)) as Record<string, import('@eden/api').JsonValue>,
     async resultImages(result, signal) {

@@ -1,4 +1,4 @@
-import { MonClient, acquireMonServiceToken } from '@eden/integrations'
+import { channelDirectory } from '../mon/index.ts'
 import type { MonServiceIdentity } from '@eden/integrations'
 import type { EdenDatabase } from '@eden/store'
 import { accountKey, withAccount } from '../accounts/index.ts'
@@ -41,8 +41,7 @@ export class QqPrivateSessionBindings {
     if (previousId && (this.sessions.isRunning(previousId) || this.database.connection.prepare(
       "SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running','held') LIMIT 1").get(previousId)))
       throw new Error('Wait for the current QQ turn before switching conversations')
-    const token = await acquireMonServiceToken(this.identity, this.signal)
-    const client = new MonClient(this.identity.coreBaseUrl, token)
+    const {client,token} = await channelDirectory(this.mon,this.identity,this.signal)
     const detail = parseCoreAssistant(await client.get(`/api/agent/characters/${input.character_id}/`, this.signal), input.character_id)
     if (String(detail.character.id) !== String(input.character_id)) throw new Error('QQ bound character does not match assistant')
     const catalog = await loadMonCatalog(client, input.character_id, this.signal)

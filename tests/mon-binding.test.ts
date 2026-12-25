@@ -44,7 +44,10 @@ test('Mon catalogues bind distinct session models without returning or persistin
     const first = repository.create('First', [{ actorId: 1, characterId: 1 }])
     const second = repository.create('Second', [{ actorId: 2, characterId: 2 }])
     assert.throws(() => sessions.start(first.id, 'No binding'), /No model configured/)
-    const firstCatalog = await routes['model.catalog']!({ ...params, sessionId: first.id })
+    const firstRead = () => routes['model.catalog']!({ ...params, sessionId: first.id })
+    const [firstCatalog, sameCatalog] = await Promise.all([firstRead(), firstRead()])
+    assert.deepEqual(sameCatalog, firstCatalog)
+    assert.equal(database.connection.prepare("SELECT count(*) AS n FROM events WHERE session_id=? AND kind='model.bound'").get(first.id)?.n, 1)
     const secondCatalog = await routes['model.catalog']!({ ...params, sessionId: second.id })
     assert.doesNotMatch(JSON.stringify([firstCatalog, secondCatalog]), /private-key|vendor-secret|test-core-token|api_key/)
     assert.equal(models.read(first.id).id, 'model-1')
@@ -70,8 +73,8 @@ test('Mon catalogues bind distinct session models without returning or persistin
     const multi = repository.create('Multiple actors', [{ actorId: 2, characterId: 2 }, { actorId: 1, characterId: 1 }])
     const actorCatalog = await routes['model.catalog']!({ ...params, sessionId: multi.id }) as Record<string, unknown>
     assert.equal((actorCatalog.actors as unknown[]).length, 2)
-    assert.equal(models.resolveDirector(multi.id)?.id, 'model-1')
-    assert.equal((actorCatalog.director as { aiEntityId: number }).aiEntityId, 1)
+    assert.equal(models.resolveDirector(multi.id), undefined)
+    assert.equal(actorCatalog.director, null)
     assert.equal(models.resolveActor(multi.id, 1)?.main.model.id, 'model-1')
     assert.equal(models.resolveActor(multi.id, 2)?.main.model.id, 'model-2')
     assert.equal(models.resolveActor(first.id, 2), undefined)
@@ -115,9 +118,12 @@ test('shutdown cancels a pending Mon binding and releases its session configurat
   const mon = new MonBindingService(models, sessions)
   try {
     const session = repository.create('Pending binding')
-    const binding = mon.catalog({ sessionId: session.id, coreBaseUrl: `http://127.0.0.1:${(core.address() as AddressInfo).port}`, coreToken: 'test-token' })
+    const params = { sessionId: session.id, coreBaseUrl: `http://127.0.0.1:${(core.address() as AddressInfo).port}`, coreToken: 'test-token' }
+    const binding = mon.catalog(params)
     const rejected = assert.rejects(binding)
     await received
+    await assert.rejects(mon.catalog({ ...params, coreToken: 'different-token' }), /become idle/)
+    await assert.rejects(mon.catalog({ ...params, serviceCredential: true }), /become idle/)
     assert.throws(() => sessions.start(session.id, 'Do not race configuration'), /closed|closing|being/)
     await mon.close()
     await rejected

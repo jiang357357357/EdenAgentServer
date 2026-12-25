@@ -11,7 +11,7 @@ import { loadConfig } from '../src/bootstrap/config.ts'
 import { createServices } from '../src/bootstrap/services.ts'
 import { accountKey, withAccount } from '../src/modules/accounts/index.ts'
 
-test('production Mon catalogue commits durable single/vision/actor/director bindings and restores them without another catalogue request', async context => {
+test('production Mon catalogue commits durable single/vision/actor bindings and restores them without another catalogue request', async context => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'eden-mon-binding-restart-'))
   const model = await recordedModel([{ text: 'Restored model reply' }])
   let changed = false
@@ -21,7 +21,7 @@ test('production Mon catalogue commits durable single/vision/actor/director bind
     vendor: 'recorded', status: 'active', api_key: `private-key-${id}`, api_endpoint: model.config.baseUrl,
     default_params: { context_window: 32000, max_tokens: 1024 }, is_multimodal: id === 3 })
   const core = createServer((request, response) => {
-    requests++
+    if (!request.url?.startsWith('/api/memories/')) requests++
     assert.equal(request.headers.authorization, `Token ${expectedToken}`)
     const url = request.url ?? ''
     const id = url.includes('/current/') ? 1 : Number(url.split('/').filter(Boolean).at(-1))
@@ -65,7 +65,7 @@ test('production Mon catalogue commits durable single/vision/actor/director bind
   assert.equal(services.models.resolveVision(single.id)?.id, 'model-3')
   assert.equal(services.models.resolveActorModel(multi.id, 2)?.id, 'model-2')
   assert.equal(services.models.resolveActor(multi.id, 1)?.vision?.model.id, 'model-3')
-  assert.equal(services.models.resolveDirector(multi.id)?.id, 'model-1')
+  assert.equal(services.models.resolveDirector(multi.id), undefined)
   services.sessions.start(single.id, 'Continue after restart')
   await services.sessions.waitForIdle(single.id)
   assert.equal(model.requests.length, 1)

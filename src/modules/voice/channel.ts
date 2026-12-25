@@ -1,4 +1,4 @@
-import { MonClient, acquireMonServiceToken } from '@eden/integrations'
+import { channelDirectory } from '../mon/index.ts'
 import type { MonServiceIdentity } from '@eden/integrations'
 import type { EdenDatabase } from '@eden/store'
 import { speechChunksForTTS } from '@eden/api'
@@ -69,15 +69,7 @@ export class VoiceChannelBridge {
       const opening = input.request_id === 'opening'
       if (input.action === 'submit') {
         if (opening === !!input.text) throw new Error('语音输入无效')
-        if (id) {
-          const session = this.sessions.repository.read(id)
-          if (session.archived || session.status !== 'active') {
-            if (this.sessions.isRunning(id) || db.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running','held')").get(id))
-              throw new Error('上轮通话尚未结束')
-            this.calls.end(id, call, endpoint)
-            id = undefined
-          }
-        }
+        if (id && !this.reusable(id, call, endpoint)) id = undefined
         if (!id) id = await this.create(input, scope)
         this.calls.open(id, call, endpoint, opening, input.suggested_opening)
         if (!opening) this.calls.submit(id, call, input.request_id, input.text!, undefined, endpoint)
@@ -91,18 +83,23 @@ export class VoiceChannelBridge {
         for (const item of active) await this.sessions.cancelInput(id, String(item.id))
         return { status: 'closed' }
       }
-      if (opening) {
-        const answer = this.calls.answer(id, call, endpoint)
-        return answer.state === 'answered' ? { status: 'completed', text: answer.text }
-          : { status: answer.state === 'ringing' ? 'running' : 'failed' }
-      }
-      const turn = db.prepare('SELECT turn_id,state FROM inputs WHERE session_id=? AND idempotency_key=?')
-        .get(id, `voice:${call}:${input.request_id}`)
-      if (turn?.state !== 'completed') return { status: turn?.state ?? 'missing' }
-      return this.finalReply(id, String(turn.turn_id))
+      return this.replyState(id, call, endpoint, input)
     })
     this.pending.set(key, task)
     try { return await task } finally { if (this.pending.get(key) === task) this.pending.delete(key) }
+  }
+
+  private replyState(id: string, call: string, endpoint: Parameters<VoiceCallService['answer']>[2], input: Input) {
+    const db = this.database.connection
+    if (input.request_id === 'opening') {
+      const answer = this.calls.answer(id, call, endpoint)
+      return answer.state === 'answered' ? { status: 'completed', text: answer.text }
+        : { status: answer.state === 'ringing' ? 'running' : 'failed' }
+    }
+    const turn = db.prepare('SELECT turn_id,state FROM inputs WHERE session_id=? AND idempotency_key=?')
+      .get(id, `voice:${call}:${input.request_id}`)
+    if (turn?.state !== 'completed') return { status: turn?.state ?? 'missing' }
+    return this.finalReply(id, String(turn.turn_id))
   }
 
   private finalReply(id: string, turn: string) {
@@ -118,10 +115,19 @@ export class VoiceChannelBridge {
     return text ? { status: 'completed', text } : { status: 'failed' }
   }
 
+  private reusable(id: string, call: string, endpoint: Parameters<VoiceCallService['end']>[2]) {
+    const db = this.database.connection
+    const session = this.sessions.repository.read(id)
+    if (!session.archived && session.status === 'active') return true
+    if (this.sessions.isRunning(id) || db.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running','held')").get(id))
+      throw new Error('上轮通话尚未结束')
+    this.calls.end(id, call, endpoint)
+    return false
+  }
+
   private async create(input: Input, scope: string[]) {
     const signal = this.abort.signal
-    const token = await acquireMonServiceToken(this.identity, signal)
-    const client = new MonClient(this.identity.coreBaseUrl, token)
+    const {client,token} = await channelDirectory(this.mon,this.identity,signal)
     const detail = parseCoreAssistant(await client.get(`/api/agent/characters/${input.character_id}/`, signal), input.character_id)
     if (String(detail.character.id) !== String(input.character_id) || !(await loadMonCatalog(client, input.character_id, signal)).binding)
       throw new Error('通话角色或模型不可用')

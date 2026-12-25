@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { Client, type ConnectConfig } from 'ssh2'
+import type { Client, ConnectConfig } from 'ssh2'
 import type { SharedHostDeploymentInput, SharedSshTarget } from '@eden/api'
 import { shellArgument, sshCommand } from './host-ssh-command.ts'
 
@@ -12,6 +12,8 @@ function connection(target: SharedSshTarget): ConnectConfig {
 
 /** Probe terminates at key exchange, before attempting password/key authentication. */
 export async function probeSshHost(target: SharedSshTarget, signal: AbortSignal): Promise<{ fingerprint: string }> {
+  signal.throwIfAborted()
+  const { Client } = await import('ssh2')
   signal.throwIfAborted()
   const client = new Client()
   try {
@@ -26,6 +28,8 @@ export async function probeSshHost(target: SharedSshTarget, signal: AbortSignal)
 }
 
 export async function connectSsh(input: SharedHostDeploymentInput, signal: AbortSignal): Promise<Client> {
+  signal.throwIfAborted()
+  const { Client } = await import('ssh2')
   signal.throwIfAborted()
   const client = new Client()
   let mismatch = false

@@ -20,7 +20,7 @@ export const sharedQueryResult: ModelResult = (value, _input, hidden) => {
 
 export const fileResult: ModelResult = (value, _input, hidden) => {
   const raw = resultObject(value)
-  const row = fields(raw, ['name', 'path', 'size', 'binary', 'truncated', 'content', 'offset', 'nextOffset', 'offsetUnit',
+  const row = fields(raw, ['name', 'path', 'size', 'binary', 'truncated', 'content', 'offset', 'nextOffset', 'offsetUnit', 'startLine', 'endLine', 'totalLines', 'nextLine',
     'bytes', 'action', 'destination', 'recoveryId', 'restored', 'deleted', 'renamed', 'spaceId', 'sharedDirectory', 'synchronized'],
     hidden, ['sha256', 'expectedSha256', 'revision'])
   if (raw.result) row.result = fileResult(raw.result, undefined, hidden)

@@ -99,8 +99,11 @@ export class ModelBindingRepository {
     if (sessionKey === 'default') return []
     const session = this.database.connection.prepare("SELECT 1 FROM sessions WHERE id=? AND status='active'").get(sessionKey)
     if (!session) return undefined
-    const event = this.database.connection.prepare(`SELECT payload_json FROM events WHERE session_id=?
-      AND kind IN ('session.created','session.metadata.updated') ORDER BY seq DESC LIMIT 1`).get(sessionKey)
+    // Seek the latest entry of each kind instead of scanning through all streamed events.
+    const event = this.database.connection.prepare(`SELECT payload_json FROM events WHERE session_id=? AND seq=max(
+      coalesce((SELECT max(seq) FROM events WHERE session_id=? AND kind='session.created'),-1),
+      coalesce((SELECT max(seq) FROM events WHERE session_id=? AND kind='session.metadata.updated'),-1))`)
+      .get(sessionKey, sessionKey, sessionKey)
     const metadata = z.object({ participants: z.array(jsonValue).default([]) }).parse(parseStoredIdentity(String(event?.payload_json ?? '{}')))
     return metadata.participants
   }

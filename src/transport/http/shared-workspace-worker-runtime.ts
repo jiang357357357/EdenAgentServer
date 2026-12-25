@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { AccountAuthentication } from '../../modules/accounts/authentication.ts'
+import type { IdentityStore } from '../../modules/accounts/index.ts'
 import type { Account } from '../../modules/accounts/context.ts'
 import { sharedWorkspaceRoutes } from '../rpc/shared-workspace.routes.ts'
 import { discoverSharedWorkspace } from '../../modules/shared-workspace/discovery.ts'
@@ -16,8 +17,8 @@ export class SharedWorkspaceWorker {
   private expiring = false
   private closed = false
 
-  constructor(coreBaseUrl: string, private readonly root: string, private readonly dataRoot: string) {
-    this.auth = new AccountAuthentication(coreBaseUrl)
+  constructor(coreBaseUrl: string, private readonly root: string, private readonly dataRoot: string, store?:IdentityStore) {
+    this.auth = new AccountAuthentication(coreBaseUrl, store)
     this.timer = setInterval(() => {
       if (this.expiring || this.closed) return
       this.expiring = true

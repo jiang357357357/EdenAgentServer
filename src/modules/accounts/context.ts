@@ -18,5 +18,8 @@ export function accountFilter(database: EdenDatabase, column: string): string {
   return `(eden_account() IS NULL OR ${column} IN (SELECT session_id FROM session_owners WHERE account_key=eden_account()))`
 }
 export function accountKey(base: string, userId: string): string {
-  return JSON.stringify([new URL(base.replace(/\/+$/, '') + '/').href, userId])
+  // Keep the on-disk namespace and session ownership of the built-in local deployment.
+  // Network clients must still connect to the actual configured URL.
+  const url = new URL(base.replace(/\/+$/, '') + '/').href
+  return JSON.stringify([url === 'http://127.0.0.1:40092/' ? 'http://127.0.0.1:40011/' : url, userId])
 }

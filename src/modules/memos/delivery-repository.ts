@@ -1,5 +1,6 @@
 import { memoInfoSchema } from '@eden/api'
 import type { JobInfo, JsonValue, MemoInfo } from '@eden/api'
+import { goalOf } from './goals.ts'
 import type { EdenDatabase } from '@eden/store'
 import type { MemoRepository } from './repository.ts'
 import type { MemoNotifications } from './notifications.ts'
@@ -72,6 +73,7 @@ export class MemoDeliveryRepository {
   }
 
   current(delivery: PendingMemoDelivery): boolean {
+    if (goalOf(delivery.memo)) return false
     if (!delivery.advanceMemo) return true
     const current = this.memos.read(delivery.memo.id)
     return current.status === 'active' && current.updatedAt === delivery.memo.updatedAt

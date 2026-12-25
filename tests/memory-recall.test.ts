@@ -112,6 +112,10 @@ test('automatic BM25 finds older records before tools, preserves recent context 
       return { items: [{ id: 1, content: '置顶约定', kind: 'fact', core: true }] }
     })
     const prompt = (text: string) => recall.prompt(session.id, input.turnId, text, 1)
+    assert.equal(await prompt('你好！'), '')
+    assert.equal(await prompt(' Hello! '), '')
+    assert.equal(sent, '')
+    assert.match(await prompt('你好，我的猫叫什么？'), /栗子球/)
     const result = await prompt('我的猫叫什么？书房叫什么？周五喝什么？密码=synthetic_secret_091')
     assert.match(sent, /书房/)
     assert.doesNotMatch(sent, /synthetic_secret|松风阁/)

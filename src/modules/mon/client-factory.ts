@@ -1,5 +1,6 @@
 import { MonClient, MonServiceCredentials, type MonServiceIdentity } from '@eden/integrations'
-import { AccountAuthentication, accountKey, type Account } from '../accounts/index.ts'
+import { NativeCatalog } from './native-catalog.ts'
+import { serviceCredentials, AccountAuthentication, accountKey, type Account } from '../accounts/index.ts'
 import type { SessionRepository } from '../sessions/index.ts'
 import type { MonConnection } from './connection-repository.ts'
 
@@ -7,9 +8,10 @@ export class MonClientFactory {
   private readonly abort = new AbortController()
   private readonly credentials: MonServiceCredentials | undefined
   constructor(private readonly sessions: SessionRepository, private readonly identity?: MonServiceIdentity, private readonly account?: Account,
-    private readonly renewed: (id: string, base: string, previous: string, next: string) => void = () => {}) {
+    private readonly renewed: (id: string, base: string, previous: string, next: string) => void = () => {},
+    private readonly store?: import('../accounts/index.ts').IdentityStore) {
     if (identity && account?.key === accountKey(identity.coreBaseUrl, identity.userId)) {
-      this.credentials = new MonServiceCredentials(identity, this.abort.signal)
+      this.credentials = serviceCredentials(identity, this.abort.signal, store)
       // One-time legacy recovery uses durable channel purpose and the configured account owner.
       sessions.database.connection.prepare(`INSERT OR IGNORE INTO mon_service_credentials
         SELECT c.session_id,c.core_base_url,1 FROM mon_connections c JOIN session_classification s ON s.session_id=c.session_id
@@ -17,6 +19,13 @@ export class MonClientFactory {
         AND (s.purpose='self_awake' OR s.source_channel IN ('qq','douyin','esp32','core_call'))`).run(account.key, identity.coreBaseUrl)
     }
   }
+  async channel(identity:MonServiceIdentity,signal:AbortSignal) {
+    if (!this.account || !this.credentials || !this.identity || this.identity.secret!==identity.secret ||
+      this.account.key!==accountKey(identity.coreBaseUrl,identity.userId)) throw Error('渠道服务账号不匹配')
+    const token=await this.credentials.token(signal)
+    return {token,client:this.directory({coreBaseUrl:identity.coreBaseUrl,coreToken:token,serviceCredential:true})}
+  }
+
   async validateConnection(connection: MonConnection, signal: AbortSignal, service = false) {
     if (!this.account) return
     if (new URL(connection.coreBaseUrl).href.replace(/\/+$/, '') !== new URL(this.account.coreBaseUrl).href.replace(/\/+$/, '')) {
@@ -26,7 +35,7 @@ export class MonClientFactory {
       if (!this.credentials || !this.matches(connection)) throw new Error('Service credential does not belong to this account runtime')
       return
     }
-    const verified = await new AccountAuthentication(connection.coreBaseUrl).verify(connection.coreToken, signal)
+    const verified = await new AccountAuthentication(connection.coreBaseUrl, this.store).verify(connection.coreToken, signal)
     if (verified.key !== this.account.key) throw new Error('Core credential belongs to another account')
   }
   bindService(sessionId: string, connection: MonConnection, service: boolean) {
@@ -62,7 +71,16 @@ export class MonClientFactory {
         return token
       },
     } : undefined
+    if (!service) return this.directory(connection)
+    if (this.store && this.account && credentials) return new NativeCatalog(this.store,this.account,connection.coreToken,credentials)
     return new MonClient(connection.coreBaseUrl, connection.coreToken, credentials)
+  }
+  directory(connection: Pick<MonConnection,'coreBaseUrl'|'coreToken'> & {serviceCredential?: boolean | undefined}) {
+    if (!this.store || !this.account)
+      return new MonClient(connection.coreBaseUrl, connection.coreToken)
+    if (new URL(this.store.source).href !== new URL(connection.coreBaseUrl).href || this.account.key !== accountKey(connection.coreBaseUrl,this.account.userId)) throw new Error('模型目录账号来源不匹配')
+    if (connection.serviceCredential && !this.credentials) throw new Error('后台服务账号不匹配')
+    return new NativeCatalog(this.store,this.account,connection.coreToken,connection.serviceCredential ? this.credentials : undefined)
   }
   private matches(connection: MonConnection) {
     return this.identity && new URL(connection.coreBaseUrl).href.replace(/\/+$/, '') === new URL(this.identity.coreBaseUrl).href.replace(/\/+$/, '')

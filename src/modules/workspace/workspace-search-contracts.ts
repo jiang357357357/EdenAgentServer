@@ -8,6 +8,7 @@ export const SEARCH_CONTENT_LIMIT = 512 * 1024
 
 export const searchRequest = z.object({
   root: z.string().min(1).max(4096), expectedRoot: z.string().min(1).max(4096).optional(), requested: z.string().max(4096),
+  regex: z.boolean().optional(), glob: z.boolean().optional(), caseSensitive: z.boolean().optional(), include: z.string().min(1).max(200).optional(),
   query: z.string().min(1).max(200), limit: z.number().int().min(1).max(50),
 }).strict()
 export const searchStopReason = z.enum(['completed', 'match_limit', 'file_limit', 'entry_limit', 'timeout'])

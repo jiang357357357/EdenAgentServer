@@ -20,3 +20,9 @@ export function coreGenerationParameters(raw: unknown) {
   }
   return { ...(reasoning === undefined ? {} : { reasoning }), ...(Object.keys(sampling).length ? { sampling } : {}) }
 }
+
+/** An invalid optional entry must not prevent listing other models in the same directory. */
+export function catalogGenerationParameters(raw: unknown) {
+  const parsed = parameters.pick({ thinking: true, thinking_enabled: true, reasoning_effort: true }).strip().safeParse(raw)
+  return parsed.success ? coreGenerationParameters(parsed.data) : {}
+}

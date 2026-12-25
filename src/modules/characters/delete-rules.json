@@ -1,0 +1,356 @@
+{
+  "characters_character": [
+    {
+      "table": "vtu_workspace",
+      "column": "assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "characters_character_worlds",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "characters_costume",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "characters_visual_action",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "characters_sticker",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "characters_visual_action_group",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "world_character_messages",
+      "column": "character_sender_id",
+      "cascade": false
+    },
+    {
+      "table": "assistant_ai_messages",
+      "column": "assistant_id",
+      "cascade": true
+    },
+    {
+      "table": "assistant_ai_messages",
+      "column": "character_sender_id",
+      "cascade": false
+    },
+    {
+      "table": "assistant_user_messages",
+      "column": "assistant_id",
+      "cascade": true
+    },
+    {
+      "table": "assistant_tool_messages",
+      "column": "assistant_id",
+      "cascade": true
+    },
+    {
+      "table": "assistant_step_messages",
+      "column": "assistant_id",
+      "cascade": true
+    },
+    {
+      "table": "message_selection",
+      "column": "assistant_id",
+      "cascade": true
+    },
+    {
+      "table": "message_selection",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "channel_character_messages",
+      "column": "character_sender_id",
+      "cascade": false
+    },
+    {
+      "table": "story_call_process",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "story_call_session",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "story_call_message",
+      "column": "character_sender_id",
+      "cascade": false
+    },
+    {
+      "table": "narrative_thread_characters",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "narrative_thread",
+      "column": "dm_character_id",
+      "cascade": false
+    },
+    {
+      "table": "story_game_session",
+      "column": "primary_character_id",
+      "cascade": false
+    },
+    {
+      "table": "story_game_participant",
+      "column": "character_id",
+      "cascade": false
+    },
+    {
+      "table": "story_game_turn",
+      "column": "actor_character_id",
+      "cascade": false
+    },
+    {
+      "table": "ai_ai_entity_characters",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "context_contextmemory",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "memory_memo",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "memory_work",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "memory_proposal",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "favorability_emotion_profile",
+      "column": "character_id",
+      "cascade": true
+    },
+    {
+      "table": "user_assistant_settings",
+      "column": "last_assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "user_agent_settings",
+      "column": "default_character_id",
+      "cascade": false
+    },
+    {
+      "table": "user_agent_settings",
+      "column": "current_character_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_self_awake_run",
+      "column": "assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_self_awake_run",
+      "column": "character_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_self_awake_diary",
+      "column": "assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_self_awake_diary",
+      "column": "character_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_work_memory",
+      "column": "assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_work_memory",
+      "column": "character_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_session_map",
+      "column": "assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_session_map",
+      "column": "character_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_message_map",
+      "column": "speaker_assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_message_map",
+      "column": "speaker_character_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_session_participant",
+      "column": "assistant_id",
+      "cascade": true
+    },
+    {
+      "table": "Agent_session_participant",
+      "column": "character_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_memory",
+      "column": "assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "Agent_memory",
+      "column": "agent_character_id",
+      "cascade": true
+    },
+    {
+      "table": "Agent_connector_event",
+      "column": "assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "esp32_device",
+      "column": "current_assistant_id",
+      "cascade": false
+    },
+    {
+      "table": "qq_bot",
+      "column": "character_id",
+      "cascade": false
+    },
+    {
+      "table": "qq_bot",
+      "column": "assistant_id",
+      "cascade": false
+    }
+  ],
+  "characters_costume": [
+    {
+      "table": "characters_character",
+      "column": "agent_visual_costume_id",
+      "cascade": false
+    },
+    {
+      "table": "characters_spine_asset",
+      "column": "costume_id",
+      "cascade": true
+    }
+  ],
+  "characters_visual_action": [
+    {
+      "table": "characters_character",
+      "column": "default_visual_action_id",
+      "cascade": false
+    },
+    {
+      "table": "characters_visual_action_group_item",
+      "column": "action_id",
+      "cascade": true
+    },
+    {
+      "table": "characters_visual_action_frame",
+      "column": "action_id",
+      "cascade": true
+    }
+  ],
+  "characters_visual_action_group": [
+    {
+      "table": "characters_visual_action_group_item",
+      "column": "group_id",
+      "cascade": true
+    }
+  ],
+  "assistant_ai_messages": [
+    {
+      "table": "assistant_step_messages",
+      "column": "assistant_message_id",
+      "cascade": true
+    }
+  ],
+  "assistant_step_messages": [
+    {
+      "table": "assistant_tool_messages",
+      "column": "step_id",
+      "cascade": true
+    }
+  ],
+  "message_selection": [
+    {
+      "table": "message_selection",
+      "column": "parent_id",
+      "cascade": false
+    },
+    {
+      "table": "message_selection_option",
+      "column": "selection_id",
+      "cascade": true
+    }
+  ],
+  "story_call_process": [
+    {
+      "table": "story_call_session",
+      "column": "process_id",
+      "cascade": true
+    },
+    {
+      "table": "story_call_message",
+      "column": "process_id",
+      "cascade": true
+    }
+  ],
+  "story_call_session": [
+    {
+      "table": "story_call_message",
+      "column": "session_id",
+      "cascade": true
+    }
+  ],
+  "memory_memo": [
+    {
+      "table": "memory_memo",
+      "column": "supersedes_id",
+      "cascade": false
+    }
+  ],
+  "characters_spine_asset": [
+    {
+      "table": "characters_spine_texture",
+      "column": "asset_id",
+      "cascade": true
+    }
+  ],
+  "story_call_message": [
+    {
+      "table": "story_call_message_audio_segment",
+      "column": "message_id",
+      "cascade": true
+    }
+  ]
+}

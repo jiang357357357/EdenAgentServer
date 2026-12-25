@@ -46,6 +46,24 @@ export class MemoryExtractionRepository {
     return this.database.transaction(() => this.scheduleSource(extractionSource(this.database, inputId, actorId)))
   }
 
+  /** History reconciliation only needs the count. Never replay a complete set of durable actor jobs. */
+  recoverInput(inputId: string): number {
+    // Yielding between inputs allows a session to close after the page was read.
+    const rows = this.database.connection.prepare(`SELECT e.actor_id, i.metadata_json FROM inputs i
+      JOIN sessions s ON s.id=i.session_id AND s.status='active'
+      LEFT JOIN memory_extractions e ON i.id=e.input_id AND i.session_id=e.session_id AND i.turn_id=e.turn_id
+      WHERE i.id=? AND i.state='completed'`).all(inputId)
+    if (!rows.length) return 0
+    if (rows[0]!.actor_id !== null) {
+      const { participants } = parseStoredIdentity(String(rows[0]!.metadata_json)) as { participants?: { actorId?: unknown }[] }
+      if (Array.isArray(participants) && participants.length) {
+        const actors = new Set(participants.map(p => String(p?.actorId ?? '')))
+        if (actors.size === rows.length && rows.every(row => actors.has(String(row.actor_id)))) return rows.length
+      }
+    }
+    return this.scheduleInput(inputId).length
+  }
+
   scheduleInput(inputId: string, owner?: { sessionId: string; turnId: string }): MemoryExtractionJob[] {
     return this.database.transaction(() => {
       const row = this.database.connection.prepare('SELECT metadata_json,session_id,turn_id FROM inputs WHERE id=?').get(inputId)

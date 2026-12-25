@@ -3,7 +3,7 @@ import type { EdenDatabase } from '@eden/store'
 import { eventContentFormat, eventContentHash, restoreEventContent } from '@eden/store'
 import { isObject } from './message-delta.ts'
 
-const requestKinds = new Set(['model.request', 'director.model.request', 'memory.extraction.model_request'])
+const requestKinds = new Set(['model.request', 'director.model.request', 'companion.participation.request', 'memory.extraction.model_request'])
 const messageKinds = new Set(['agent.message_start', 'agent.message_end', 'actor.runtime.message_start', 'actor.runtime.message_end'])
 const contentRoots = new Map([
   ['agent.agent_end', 'messages'], ['actor.runtime.agent_end', 'messages'],

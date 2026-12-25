@@ -21,6 +21,7 @@ import { recoverActorConfidence } from './history/actor-confidence-recovery.ts'
 import { ProjectRepository } from '../projects/index.ts'
 
 interface SessionMetadata {
+  groupAvatar?: string
   participants: JsonValue[]
   environment: JsonValue
   metadataSeq: string
@@ -49,7 +50,8 @@ export class SessionRepository {
 
   create(title: string, participants: JsonValue[] = [], environment: JsonValue = null,
     classification: { purpose: SessionPurpose; sourceChannel: SessionSourceChannel } = { purpose: 'user_chat', sourceChannel: 'app' },
-    id: string = randomUUID(), projectId?: string): SessionSummary {
+    id: string = randomUUID(), projectId?: string, groupAvatar?: string): SessionSummary {
+    if (groupAvatar && participants.length < 2) throw new Error("Group avatar requires at least two participants")
     const external = ['qq', 'douyin', 'esp32', 'core_call'].includes(classification.sourceChannel)
     if (external && this.origin !== 'mon') throw new Error('External channel sessions belong to Mon')
     if (external && (classification.purpose !== 'user_chat' || participants.length !== 1))
@@ -64,7 +66,7 @@ export class SessionRepository {
       if (typeof key === 'string') this.ownership.assign(id, key)
       if (projectId) new ProjectRepository(this.database).setSessionProject(id, projectId)
       return this.events.insert(id, null, 'session.created', {
-        participants, environment, title, titleSource: title.trim() ? 'user' : null,
+        ...(groupAvatar ? { groupAvatar } : {}), participants, environment, title, titleSource: title.trim() ? 'user' : null,
         purpose: classification.purpose, sourceChannel: classification.sourceChannel,
         ...(projectId ? { projectId } : {}),
       })
@@ -73,32 +75,46 @@ export class SessionRepository {
     return this.read(id)
   }
 
-  read(id: string): SessionSummary {
-    this.ownership.assert(id)
-    const row = this.database.connection.prepare(`SELECT s.*,c.purpose,c.source_channel,sp.project_id,(a.session_id IS NOT NULL) AS archived,
+  private summaryQuery?: import('node:sqlite').StatementSync
+  private prepareSummary() {
+    // Each branch uses the (session_id,kind,seq) index. Fetch only the winning event's payload.
+    const head = (kind:string) => `COALESCE((SELECT seq FROM events WHERE session_id=s.id AND kind='${kind}' ORDER BY seq DESC LIMIT 1),-1)`
+    return this.database.connection.prepare(`SELECT s.*,c.purpose,c.source_channel,sp.project_id,(a.session_id IS NOT NULL) AS archived,
+      m.payload_json AS metadata_json,t.payload_json AS title_json,t.kind AS title_kind,u.payload_json AS usage_json,
+      EXISTS(SELECT 1 FROM inputs WHERE session_id=s.id AND state IN ('queued','running')) AS busy,
       COALESCE(p.pinned,0) AS pinned,COALESCE(p.updated_at,0) AS pin_updated_at,
       COALESCE(CAST(w.revision AS TEXT),'0') AS project_revision FROM sessions s
       JOIN session_classification c ON c.session_id=s.id LEFT JOIN session_archives a ON a.session_id=s.id
       LEFT JOIN session_pins p ON p.session_id=s.id
       LEFT JOIN session_projects sp ON sp.session_id=s.id
       LEFT JOIN session_workspaces w ON w.session_id=s.id
-      WHERE s.id=? AND s.origin=? AND s.status!='deleted'`).get(id, this.origin)
+      LEFT JOIN events m ON m.session_id=s.id AND m.seq=max(${head('session.created')},${head('session.metadata.updated')})
+      LEFT JOIN events t ON t.session_id=s.id AND t.seq=max(${head('session.title_updated')},${head('session.renamed')})
+      LEFT JOIN session_model_usage_heads h ON h.session_id=s.id
+      LEFT JOIN events u ON u.session_id=s.id AND u.seq=h.seq
+      WHERE s.id=? AND s.origin=? AND s.status!='deleted'`)
+  }
+
+  read(id: string): SessionSummary {
+    this.ownership.assert(id)
+    const row = (this.summaryQuery ??= this.prepareSummary()).get(id, this.origin)
     if (!row) throw new Error('Session not found')
-    const metadata = this.metadata(id, Number(row.created_at))
-    const latestUsage = this.events.latestUsagePayload(id)
+    const metadata = parseStoredIdentity(String(row.metadata_json ?? '{}')) as Record<string,JsonValue>
+    const latestUsage = row.usage_json ? parseStoredIdentity(String(row.usage_json)) : undefined
     const usage = latestUsage ? modelContextUsage(latestUsage) : undefined
-    const runningInput = this.database.connection.prepare("SELECT 1 FROM inputs WHERE session_id=? AND state IN ('queued','running') LIMIT 1").get(id)
+    const titleSource = row.title_kind === 'session.renamed' ? 'user' : JSON.parse(String(row.title_json ?? '{}')).titleSource
     return {
       ...usage,
       ...(typeof row.project_id === 'string' ? { projectId: row.project_id } : {}),
       projectRevision: String(row.project_revision),
-      id: String(row.id), title: String(row.title), titleSource: this.titleSource(id, String(row.title)) ?? 'pending',
-      status: row.status === 'closed' ? 'closed' : 'active', executionStatus: runningInput ? 'busy' : 'idle',
+      id: String(row.id), title: String(row.title), titleSource: typeof titleSource === 'string' ? titleSource : String(row.title).trim() ? 'user' : 'pending',
+      status: row.status === 'closed' ? 'closed' : 'active', executionStatus: row.busy ? 'busy' : 'idle',
       runtimeOrigin: runtimeOriginSchema.parse(row.origin),
       archived: row.archived === 1,
       pinned: row.pinned === 1, pinUpdatedAt: Number(row.pin_updated_at),
       purpose: sessionPurposeSchema.parse(row.purpose), sourceChannel: sessionSourceChannelSchema.parse(row.source_channel),
-      participants: metadata.participants, environment: metadata.environment,
+      ...(typeof metadata.groupAvatar === 'string' && metadata.groupAvatar ? { groupAvatar: metadata.groupAvatar } : {}),
+      participants: Array.isArray(metadata.participants) ? metadata.participants : [], environment: metadata.environment ?? null,
       createdAt: Number(row.created_at), updatedAt: Number(row.updated_at),
     }
   }
@@ -120,6 +136,7 @@ export class SessionRepository {
     const latest = latestMetadataEvent(this.database, id, ['session.created', 'session.metadata.updated'])
     const payload: Record<string, unknown> = parseStoredIdentity(latest?.payloadJson ?? '{}') as Record<string, unknown>
     return {
+      ...(typeof payload.groupAvatar === 'string' ? { groupAvatar: payload.groupAvatar } : {}),
       participants: Array.isArray(payload.participants) ? payload.participants.map(toJson) : [],
       environment: toJson(payload.environment ?? null),
       metadataSeq: String(latest?.seq ?? 0n), metadataUpdatedAt: latest?.createdAt ?? createdAt,
@@ -248,15 +265,22 @@ export class SessionRepository {
     return assignActorKeys(this.database, sessionId, participants)
   }
 
-  setMetadata(id: string, participants?: JsonValue[], environment?: JsonValue): SessionSummary {
+  setMetadata(id: string, participants?: JsonValue[], environment?: JsonValue,
+    profile?: { title?: string | undefined; groupAvatar?: string | null | undefined }): SessionSummary {
     const current = this.read(id)
-    const event = this.database.transaction(() => {
-      this.database.connection.prepare('UPDATE sessions SET updated_at=? WHERE id=?').run(Date.now(), id)
-      return this.events.insert(id, null, 'session.metadata.updated', {
-        participants: participants ?? current.participants, environment: environment ?? current.environment,
-      })
+    const members = participants ?? current.participants
+    const avatar = members.length < 2 ? null : profile?.groupAvatar === undefined ? current.groupAvatar : profile.groupAvatar
+    const events = this.database.transaction(() => {
+      const title = profile?.title ?? current.title
+      this.database.connection.prepare('UPDATE sessions SET title=?, updated_at=? WHERE id=?').run(title, Date.now(), id)
+      const updates = [this.events.insert(id, null, 'session.metadata.updated', {
+        participants: members, environment: environment ?? current.environment,
+        ...(avatar || current.groupAvatar ? { groupAvatar: avatar ?? null } : {}),
+      })]
+      if (title !== current.title) updates.push(this.events.insert(id, null, 'session.title_updated', { title, titleSource: 'user' }))
+      return updates
     })
-    this.events.publish(event)
+    for (const event of events) this.events.publish(event)
     return this.read(id)
   }
 
@@ -265,6 +289,7 @@ export class SessionRepository {
     const event = this.database.transaction(() => {
       this.database.connection.prepare('UPDATE sessions SET status=?, updated_at=? WHERE id=?').run(state, Date.now(), id)
       this.database.connection.prepare("UPDATE inputs SET state='cancelled' WHERE session_id=? AND state IN ('queued','held')").run(id)
+      if (state === 'deleted') this.database.connection.prepare('DELETE FROM runtime_settings WHERE key GLOB ?').run(`effort:${id}:*`)
       if (state === 'deleted') this.database.connection.prepare('DELETE FROM runtime_settings WHERE key=?').run(`command.terminal.session.${id}`)
       if (state === 'deleted') this.database.connection.prepare('DELETE FROM runtime_settings WHERE key=?').run(`channel.peer.${id}`)
       return this.events.insert(id, null, `session.${state}`, {})
@@ -309,12 +334,14 @@ export class SessionRepository {
     return privateToolHistoryEntries(payloads, modelHistoryReceipts(this.database, sessionId))
   }
 
-  saveCheckpoint(snapshot: RuntimeCheckpoint, turnId: string): void {
-    const checkpoint = this.storedCheckpoint(this.modelCheckpoint(snapshot))
+  saveCheckpoint(snapshot: RuntimeCheckpoint, turnId: string): RuntimeCheckpoint {
+    const projected = this.modelCheckpoint(snapshot)
+    const checkpoint = this.storedCheckpoint(projected)
     const event = sessionStorage('会话检查点提交失败', () => this.database.transaction(() => {
       this.checkpointStorage.write(checkpoint)
       return this.events.insert(checkpoint.sessionId, turnId, 'runtime.checkpoint', { entries: checkpoint.entries.length })
     }))
     this.events.publish(event)
+    return projected
   }
 }

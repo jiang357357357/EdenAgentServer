@@ -17,3 +17,6 @@ export { conversationWindow } from './history/conversation-window.ts'
 export { recentSharedTopics } from './history/shared-topics.ts'
 
 export { verifyUserEvidence, hasNewUserContext, isSelfAwakeInput } from './history/user-evidence.ts'
+export { rememberPeer } from './channel-peer.ts'
+export { publicMessage } from './history/public-message.ts'
+export { messageNotDeletedSql } from './history/message-visibility.ts'

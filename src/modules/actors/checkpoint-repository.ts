@@ -1,4 +1,4 @@
-import { actorIdSchema, runtimeCheckpointSchema } from '@eden/api'
+import { actorIdSchema } from '@eden/api'
 import type { RuntimeCheckpoint } from '@eden/api'
 import type { SessionRepository } from '../sessions/index.ts'
 import { RuntimePersistenceError, assertRuntimeCheckpoint } from '@eden/runtime-pi'
@@ -28,16 +28,17 @@ export class ActorCheckpointRepository {
     } catch (error) { throw new RuntimePersistenceError('角色检查点恢复检查失败', error) }
   }
 
-  save(sessionId: string, actorId: string | number, turnId: string, snapshot: RuntimeCheckpoint): void {
+  save(sessionId: string, actorId: string | number, turnId: string, snapshot: RuntimeCheckpoint): RuntimeCheckpoint {
     this.sessions.read(sessionId)
     const id = String(actorIdSchema.parse(actorId))
-    const parsed = runtimeCheckpointSchema.parse(snapshot)
-    if (parsed.sessionId !== sessionId) throw new Error('Actor checkpoint session mismatch')
-    const checkpoint = this.sessions.storedCheckpoint(this.sessions.modelCheckpoint(parsed, id))
+    if (snapshot.sessionId !== sessionId) throw new Error('Actor checkpoint session mismatch')
+    const projected = this.sessions.modelCheckpoint(snapshot, id)
+    const checkpoint = this.sessions.storedCheckpoint(projected)
     const event = this.sessions.database.transaction(() => {
       this.sessions.checkpointStorage.write(checkpoint, id)
       return this.sessions.events.insert(sessionId, turnId, 'actor.checkpoint', { actorId, entries: checkpoint.entries.length })
     })
     this.sessions.events.publish(event)
+    return projected
   }
 }

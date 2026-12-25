@@ -2,8 +2,8 @@ import { rpcMethods } from '@eden/api'
 import { DeviceManagement } from '../../modules/mon/index.ts'
 import { contractHandler } from './contract-handler.ts'
 
-export function deviceRoutes(token: string) {
-  const devices = new DeviceManagement(token)
+export function deviceRoutes(token: string, store?: import('../../modules/accounts/index.ts').IdentityStore) {
+  const devices = new DeviceManagement(token, store)
   return {
     'devices.hardware.list': contractHandler(rpcMethods['devices.hardware.list'], (_, s) => devices.hardware(s)),
     'devices.hardware.claim': contractHandler(rpcMethods['devices.hardware.claim'], (p, s) => devices.claim(p.code, s)),

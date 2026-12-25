@@ -42,11 +42,7 @@ function assistantReply(database: EdenDatabase, sessionId: string, turnId: strin
 }
 
 export function extractionSource(database: EdenDatabase, inputId: string, actorId?: string | number) {
-  const row = database.connection.prepare(`SELECT inputs.*, sessions.status AS session_status, turns.state AS turn_state,
-      c.purpose AS session_purpose, c.source_channel AS source_channel
-    FROM inputs JOIN sessions ON sessions.id=inputs.session_id JOIN turns ON turns.id=inputs.turn_id
-    LEFT JOIN session_classification c ON c.session_id=sessions.id WHERE inputs.id=?`).get(inputId)
-  if (!row || row.state !== 'completed' || row.turn_state !== 'completed' || row.session_status !== 'active') throw new Error('Memory extraction requires a completed input in an active session')
+  const row = completedInput(database, inputId)
   if (row.session_purpose !== 'user_chat' || !['app', 'qq'].includes(String(row.source_channel))) return undefined
   const metadata = object(parseStoredIdentity(String(row.metadata_json)))
   if (metadata.job) return undefined
@@ -63,4 +59,13 @@ export function extractionSource(database: EdenDatabase, inputId: string, actorI
   if (!userText.trim() || !assistantText.trim()) return undefined
   return { inputId, sessionId: String(row.session_id), turnId: String(row.turn_id), actorId: owner.actorId,
     scopeKey: owner.scopeKey, userText: Array.from(userText).slice(0, 6000).join(''), assistantText: Array.from(assistantText).slice(0, 6000).join('') }
+}
+
+function completedInput(database: EdenDatabase, inputId: string) {
+  const row = database.connection.prepare(`SELECT inputs.*, sessions.status AS session_status, turns.state AS turn_state,
+      c.purpose AS session_purpose, c.source_channel AS source_channel
+    FROM inputs JOIN sessions ON sessions.id=inputs.session_id JOIN turns ON turns.id=inputs.turn_id
+    LEFT JOIN session_classification c ON c.session_id=sessions.id WHERE inputs.id=?`).get(inputId)
+  if (!row || row.state !== 'completed' || row.turn_state !== 'completed' || row.session_status !== 'active') throw new Error('Memory extraction requires a completed input in an active session')
+  return row
 }

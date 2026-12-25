@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { Tokenizer } from '@huggingface/tokenizers'
+import type { Tokenizer } from '@huggingface/tokenizers'
 import { z } from 'zod'
 import { bertGraph } from './bert-graph.ts'
 import type { BertConfig } from './bert-graph.ts'
@@ -37,8 +37,10 @@ export class LocalEmbedding {
       hash.update(name)
       for await (const chunk of createReadStream(path.join(this.modelPath, name))) hash.update(chunk)
     }
-    const runtime = await import('onnxruntime-node')
-    this.session = await runtime.InferenceSession.create(bertGraph(readFileSync(path.join(this.modelPath, 'model.safetensors')), config),
+    const [runtime, { Tokenizer }, { default: proto }] = await Promise.all([
+      import('onnxruntime-node'), import('@huggingface/tokenizers'), import('onnx-proto'),
+    ])
+    this.session = await runtime.InferenceSession.create(bertGraph(readFileSync(path.join(this.modelPath, 'model.safetensors')), config, proto),
       { executionProviders: ['cpu'], intraOpNumThreads: 2, interOpNumThreads: 1, graphOptimizationLevel: 'all' })
     this.tokenizer = new Tokenizer(JSON.parse(readFileSync(path.join(this.modelPath, 'tokenizer.json'), 'utf8')), {})
     this.config = config; this.dimension = config.hidden_size; this.fingerprint = `sha256:${hash.digest('hex')}`

@@ -37,7 +37,9 @@ export class SelfAwakeBridge {
     const task = this.tail.then(() => withAccount(account, async () => {
       this.abort.signal.throwIfAborted()
       if (!this.repository.control.read().enabled) return null
-      const { role, token } = await duty.refresh()
+      const selected = await duty.scheduledRole()
+      if (!selected) return null
+      const { role, token } = selected
       const roles = new SelfAwakeRoleRepository(this.sessions.repository.database)
       const existing = roles.find(role)
       if (existing) return existing

@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { goalOf,localDay } from './goals.ts'
+import { toolPlan,toolPatch } from './plans.ts'
 import { memoCreateSchema, toJson } from '@eden/api'
 import type { JsonValue, MemoInfo } from '@eden/api'
 import type { RuntimeTool } from '@eden/runtime-pi'
@@ -41,16 +43,35 @@ export function memoTools(repository: MemoRepository, permissions: PermissionSer
 
 function mutate(repository: MemoRepository, name: MemoToolName, input: unknown, previous: MemoInfo | undefined, sessionId: string, operationKey: string, turnId: string): MemoInfo {
   if (name === 'create_memo' || name === 'create_reminder') {
-    const value = schemas.create_memo.parse(input)
-    return repository.create(memoCreateSchema.parse({ ...value, relatedSessionId: sessionId, ...(name === 'create_reminder' ? { kind: 'reminder' } : {}) }), operationKey, turnId)
+    const {goal,steps,advanceMinutes,...value} = schemas.create_memo.parse(input)
+    if (goal) return repository.create(memoCreateSchema.parse({...value,kind:'todo',status:'active',relatedSessionId:sessionId,
+      metadata:{edenGoal:{...goal,checks:[],paused:false,draft:true}}}),operationKey,turnId)
+    const item=memoCreateSchema.parse({ ...value, relatedSessionId: sessionId, ...(name === 'create_reminder' ? { kind: 'reminder' } : {}) })
+    item.metadata=toolPlan(item,steps,advanceMinutes)
+    return repository.create(item,operationKey,turnId)
   }
   if (!previous) throw new Error('修改备忘需要一个现有备忘')
   if (name === 'snooze_memo') {
     const value = schemas.snooze_memo.parse(input)
     return repository.update(previous.id, { snoozedUntil: value.until ?? Date.now() + value.minutes! * 60000, status: 'active' }, previous.updatedAt)
   }
-  if (name === 'update_memo') return repository.update(previous.id, schemas.update_memo.parse(input).patch, previous.updatedAt)
+  if (name === 'update_memo') return updatePlan(repository,previous,input)
   return repository.update(previous.id, { status: name === 'complete_memo' ? 'done' : 'archived' }, previous.updatedAt)
 }
 
+function updatePlan(repository:MemoRepository,previous:MemoInfo,input:unknown) {
+  const {patch,checkInToday,pauseGoal,steps,advanceMinutes}=schemas.update_memo.parse(input)
+  if (checkInToday===undefined&&pauseGoal===undefined) return repository.update(previous.id,toolPatch(previous,patch,steps,advanceMinutes),previous.updatedAt)
+  const goal=goalOf(previous)
+  if (!goal||goal.draft||previous.status!=='active') throw Error('需要进行中的长期目标')
+  if (checkInToday!==undefined) {
+    const today=localDay(new Date())
+    if (goal.paused||today<goal.start||goal.end&&today>goal.end) throw Error('当前不能打卡')
+    goal.checks=goal.checks.filter(d=>d!==today)
+    if (checkInToday) goal.checks.push(today)
+  }
+  if (pauseGoal!==undefined) goal.paused=pauseGoal
+  const metadata=toJson({...previous.metadata as Record<string,JsonValue>,edenGoal:goal})
+  return repository.update(previous.id,{...patch,metadata},previous.updatedAt)
+}
 function memoWakeAt(memo: MemoInfo | null | undefined) { return memo?.snoozedUntil ?? memo?.remindAt ?? memo?.dueAt ?? null }

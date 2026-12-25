@@ -1,4 +1,7 @@
 import { timingSafeEqual } from "node:crypto"
+import { LocationHttp, locationPath } from './location.ts'
+import { identityHttp, isIdentityPath } from './identity.ts'
+import { accountMedia, mediaPrefix } from './account-media.ts'
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { ServerConfig } from "../../bootstrap/config.ts"
 import type { AccountRuntimes } from "../../bootstrap/account-runtimes.ts"
@@ -10,6 +13,7 @@ import { qqChannelPaths } from './qq-channel.ts'
 const selfAwakePaths = new Set(["/internal/self-awake/run", "/internal/self-awake/status"])
 
 export class AccountHttp {
+  private readonly location: LocationHttp
   private readonly tasks = new Set<Promise<void>>()
   private readonly mobileSessions: MobileSessionsHttp
   private closing = false
@@ -18,6 +22,7 @@ export class AccountHttp {
     private readonly runtimes: AccountRuntimes,
   ) {
     this.mobileSessions = new MobileSessionsHttp(runtimes)
+    this.location = new LocationHttp(config)
   }
   handle(request: IncomingMessage, response: ServerResponse): boolean {
     const url = request.url ?? "",
@@ -26,12 +31,13 @@ export class AccountHttp {
       qqChannel = qqChannelPaths.has(url),
       mobileSessions = url === mobileSessionsPath,
       internal = selfAwake || qqChannel || url === voiceChannelPath || douyinChannelPaths.has(url)
-    if (!blob && !internal && !mobileSessions) return false
+    if (![blob, internal, mobileSessions, url === locationPath, isIdentityPath(url), url.startsWith(mediaPrefix)].some(Boolean)) return false
     if (this.closing || this.tasks.size >= 64) {
       this.reject(response, 503)
       return true
     }
-    const task = (mobileSessions ? this.mobileSessions.handle(request, response)
+    const task = (url === locationPath ? this.location.handle(request, response)
+      : mobileSessions ? this.mobileSessions.handle(request, response)
       : this.dispatch(request, response, internal, qqChannel)).catch(() => this.reject(response, 401))
     this.tasks.add(task)
     void task.finally(() => this.tasks.delete(task))
@@ -60,6 +66,8 @@ export class AccountHttp {
       this.reject(response, 401)
       return
     }
+    if (request.url?.startsWith(mediaPrefix)) return accountMedia(this.config, request, response)
+    if (isIdentityPath(request.url ?? '')) return identityHttp(this.config, request, response)
     const runtime = await this.runtimes.resolve(String(request.headers["x-eden-core-token"] ?? ""))
     if (this.closing || request.aborted) {
       this.reject(response, 503)

@@ -7,6 +7,15 @@ import type { MonBindingService } from '../../modules/mon/index.ts'
 
 export function modelRoutes(models: ModelService, sessions: SessionService, mon?: MonBindingService): Record<string, (value: JsonValue) => JsonValue | Promise<JsonValue>> {
   return {
+    'model.effort.read': contractHandler(rpcMethods['model.effort.read'], input => {
+      sessions.repository.readMetadata(input.sessionId)
+      return models.effort(input.sessionId, input.actorId)
+    }),
+    'model.effort.set': contractHandler(rpcMethods['model.effort.set'], input => sessions.configureWhileIdle(input.sessionId, async () => {
+      const session = sessions.repository.read(input.sessionId)
+      if (session.status !== 'active' || session.executionStatus !== 'idle') throw new Error('请等待当前会话空闲后调整推理强度。')
+      return models.effort(input.sessionId, input.actorId, input)!
+    })),
     'model.context.read': contractHandler(rpcMethods['model.context.read'], input => {
       sessions.repository.read(input.sessionId)
       return models.contextInfo(input.sessionId)

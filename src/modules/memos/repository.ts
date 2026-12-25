@@ -2,6 +2,9 @@ import { recordFilter, ownRecord } from '../accounts/index.ts'
 import { SessionOwnership } from '../accounts/index.ts'
 import { JobRepository } from '../jobs/index.ts'
 import { scheduleMemo } from './scheduling.ts'
+import { invalidateInbox } from '../../foundation/inbox-events.ts'
+import { goalOf, normalizeGoal, prepareGoal } from './goals.ts'
+import { advanced,nextAlert,preparePlan } from './plans.ts'
 import { readMemoCursor, writeMemoCursor } from './page-cursor.ts'
 import { memoPageRequestSchema, type MemoPageRequest } from '@eden/api'
 import { nextMemoOccurrence } from './repeat.ts'
@@ -10,7 +13,7 @@ import type { MemoInput, MemoPatch, MemoInfo } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
 import type { SQLOutputValue } from 'node:sqlite'
 
-const pending = "status='active' AND COALESCE(snoozed_until,remind_at,due_at) IS NOT NULL AND (last_triggered_at IS NULL OR last_triggered_at < COALESCE(snoozed_until,remind_at,due_at))"
+const pending = "status='active' AND json_type(metadata_json,'$.edenGoal') IS NULL AND COALESCE(snoozed_until,remind_at,due_at) IS NOT NULL AND (last_triggered_at IS NULL OR last_triggered_at < COALESCE(snoozed_until,remind_at,due_at))"
 
 export class MemoRepository {
   constructor(private readonly database: EdenDatabase, private readonly jobs = new JobRepository(database)) {}
@@ -24,6 +27,9 @@ export class MemoRepository {
         if (existing) return this.read(Number(existing.id))
       }
       if (input.relatedSessionId && !this.database.connection.prepare("SELECT 1 FROM sessions WHERE id=? AND status='active'").get(input.relatedSessionId)) throw new Error('Memo session is not active')
+      prepareGoal(input)
+      preparePlan(input)
+      validateLifecycle(input)
       const now = Date.now()
       const result = this.database.connection.prepare(`INSERT INTO memos
         (title,content,kind,status,priority,remind_at,due_at,repeat_rule,related_session_id,metadata_json,completed_at,created_at,updated_at,operation_key,snoozed_until,delivery_json)
@@ -81,6 +87,9 @@ export class MemoRepository {
       const current = this.read(id)
       if (expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) throw new Error('Memo changed during approval')
       const input = memoCreateSchema.parse({ ...pickInput(current), ...parsed })
+      prepareGoal(input,current)
+      preparePlan(input,current)
+      validateLifecycle(input, current)
       const now = Math.max(Date.now(), current.updatedAt + 1)
       this.database.connection.prepare(`UPDATE memos SET title=?,content=?,kind=?,status=?,priority=?,remind_at=?,due_at=?,repeat_rule=?,metadata_json=?,completed_at=?,updated_at=?,snoozed_until=?,delivery_json=? WHERE id=?`)
         .run(input.title, input.content, input.kind, input.status, input.priority, input.remindAt, input.dueAt, input.repeatRule,
@@ -115,9 +124,18 @@ export class MemoRepository {
     const current = this.read(id)
     if (current.updatedAt !== revision) throw new Error('Memo changed during dispatch')
     const now = Math.max(Date.now(), current.updatedAt + 1)
-    const next = nextMemoOccurrence(current.repeatRule, current.remindAt ?? current.dueAt ?? at, at)
-    this.database.connection.prepare('UPDATE memos SET last_triggered_at=?,remind_at=?,updated_at=?,snoozed_until=NULL WHERE id=?')
-      .run(at, next ?? current.remindAt, now, id)
+    if (goalOf(current)) return current
+    const plan=advanced(current)
+    const after=Math.max(at,current.remindAt??at)
+    const next = plan ? nextAlert(plan,current.repeatRule,after)
+      : nextMemoOccurrence(current.repeatRule, current.remindAt ?? current.dueAt ?? at, at)
+    // Only a confirmed final delivery ends a reminder. A note, task or goal keeps its own state.
+    const finished = current.kind === 'reminder' && next === null
+    this.database.connection.prepare(`UPDATE memos SET last_triggered_at=?,remind_at=?,updated_at=?,
+      snoozed_until=NULL,status=?,completed_at=? WHERE id=?`)
+      .run(at, next ?? current.remindAt, now, finished ? 'done' : current.status,
+        finished ? at : current.completedAt, id)
+    invalidateInbox(this.database)
     const result = this.read(id)
     scheduleMemo(this.jobs, result)
     return result
@@ -125,13 +143,27 @@ export class MemoRepository {
 
 }
 
+function validateLifecycle(input: MemoInput, current?: MemoInfo) {
+  const completing = input.status === 'done' && (current?.status !== 'done' || current.kind !== input.kind)
+  if (completing && input.kind !== 'todo')
+    throw Error(input.kind === 'note' ? '备忘可以归档，不需要标记完成' : '提醒会在最后一次通知送达后自动结束')
+  if (completing && goalOf(input)?.draft) throw Error('请先确认目标计划')
+  if (input.kind !== 'reminder' || input.status !== 'active') return
+  const at = input.snoozedUntil ?? input.remindAt ?? input.dueAt
+  if (at === null) throw Error('请选择提醒时间')
+  if (current?.lastTriggeredAt != null && at <= current.lastTriggeredAt)
+    throw Error('请重新选择晚于上次通知的提醒时间')
+}
+
 function pickInput(value: MemoInfo): MemoInput {
   const { id, source, lastTriggeredAt, completedAt, createdAt, updatedAt, ...input } = value
   return input
 }
 function fromRow(row: Record<string, SQLOutputValue>): MemoInfo {
-  return memoInfoSchema.parse({ delivery: JSON.parse(String(row.delivery_json)), id: row.id, title: row.title, content: row.content, kind: row.kind, status: row.status,
+  const memo = memoInfoSchema.parse({ delivery: JSON.parse(String(row.delivery_json)), id: row.id, title: row.title, content: row.content, kind: row.kind, status: row.status,
     source: row.source, snoozedUntil: row.snoozed_until, priority: row.priority, remindAt: row.remind_at, dueAt: row.due_at, repeatRule: row.repeat_rule, relatedSessionId: row.related_session_id,
     lastTriggeredAt: row.last_triggered_at, completedAt: row.completed_at, metadata: JSON.parse(String(row.metadata_json)),
     createdAt: row.created_at, updatedAt: row.updated_at })
+  normalizeGoal(memo)
+  return memo
 }

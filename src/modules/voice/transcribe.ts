@@ -8,6 +8,12 @@ export async function transcribeRecording(config: GsvSttConfig, pcm: Buffer, sig
   wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22)
   wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34)
   wav.write('data', 36); wav.writeUInt32LE(pcm.length, 40); pcm.copy(wav, 44)
+  const result = await transcribeWav(config,wav,signal)
+  if (result.success === false) throw new Error('GSV rejected recording transcription')
+  return result.text.trim()
+}
+
+export async function transcribeWav(config:GsvSttConfig,wav:Buffer,signal:AbortSignal) {
   const form = new FormData()
   form.set('language', config.language); form.set('model_type', config.modelType)
   form.set('model_size', config.modelSize); form.set('precision', config.precision)
@@ -23,8 +29,8 @@ export async function transcribeRecording(config: GsvSttConfig, pcm: Buffer, sig
       size += item.value.length; if (size > 1024 * 1024) throw new Error('Transcription response exceeds 1 MiB')
       chunks.push(item.value)
     }
-    const result = z.object({ success: z.boolean().optional(), text: z.string().max(262144) }).parse(JSON.parse(Buffer.concat(chunks).toString('utf8')))
-    if (result.success === false) throw new Error('GSV rejected recording transcription')
-    return result.text.trim()
+    return z.object({success:z.boolean().default(true),text:z.string().max(262144),language:z.string().nullish(),
+      confidence:z.number().finite().nullish(),segments:z.array(z.unknown()).optional(),processing_time:z.unknown(),
+      message:z.string().nullish(),detail:z.string().nullish()}).parse(JSON.parse(Buffer.concat(chunks).toString('utf8')))
   } finally { await reader.cancel().catch(() => undefined); reader.releaseLock() }
 }

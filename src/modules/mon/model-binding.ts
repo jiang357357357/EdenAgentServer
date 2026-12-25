@@ -7,6 +7,8 @@ import { qqChannelReadiness } from './qq-bot-readiness.ts'
 import { deliverOwnerQqFile, type OwnerQqFile } from './qq-file-delivery.ts'
 import { deliverOwnerEmail } from './email-contact.ts'
 import { synthesizeMonSpeech } from './speech.ts'
+import { NativeCatalog } from './native-catalog.ts'
+import { prepareNativeSpeech, type Synthesize } from './native-speech.ts'
 import type { VoiceSynthesizeInput } from '@eden/api'
 import { MonClient, MonHttpError } from '@eden/integrations'
 import { toJson } from '@eden/api'
@@ -24,28 +26,46 @@ import { MonConnectionRepository } from './connection-repository.ts'
 import { issueEsp32Command } from './esp32-command.ts'
 import { MonClientFactory } from './client-factory.ts'
 import type { MonServiceIdentity } from '@eden/integrations'
-import type { Account } from '../accounts/index.ts'
+import { currentAccount, type Account } from '../accounts/index.ts'
 
 interface CatalogRequest { coreBaseUrl: string; coreToken: string; sessionId?: string | null | undefined; serviceCredential?: boolean }
 
 export class MonBindingService {
   private readonly controllers = new Set<AbortController>()
   private readonly tasks = new Set<Promise<JsonValue>>()
+  private readonly bindingReads = new Map<string, { owner: string | undefined; params: CatalogRequest; task: Promise<JsonValue> }>()
   private readonly connections: MonConnectionRepository | undefined
   private closed = false
   private selectionTail: Promise<void> = Promise.resolve()
   private readonly operations: MonOperationRepository
   private readonly clients: MonClientFactory
-  constructor(private readonly models: ModelService, private readonly sessions: SessionService, identity?: MonServiceIdentity, account?: Account) {
+  readonly nativeChannel?: MonClientFactory['channel']
+  constructor(private readonly models: ModelService, private readonly sessions: SessionService, identity?: MonServiceIdentity, account?: Account,
+    store?: import('../accounts/index.ts').IdentityStore) {
     sessions.repository.database.connection.prepare("UPDATE mon_contact_deliveries SET state='unknown',error='Host restarted before contact receipt confirmation' WHERE state='running'").run()
     this.operations = new MonOperationRepository(sessions.repository)
     this.connections = sessions.repository.origin === 'mon' ? new MonConnectionRepository(sessions.repository.database) : undefined
     this.clients = new MonClientFactory(sessions.repository, identity, account,
-      (id, base, previous, next) => this.models.monChildProfiles().renewCredential(id, base, previous, next))
+      (id, base, previous, next) => this.models.monChildProfiles().renewCredential(id, base, previous, next), store)
+    if (store) this.nativeChannel=this.clients.channel.bind(this.clients)
   }
 
   async catalog(params: CatalogRequest): Promise<JsonValue> {
-    return this.run(params, signal => this.load(params, signal))
+    const id = params.sessionId
+    const load = () => this.run(params, signal => this.load(params, signal))
+    if (!id || this.closed) return load()
+    const owner = currentAccount()?.key
+    const active = this.bindingReads.get(id)
+    if (active) {
+      if (active.owner === owner && active.params.coreBaseUrl === params.coreBaseUrl &&
+          active.params.coreToken === params.coreToken && active.params.serviceCredential === params.serviceCredential)
+        return active.task
+      return load()
+    }
+    const task = load()
+    this.bindingReads.set(id, { owner, params, task })
+    try { return await task }
+    finally { this.bindingReads.delete(id) }
   }
 
   async options(params: CatalogRequest): Promise<JsonValue> {
@@ -54,7 +74,7 @@ export class MonBindingService {
       if (sessionId && this.sessions.repository.read(sessionId).executionStatus !== 'idle')
         throw new Error('Wait for the session to become idle before configuration')
       await this.verify(params, signal)
-      return sessionCatalog(new MonClient(params.coreBaseUrl, params.coreToken), signal, this.sessions.repository, this.models, sessionId)
+      return sessionCatalog(this.clients.directory(params), signal, this.sessions.repository, this.models, sessionId)
     }, true)
   }
 
@@ -98,7 +118,7 @@ export class MonBindingService {
     if (!connection) throw new Error('Refresh the parent model catalogue to bind Mon Core first')
     return this.run({ ...connection, sessionId }, async signal => {
       const profiles = this.models.monChildProfiles(), hash = profiles.captureConnection(sessionId)
-      const binding = resolveCoreModel(await this.assistantClient(sessionId).get(`/api/ai/entities/${encodeURIComponent(String(entityId))}/`, signal))
+      const binding = resolveCoreModel(await this.assistantClient(sessionId).get(`/api/ai/entities/${encodeURIComponent(String(entityId))}/`, signal, 'model'))
       signal.throwIfAborted()
       if (String(binding.entityId) !== String(entityId)) throw new Error('Mon child model detail identity mismatch')
       return toJson(profiles.save(sessionId, binding, expectedRevision, hash))
@@ -116,7 +136,7 @@ export class MonBindingService {
   private async applySelection(params: CatalogRequest & { aiEntityId: string | number; target?: ModelSelectionTarget | undefined }, signal: AbortSignal): Promise<JsonValue> {
       signal.throwIfAborted()
       const reconcile = await this.verify(params, signal)
-      const client = new MonClient(params.coreBaseUrl, params.coreToken)
+      const client = this.clients.directory(params)
       const participants = params.sessionId ? this.sessions.repository.read(params.sessionId).participants : []
       const target = selectionTarget(params.target, params.sessionId ?? undefined, participants)
       const { selection, checked } = await prepareModelSelection(client, params.aiEntityId, target.characterId, signal, target.forceCharacter)
@@ -152,7 +172,8 @@ export class MonBindingService {
 
   private async verify(params: CatalogRequest, signal: AbortSignal) {
     await this.clients.validateConnection(params, signal, params.serviceCredential === true)
-    return prepareLegacyIdentity(this.sessions.repository.database, params.sessionId ?? undefined, params.coreBaseUrl, params.coreToken, signal)
+    return prepareLegacyIdentity(this.sessions.repository.database, params.sessionId ?? undefined, params.coreBaseUrl,
+      params.coreToken, signal, () => this.clients.directory(params))
   }
 
   private async load(params: CatalogRequest, signal: AbortSignal, verified?: () => void, checked?: CheckedModel): Promise<JsonValue> {
@@ -165,7 +186,7 @@ export class MonBindingService {
         this.clients.bindService(sessionId, params, params.serviceCredential === true)
       }
     }
-    return sessionCatalog(new MonClient(params.coreBaseUrl, params.coreToken), signal, this.sessions.repository, this.models, sessionId, saveConnection, checked)
+    return sessionCatalog(this.clients.directory(params), signal, this.sessions.repository, this.models, sessionId, saveConnection, checked)
   }
 
   private characterId(sessionId: string | undefined): string | number | undefined {
@@ -224,15 +245,28 @@ export class MonBindingService {
     return this.assistantClient(sessionId).get(`/api/agent/devices/esp32/commands/${encodeURIComponent(commandId)}/`, signal)
   }
 
-  realtimeSttUrl(sessionId: string) { return this.assistantClient(sessionId).freshRealtimeSttUrl() }
+  async realtimeSttSource(sessionId: string) {
+    const client = this.assistantClient(sessionId)
+    return client instanceof NativeCatalog ? client.recognitionProfile.bind(client) : client.freshRealtimeSttUrl()
+  }
 
-  async synthesizeSpeech(input: VoiceSynthesizeInput, signal: AbortSignal) {
-    const client = this.assistantClient(input.sessionId)
-    const environment = this.sessions.repository.read(input.sessionId).environment
+  async prepareSpeech(input:VoiceSynthesizeInput,signal:AbortSignal,synthesize:Synthesize) {
+    const client = this.speechClient(input.sessionId)
+    if (client instanceof NativeCatalog) return prepareNativeSpeech(client,this.operations,input,signal,synthesize)
+    return undefined
+  }
+
+  private speechClient(sessionId:string) {
+    const client = this.assistantClient(sessionId)
+    const environment = this.sessions.repository.read(sessionId).environment
     if (environment && typeof environment === 'object' && !Array.isArray(environment) && environment.sessionPurpose === 'self_awake') {
       throw new Error('Background sessions do not support conversational speech')
     }
-    return synthesizeMonSpeech(client, this.operations, input, signal)
+    return client
+  }
+
+  async synthesizeSpeech(input: VoiceSynthesizeInput, signal: AbortSignal) {
+    return synthesizeMonSpeech(this.speechClient(input.sessionId), this.operations, input, signal)
   }
 
   async listAssistants(sessionId: string, signal: AbortSignal) {

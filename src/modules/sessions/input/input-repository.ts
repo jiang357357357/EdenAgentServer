@@ -6,6 +6,7 @@ import type { EdenDatabase } from '@eden/store'
 import type { SessionInput, AcceptedInput } from '../contracts.ts'
 import { SessionEvents } from '../session-events.ts'
 import { sessionStorage } from '../session-storage.ts'
+import { companionBatch, commitPrefix } from './companion-batch.ts'
 import { inputCompletion } from './input-completion.ts'
 
 const conversationalQueue = `i.session_id=? AND i.kind='prompt'
@@ -113,18 +114,27 @@ export class InputRepository {
     return result.accepted
   }
 
-  claim(sessionId: string, expectedInputId?: string): SessionInput | undefined {
+  batchDelay(sessionId: string): number {
+    return companionBatch(this.database, sessionId)?.delay ?? 0
+  }
+
+  claim(sessionId: string, expectedInputId?: string, combine = false): SessionInput | undefined {
     const result = sessionStorage('待执行输入读取失败', () => this.database.transaction(() => {
-      const row = this.database.connection.prepare("SELECT * FROM inputs WHERE session_id=? AND state='queued' ORDER BY created_at, rowid LIMIT 1").get(sessionId)
-      if (!row || (expectedInputId !== undefined && row.id !== expectedInputId)) return undefined
+      const group = combine ? companionBatch(this.database, sessionId)?.batch : undefined
+      const row = group?.at(-1) ?? this.database.connection.prepare("SELECT * FROM inputs WHERE session_id=? AND state='queued' ORDER BY created_at, rowid LIMIT 1").get(sessionId)
+      if (!row || (expectedInputId !== undefined && (group?.[0]?.id ?? row.id) !== expectedInputId)) return undefined
       const input: SessionInput = { id: String(row.id), sessionId, turnId: String(row.turn_id), text: String(row.text), state: 'running',
         metadata: jsonValue.parse(parseStoredIdentity(String(row.metadata_json))), kind: row.kind === 'compact' ? 'compact' : 'prompt' }
+      const prefix = group?.slice(0, -1) ?? []
+      const events = prefix.flatMap(item => commitPrefix(this.database, this.events, sessionId, item, input.turnId))
+      if (prefix.length) input.batchPrefix = prefix.map(item => String(item.text))
       const now = Date.now()
       this.database.connection.prepare("UPDATE inputs SET state='running' WHERE id=?").run(input.id)
       this.database.connection.prepare('INSERT INTO turns VALUES (?, ?, ?, ?, ?, ?)').run(input.turnId, sessionId, 'running', null, now, now)
-      return { input, event: this.events.insert(sessionId, input.turnId, 'turn.started', { inputId: input.id }) }
+      events.push(this.events.insert(sessionId, input.turnId, 'turn.started', { inputId: input.id }))
+      return { input, events }
     }))
-    if (result) this.events.publish(result.event)
+    if (result) for (const event of result.events) this.events.publish(event)
     return result?.input
   }
 

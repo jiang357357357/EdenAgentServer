@@ -1,19 +1,17 @@
 import { existsSync, mkdirSync, copyFileSync } from "node:fs"
 import path from "node:path"
-import { EdenDatabase } from "@eden/store"
+import { EdenDatabase, agentDatabase } from "@eden/store"
 import type { Account } from "./context.ts"
 import { copyAccountRows } from "./partition-copy.ts"
 
 /** The caller owns the legacy host lock. The original database is never deleted or attached to a live account runtime. */
 export function importAccountPartition(legacyRoot: string, dataRoot: string, account: Account): void {
   mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
-  const target = new EdenDatabase(path.join(dataRoot, "eden-agent.db"), "mon"),
+  const target = new EdenDatabase(agentDatabase(dataRoot), "mon", account.key),
     db = target.connection
   try {
-    const bound = db.prepare("SELECT value FROM realm_meta WHERE key='account_key'").get()
-    if (bound && bound.value !== account.key) throw new Error("Account partition identity mismatch")
     if (db.prepare("SELECT 1 FROM realm_meta WHERE key='account_partition_imported'").get()) return
-    const legacyFile = path.join(legacyRoot, "eden-agent.db")
+    const legacyFile = agentDatabase(legacyRoot)
     if (existsSync(legacyFile)) {
       db.prepare("ATTACH DATABASE ? AS legacy").run(legacyFile)
       try {

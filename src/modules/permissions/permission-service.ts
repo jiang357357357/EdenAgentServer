@@ -33,7 +33,7 @@ export class PermissionService {
     this.modeStore = new PermissionModeStore(database)
     this.modeStore.read()
     this.repository = new PermissionRepository(database, events)
-    for (const request of this.list().filter(item => item.state === 'pending')) {
+    for (const request of this.list(undefined, true)) {
       this.repository.events.publish(this.repository.finish(request, 'interrupted'))
     }
   }
@@ -86,25 +86,40 @@ export class PermissionService {
     return abort
   }
 
-  private async requestWithIdNow(context: PermissionContext, capability: string, resource: string,
-    details: JsonValue, qqChannel: boolean, externalVoice = false): Promise<string> {
-    const request: PermissionRequest = { id: randomUUID(), sessionId: context.sessionId, turnId: context.turnId,
-      operationId: `${context.turnId}:${context.callId}`, capability, resource, details, state: 'pending', createdAt: Date.now() }
+  private automaticWrite(resource: string, data: Record<string, JsonValue> | undefined) {
+    return resource.startsWith('memory-extraction:')
+        ? Array.isArray(data?.candidates) && resource === `memory-extraction:${data.jobId}`
+        : data?.action === 'remember_memory' || data?.action === 'update_memory'
+  }
+
+  private applyGrants(request: PermissionRequest, qqChannel: boolean, externalVoice: boolean) {
+    const { details, resource, capability, sessionId } = request
     const data = details && typeof details === 'object' && !Array.isArray(details) ? details : undefined
     const memory = characterWrite(request)
     const app = memory && this.database.connection.prepare(
       "SELECT 1 FROM session_classification WHERE session_id=? AND source_channel='app' AND purpose='user_chat'"
-    ).get(context.sessionId)
+    ).get(sessionId)
     if (app) {
-      const automatic = resource.startsWith('memory-extraction:')
-        ? Array.isArray(data?.candidates) && resource === `memory-extraction:${data.jobId}`
-        : data?.action === 'remember_memory' || data?.action === 'update_memory'
-      if (automatic && this.automaticMemory()) request.state = 'allowed'
+      if (this.automaticWrite(resource, data) && this.automaticMemory()) request.state = 'allowed'
+      return
     }
+    if (deviceRestart(request) || (memory && data?.action === 'forget_memory')) return
+    if (capability === 'contact.qq' && resource === 'qq-friend-file') return
+    if (this.channelAllows(request, qqChannel, externalVoice)) request.state = 'allowed'
+  }
+
+  private channelAllows(request: PermissionRequest, qqChannel: boolean, externalVoice: boolean) {
+    const { capability, sessionId, turnId } = request
+    if (qqChannel) return this.modeStore.allowsQq(sessionId, capability, turnId)
     // An external microphone cannot inherit desktop takeover. Keep explicit session grants.
-    if (!app && !deviceRestart(request) && !(memory && data?.action === 'forget_memory') &&
-      !(capability === 'contact.qq' && resource === 'qq-friend-file') && (qqChannel ? this.modeStore.allowsQq(context.sessionId, capability, context.turnId)
-      : (!externalVoice && this.modeStore.allows(capability)) || this.repository.granted(request))) request.state = 'allowed'
+    return (!externalVoice && this.modeStore.allows(capability)) || this.repository.granted(request)
+  }
+
+  private async requestWithIdNow(context: PermissionContext, capability: string, resource: string,
+    details: JsonValue, qqChannel: boolean, externalVoice = false): Promise<string> {
+    const request: PermissionRequest = { id: randomUUID(), sessionId: context.sessionId, turnId: context.turnId,
+      operationId: `${context.turnId}:${context.callId}`, capability, resource, details, state: 'pending', createdAt: Date.now() }
+    this.applyGrants(request, qqChannel, externalVoice)
     const event = this.repository.insert(request)
     if (request.state === 'allowed') { this.repository.events.publish(event); context.assertCurrent?.(); return request.id }
     if (!this.interactiveApprovalAvailable(context.sessionId)) {
@@ -154,7 +169,7 @@ export class PermissionService {
     return this.modeStore.setQqMode(botQq, contactQq, mode, groupQq, expected)
   }
 
-  list(sessionId?: string): PermissionRequest[] { return this.repository.list(sessionId) }
+  list(sessionId?: string, pendingOnly = false): PermissionRequest[] { return this.repository.list(sessionId, pendingOnly) }
 
   resolve(id: string, allowed: boolean, deniedState = 'denied', persistGrant = false, message: string | null = null): void {
     const request = this.find(id)

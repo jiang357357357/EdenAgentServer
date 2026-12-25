@@ -1,4 +1,5 @@
 import type { JsonValue } from '@eden/api'
+import { outputLimitMessage } from '@eden/runtime-pi'
 import type { SessionInput } from '../contracts.ts'
 
 function metadataRecord(value: JsonValue | undefined): Record<string, JsonValue> {
@@ -28,6 +29,7 @@ export function turnRecallQuery(input: SessionInput): string {
 export function runtimeStopReason(response: unknown): string | undefined {
   const value = typeof response === 'object' && response !== null && !Array.isArray(response)
     ? response as Record<string, unknown> : {}
+  if (value.stopReason === 'length') return outputLimitMessage
   return value.stopReason === 'error' || value.stopReason === 'aborted'
     ? String(value.errorMessage ?? value.stopReason) : undefined
 }

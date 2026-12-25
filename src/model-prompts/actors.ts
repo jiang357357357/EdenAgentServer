@@ -5,7 +5,11 @@ import { ATTACHMENT_INPUT_CONTEXT_PREFIX } from './runtime-context.ts'
 
 export { SESSION_SYSTEM_RULES as ACTOR_SYSTEM_RULES } from './session.ts'
 
-const ACTOR_TURN_PREFIX = '你正在参与多人会话。正文直接开始说话，不用姓名报幕。自然承接前序公开回复。\n\n请参考以下导演计划和近期对话：\n\n'
+const LEGACY_TURN_PREFIX = '你正在参与多人会话。正文直接开始说话，不用姓名报幕。自然承接前序公开回复。\n\n请参考以下导演计划和近期对话：\n\n'
+const ACTOR_TURN_PREFIX = '你正在参与多人会话。以自己的身份自然接话，避免重复已经完成的工作。正文直接开始说话，不用姓名报幕。\n\n'
+function turnPrefix(content: string) {
+  return [ACTOR_TURN_PREFIX, LEGACY_TURN_PREFIX].find(prefix => content.startsWith(prefix))
+}
 const erasedConfidence = /("confidence"\s*:\s*)(?:0\.)?\[(?:宿主标识已隐藏|已隐藏宿主内部标识)\]/g
 const confidenceSentinel = 'eden.actor.legacy-confidence'
 const sceneIdentity = directorSceneSchema.omit({ confidence: true })
@@ -30,7 +34,7 @@ export function projectActorTurnHistory(content: string, project: (history: Json
 
 /** The wrapper and director schema belong to the host; redact only the decoded payload. */
 export function projectActorTurnContent(content: string, project: (value: Record<string, JsonValue>) => JsonValue): string {
-  if (!content.startsWith(ACTOR_TURN_PREFIX)) return content
+  if (!turnPrefix(content)) return content
   const { json, suffix } = actorTurnSource(content)
   const value = parseActorTurn(json)
   const confidence = jsonObject(value.scene)?.confidence
@@ -38,12 +42,12 @@ export function projectActorTurnContent(content: string, project: (value: Record
   const next = jsonObject(projected), scene = jsonObject(next?.scene)
   const protectedValue = scene && typeof confidence === 'number' && scene.confidence !== confidence
     ? { ...next, scene: { ...scene, confidence } } : projected
-  return JSON.stringify(protectedValue) === JSON.stringify(value) ? content : ACTOR_TURN_PREFIX + JSON.stringify(protectedValue) + suffix
+  return JSON.stringify(protectedValue) === JSON.stringify(value) ? content : turnPrefix(content)! + JSON.stringify(protectedValue) + suffix
 }
 
 /** Match the known corrupt numeric field and restore only that token. */
 export function repairActorTurnConfidence(content: string, resolve: (evidence: ActorTurnEvidence) => number | undefined): string {
-  if (!content.startsWith(ACTOR_TURN_PREFIX)) return content
+  if (!turnPrefix(content)) return content
   const { json, suffix } = actorTurnSource(content)
   const matches = [...json.matchAll(erasedConfidence)]
   if (!matches.length) return content
@@ -58,11 +62,11 @@ export function repairActorTurnConfidence(content: string, resolve: (evidence: A
     throw new Error('导演上下文置信度损坏，缺少唯一匹配的导演记录')
   if (matches[0]![0].slice(matches[0]![1]!.length).startsWith('0.') && (original <= 0 || original >= 1))
     throw new Error('导演记录与损坏的置信度小数字面量不一致')
-  return ACTOR_TURN_PREFIX + json.replace(erasedConfidence, (_, prefix: string) => prefix + JSON.stringify(original)) + suffix
+  return turnPrefix(content)! + json.replace(erasedConfidence, (_, prefix: string) => prefix + JSON.stringify(original)) + suffix
 }
 
 function actorTurnSource(content: string) {
-  const source = content.slice(ACTOR_TURN_PREFIX.length)
+  const source = content.slice(turnPrefix(content)!.length)
   // Host JSON escapes user newlines. Only the separately appended attachment
   // wrapper contains this literal separator outside that JSON value.
   const boundary = source.indexOf('\n\n' + ATTACHMENT_INPUT_CONTEXT_PREFIX)

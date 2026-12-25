@@ -59,3 +59,45 @@ test('restart holds unstarted user input while leaving scheduled job input to it
     assert.equal(database.connection.prepare('SELECT state FROM inputs WHERE id=?').get(user.inputId)?.state, 'held')
   } finally { database.close() }
 })
+
+test('batching cannot cross channels, configuration, tasks, attachments or the quiet interval', () => {
+  const db = new EdenDatabase(':memory:', 'local')
+  const sessions = new SessionRepository(db, 'local')
+  const inputs = new InputRepository(db, sessions.events)
+  const metadata = { companion: { actors: [] }, environment: 'initial' }
+  try {
+    for (const change of [{ environment: 'changed' }, { job: { kind: 'test' } }, { attachments: [{}] },
+      { sourceChannel: 'qq' }, { sourceChannel: 'core_call' }, { inputContext: {} }, {}]) {
+      const id = sessions.create('separate').id
+      const first = inputs.enqueue(id, 'first', 'a', metadata)
+      const second = inputs.enqueue(id, 'second', 'b', { ...metadata, ...change })
+      if (!Object.keys(change).length) db.connection.prepare('UPDATE inputs SET created_at=created_at+2000 WHERE id=?').run(second.inputId)
+      assert.equal(inputs.claim(id, undefined, true)?.id, first.inputId)
+      assert.equal(inputs.claim(id, undefined, true)?.id, second.inputId)
+    }
+  } finally { db.close() }
+})
+
+test('batch claim rolls back all fragments on storage failure and preserves idempotency', () => {
+  const db = new EdenDatabase(':memory:', 'local')
+  const sessions = new SessionRepository(db, 'local')
+  const id = sessions.create('batch').id
+  const inputs = new InputRepository(db, sessions.events)
+  const metadata = { companion: { actors: [] } }
+  try {
+    const first = inputs.enqueue(id, 'first', 'a', metadata)
+    const second = inputs.enqueue(id, 'second', 'b', metadata)
+    const published: string[] = []
+    sessions.events.subscribe(event => published.push(event.kind))
+    db.connection.exec("CREATE TRIGGER fail_batch BEFORE INSERT ON events WHEN NEW.kind='turn.completed' BEGIN SELECT RAISE(ABORT, 'disk simulation'); END")
+    assert.throws(() => inputs.claim(id, undefined, true), /disk simulation/)
+    assert.equal(inputs.queuedMessages(id).length, 2)
+    assert.deepEqual(published, [])
+    db.connection.exec('DROP TRIGGER fail_batch')
+    const claimed = inputs.claim(id, undefined, true)
+    assert.equal(claimed?.id, second.inputId)
+    assert.deepEqual(claimed?.batchPrefix, ['first'])
+    assert.equal(inputs.enqueue(id, 'first', 'a', metadata).inputId, first.inputId)
+    assert.deepEqual(published, ['turn.started', 'agent.message_end', 'turn.completed', 'turn.started'])
+  } finally { db.close() }
+})

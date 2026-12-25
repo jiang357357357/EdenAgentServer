@@ -3,7 +3,8 @@ import { modelSelectionTargetSchema, permissionModeSchema, sessionTitleSchema } 
 import { MonClient, MonHttpError, MonServiceCredentials, type MonServiceIdentity } from '@eden/integrations'
 import { z } from 'zod'
 import type { AccountRuntimes } from '../../bootstrap/account-runtimes.ts'
-import { assistantCatalog, assistantParticipant, assistantSummary, parseCoreAssistant, resolveAssistantTarget } from '../../modules/mon/index.ts'
+import { serviceCredentials, accountKey, type IdentityStore } from '../../modules/accounts/index.ts'
+import { NativeCatalog, assistantCatalog, assistantParticipant, assistantSummary, parseCoreAssistant, resolveAssistantTarget } from '../../modules/mon/index.ts'
 import type { SessionService, SessionSummary } from '../../modules/sessions/index.ts'
 import { BodyError } from './blob-body.ts'
 import { record } from './mobile-messages.ts'
@@ -111,8 +112,8 @@ function modelControl({ sessions, mon }: Runtime['services'], id: string,
 export class MobileControls {
   private readonly credentials: MonServiceCredentials
   private readonly creations = new Map<string, { characterId: string | undefined; task: Promise<ReturnType<typeof mobileSessionSummary>> }>()
-  constructor(private readonly identity: MonServiceIdentity) {
-    this.credentials = new MonServiceCredentials(identity, new AbortController().signal)
+  constructor(private readonly identity: MonServiceIdentity, private readonly store?:IdentityStore) {
+    this.credentials = serviceCredentials(identity, new AbortController().signal,store)
   }
 
   async handle(runtime: Runtime, userId: string, sessionId: string | undefined, request: Control) {
@@ -128,7 +129,10 @@ export class MobileControls {
     }
     const signal = AbortSignal.timeout(24_000)
     const connection = { coreBaseUrl: this.identity.coreBaseUrl, coreToken: await this.credentials.token(signal), serviceCredential: true } as const
-    const client = new MonClient(connection.coreBaseUrl, connection.coreToken)
+    const coreBaseUrl = connection.coreBaseUrl
+    const client = this.store
+      ? new NativeCatalog(this.store,{userId,coreBaseUrl,key:accountKey(coreBaseUrl,userId)},connection.coreToken,this.credentials)
+      : new MonClient(coreBaseUrl,connection.coreToken)
     switch (request.action) {
       case 'assistants':
         return dutyRoster(client, signal)

@@ -1,0 +1,4931 @@
+{
+  "fields": [
+    {
+      "name": "ai_name",
+      "type": "text",
+      "label": "AI实体名字",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "placeholder": "我的AI助手",
+      "default_value": ""
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ]
+    },
+    {
+      "name": "ai_model",
+      "type": "select_or_input",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "select_or_input",
+      "options": [],
+      "help_text": "可从推荐模型中选择，也可手动输入"
+    },
+    {
+      "name": "is_multimodal",
+      "type": "switch",
+      "label": "多模态模型",
+      "required": false,
+      "width": 6,
+      "group": "basic",
+      "default_value": false,
+      "help_text": "由用户手动指定；开启后表示该模型支持图片等多模态输入。"
+    },
+    {
+      "name": "api_key",
+      "type": "password",
+      "label": "API密钥",
+      "required": true,
+      "width": 6,
+      "group": "api",
+      "placeholder": "sk-...",
+      "default_value": ""
+    },
+    {
+      "name": "api_endpoint",
+      "type": "url",
+      "label": "API端点",
+      "required": true,
+      "width": 6,
+      "group": "api",
+      "render_mode": "readonly"
+    },
+    {
+      "name": "status",
+      "type": "select",
+      "label": "状态",
+      "required": false,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "active",
+          "label": "活跃"
+        },
+        {
+          "value": "paused",
+          "label": "暂停"
+        },
+        {
+          "value": "completed",
+          "label": "已完成"
+        },
+        {
+          "value": "error",
+          "label": "错误"
+        }
+      ]
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "openai"
+    },
+    {
+      "name": "ai_model",
+      "type": "select_or_input",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "select_or_input",
+      "options": [
+        {
+          "value": "gpt-3.5-turbo",
+          "label": "gpt-3.5-turbo"
+        },
+        {
+          "value": "gpt-4",
+          "label": "gpt-4"
+        },
+        {
+          "value": "gpt-4-turbo",
+          "label": "gpt-4-turbo"
+        }
+      ],
+      "help_text": "可从推荐模型中选择；如前端支持，也可扩展为允许手动输入。",
+      "default_value": "gpt-3.5-turbo"
+    },
+    {
+      "name": "temperature",
+      "type": "float",
+      "label": "温度",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 0.7,
+      "help_text": "控制回复随机性；日常推荐：0.7，严谨任务推荐：0.2-0.5。",
+      "min": 0,
+      "max": 2,
+      "step": 0.1
+    },
+    {
+      "name": "max_tokens",
+      "type": "integer",
+      "label": "最大输出（暂时关闭）",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": "",
+      "help_text": "暂时关闭：推理模型会占用输出预算，固定上限过小时可能在正文或结构化结果生成前截断。当前 OpenAI 兼容请求不再发送 max_tokens，由模型提供方管理输出长度；协议强制要求该字段的供应商仅保留内部兼容值。",
+      "min": 1,
+      "max": 100000,
+      "step": 1,
+      "disabled": true,
+      "placeholder": "系统按任务管理"
+    },
+    {
+      "name": "top_p",
+      "type": "float",
+      "label": "Top P",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 1.0,
+      "help_text": "控制采样范围；日常推荐：1，通常不要和温度一起大幅调整。",
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    {
+      "name": "frequency_penalty",
+      "type": "float",
+      "label": "频率惩罚",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 0.0,
+      "help_text": "降低重复用词；日常推荐：0，需要减少复读可调到 0.2-0.8。",
+      "min": -2.0,
+      "max": 2.0,
+      "step": 0.1
+    },
+    {
+      "name": "presence_penalty",
+      "type": "float",
+      "label": "存在惩罚",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 0.0,
+      "help_text": "鼓励引入新话题；日常推荐：0，创意发散可调到 0.2-0.8。",
+      "min": -2.0,
+      "max": 2.0,
+      "step": 0.1
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "anthropic"
+    },
+    {
+      "name": "ai_model",
+      "type": "select_or_input",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "select_or_input",
+      "options": [
+        {
+          "value": "claude-3-opus",
+          "label": "claude-3-opus"
+        },
+        {
+          "value": "claude-3-sonnet",
+          "label": "claude-3-sonnet"
+        }
+      ],
+      "help_text": "可从推荐模型中选择；如前端支持，也可扩展为允许手动输入。",
+      "default_value": "claude-3-opus"
+    },
+    {
+      "name": "temperature",
+      "type": "float",
+      "label": "温度",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 0.7,
+      "help_text": "控制回复随机性；日常推荐：0.7，严谨任务推荐：0.2-0.5。",
+      "min": 0,
+      "max": 1,
+      "step": 0.1
+    },
+    {
+      "name": "max_tokens",
+      "type": "integer",
+      "label": "最大输出（暂时关闭）",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": "",
+      "help_text": "暂时关闭：推理模型会占用输出预算，固定上限过小时可能在正文或结构化结果生成前截断。当前 OpenAI 兼容请求不再发送 max_tokens，由模型提供方管理输出长度；协议强制要求该字段的供应商仅保留内部兼容值。",
+      "min": 1,
+      "max": 200000,
+      "step": 1,
+      "disabled": true,
+      "placeholder": "系统按任务管理"
+    },
+    {
+      "name": "top_k",
+      "type": "float",
+      "label": "Top-K 采样",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 0,
+      "help_text": "限制候选词数量；日常推荐：不改，数值越小越保守。",
+      "min": 0,
+      "max": 500,
+      "step": 1
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "deepseek"
+    },
+    {
+      "name": "ai_model",
+      "type": "select_or_input",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "select_or_input",
+      "options": [
+        {
+          "value": "deepseek-v4-flash",
+          "label": "deepseek-v4-flash"
+        },
+        {
+          "value": "deepseek-v4-pro",
+          "label": "deepseek-v4-pro"
+        }
+      ],
+      "help_text": "可从推荐模型中选择；如前端支持，也可扩展为允许手动输入。",
+      "default_value": "deepseek-v4-flash"
+    },
+    {
+      "name": "thinking_enabled",
+      "type": "switch",
+      "label": "模型思考",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": true,
+      "help_text": "控制模型原生思考通道；开启后，供应商可通过 reasoning_content 返回思考内容。"
+    },
+    {
+      "name": "reasoning_effort",
+      "type": "select",
+      "label": "推理强度",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": "high",
+      "help_text": "DeepSeek V4 Flash 支持低/高/最大；V4 Pro 当前主要支持高/最大。",
+      "options": [
+        {
+          "value": "low",
+          "label": "低"
+        },
+        {
+          "value": "high",
+          "label": "高"
+        },
+        {
+          "value": "max",
+          "label": "最大"
+        }
+      ],
+      "visible_when": {
+        "field": "thinking_enabled",
+        "equals": true
+      }
+    },
+    {
+      "name": "temperature",
+      "type": "float",
+      "label": "温度",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 1.0,
+      "help_text": "控制回复随机性；日常推荐：0.7，严谨任务推荐：0.2-0.5。",
+      "min": 0,
+      "max": 2,
+      "step": 0.1
+    },
+    {
+      "name": "max_tokens",
+      "type": "integer",
+      "label": "最大输出",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": "",
+      "help_text": "限制单次回复长度；日常推荐：2000，长文任务可调高。",
+      "min": 1,
+      "max": 393216,
+      "step": 1
+    },
+    {
+      "name": "response_format",
+      "type": "select",
+      "label": "响应格式",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": "",
+      "help_text": "控制输出格式；日常推荐：默认文本，需要结构化数据时选 JSON 对象。",
+      "options": [
+        {
+          "value": "",
+          "label": "默认文本"
+        },
+        {
+          "value": "json_object",
+          "label": "JSON 对象"
+        }
+      ],
+      "param_value_map": {
+        "json_object": {
+          "type": "json_object"
+        }
+      }
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "opencode_go"
+    },
+    {
+      "name": "ai_model",
+      "type": "select_or_input",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "select_or_input",
+      "options": [
+        {
+          "value": "deepseek-v4-flash",
+          "label": "deepseek-v4-flash"
+        },
+        {
+          "value": "deepseek-v4-pro",
+          "label": "deepseek-v4-pro"
+        },
+        {
+          "value": "glm-5.2",
+          "label": "glm-5.2"
+        },
+        {
+          "value": "glm-5.1",
+          "label": "glm-5.1"
+        },
+        {
+          "value": "kimi-k2.7-code",
+          "label": "kimi-k2.7-code"
+        },
+        {
+          "value": "kimi-k2.7",
+          "label": "kimi-k2.7"
+        },
+        {
+          "value": "kimi-k2.6",
+          "label": "kimi-k2.6"
+        },
+        {
+          "value": "mimo-v2.5",
+          "label": "mimo-v2.5"
+        },
+        {
+          "value": "mimo-v2.5-pro",
+          "label": "mimo-v2.5-pro"
+        },
+        {
+          "value": "minimax-m3",
+          "label": "minimax-m3"
+        },
+        {
+          "value": "minimax-m2.7",
+          "label": "minimax-m2.7"
+        },
+        {
+          "value": "minimax-m2.5",
+          "label": "minimax-m2.5"
+        },
+        {
+          "value": "qwen3.7-max",
+          "label": "qwen3.7-max"
+        },
+        {
+          "value": "qwen3.7-plus",
+          "label": "qwen3.7-plus"
+        },
+        {
+          "value": "qwen3.6-plus",
+          "label": "qwen3.6-plus"
+        }
+      ],
+      "help_text": "可从推荐模型中选择；如前端支持，也可扩展为允许手动输入。",
+      "default_value": "deepseek-v4-flash"
+    },
+    {
+      "name": "thinking_enabled",
+      "type": "switch",
+      "label": "模型思考",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": false,
+      "help_text": "控制模型原生思考通道；开启后，供应商可通过 reasoning_content 返回思考内容。"
+    },
+    {
+      "name": "reasoning_effort",
+      "type": "select",
+      "label": "推理强度",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": "medium",
+      "help_text": "仅在模型思考开启时生效；供应商不支持强度控制时会使用其默认级别。",
+      "options": [
+        {
+          "value": "low",
+          "label": "低"
+        },
+        {
+          "value": "medium",
+          "label": "中"
+        },
+        {
+          "value": "high",
+          "label": "高"
+        }
+      ],
+      "visible_when": {
+        "field": "thinking_enabled",
+        "equals": true
+      }
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "xiaomi"
+    },
+    {
+      "name": "ai_model",
+      "type": "select_or_input",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "select_or_input",
+      "options": [
+        {
+          "value": "mimo-v2.5",
+          "label": "mimo-v2.5"
+        },
+        {
+          "value": "mimo-v2.5-pro",
+          "label": "mimo-v2.5-pro"
+        }
+      ],
+      "help_text": "可从推荐模型中选择；如前端支持，也可扩展为允许手动输入。",
+      "default_value": "mimo-v2.5"
+    },
+    {
+      "name": "temperature",
+      "type": "float",
+      "label": "温度",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 1.0,
+      "help_text": "控制回复随机性；日常推荐：0.7，严谨任务推荐：0.2-0.5。",
+      "min": 0,
+      "max": 1.5,
+      "step": 0.1
+    },
+    {
+      "name": "max_tokens",
+      "type": "integer",
+      "label": "最大输出",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": "",
+      "help_text": "限制单次回复长度；日常推荐：2000，长文任务可调高。",
+      "min": 1,
+      "max": 131072,
+      "step": 1
+    },
+    {
+      "name": "top_p",
+      "type": "float",
+      "label": "Top P",
+      "required": false,
+      "width": 6,
+      "group": "params",
+      "param_target": "default_params",
+      "default_value": 0.95,
+      "help_text": "控制采样范围；日常推荐：1，通常不要和温度一起大幅调整。",
+      "min": 0.01,
+      "max": 1.0,
+      "step": 0.01
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "monsystem"
+    },
+    {
+      "name": "ai_model",
+      "type": "text",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "text",
+      "options": [],
+      "help_text": "当前服务商为自定义接入，请手动填写模型标识。",
+      "placeholder": "请输入自定义模型标识"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "xai"
+    },
+    {
+      "name": "ai_model",
+      "type": "select_or_input",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "select_or_input",
+      "options": [
+        {
+          "value": "grok-beta",
+          "label": "grok-beta"
+        },
+        {
+          "value": "grok-vision-beta",
+          "label": "grok-vision-beta"
+        }
+      ],
+      "help_text": "可从推荐模型中选择；如前端支持，也可扩展为允许手动输入。",
+      "default_value": "grok-beta"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "custom"
+    },
+    {
+      "name": "ai_model",
+      "type": "select_or_input",
+      "label": "AI模型",
+      "required": true,
+      "width": 12,
+      "group": "basic",
+      "render_mode": "text",
+      "options": [],
+      "help_text": "当前服务商未提供预设模型列表，请手动填写。"
+    },
+    {
+      "name": "reasoning_levels",
+      "label": "支持的推理档位",
+      "type": "text",
+      "required": false,
+      "width": 12,
+      "group": "params",
+      "param_target": "default_params",
+      "placeholder": "留空自动识别，例如 R, SR, SSR",
+      "help_text": "可填 U、R、SR、SSR、UR、X 或对应接口参数，用逗号分隔。填 none 隐藏滑条。"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "供应商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "render_mode": "field",
+      "options": [
+        {
+          "value": "openai",
+          "label": "OpenAI"
+        },
+        {
+          "value": "anthropic",
+          "label": "Anthropic"
+        },
+        {
+          "value": "deepseek",
+          "label": "DeepSeek"
+        },
+        {
+          "value": "opencode_go",
+          "label": "OpenCode Go"
+        },
+        {
+          "value": "xiaomi",
+          "label": "Xiaomi MiMo"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        },
+        {
+          "value": "xai",
+          "label": "xAI (Grok)"
+        }
+      ],
+      "default_value": "unknown"
+    },
+    {
+      "name": "config_name",
+      "type": "text",
+      "label": "配置名称",
+      "required": true,
+      "placeholder": "默认配置",
+      "width": 6,
+      "group": "basic",
+      "help_text": "配置的名称标识"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "TTS厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "mongsv",
+          "label": "GSV"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择TTS服务厂商"
+    },
+    {
+      "name": "service_url",
+      "type": "url",
+      "label": "TTS服务地址",
+      "required": true,
+      "placeholder": "http://localhost:40302",
+      "width": 12,
+      "group": "service",
+      "help_text": "TTS服务的完整URL（包含端口号）。GSV默认: http://localhost:40302, GPTSoVITS默认: http://localhost:9880"
+    },
+    {
+      "name": "version",
+      "type": "text",
+      "label": "协议版本",
+      "required": false,
+      "placeholder": "v2ProPlus",
+      "width": 4,
+      "group": "service",
+      "help_text": "厂商API版本（如 v2ProPlus）"
+    },
+    {
+      "name": "world",
+      "type": "text",
+      "label": "世界/作品",
+      "required": false,
+      "placeholder": "Default",
+      "width": 4,
+      "group": "service",
+      "help_text": "GSV专用：角色所属世界（如 Default, Arknights）"
+    },
+    {
+      "name": "default_role",
+      "type": "text",
+      "label": "默认TTS角色",
+      "required": true,
+      "placeholder": "特蕾西娅",
+      "width": 4,
+      "group": "defaults",
+      "help_text": "用户偏好的默认TTS角色"
+    },
+    {
+      "name": "default_emotion",
+      "type": "select",
+      "label": "默认TTS情感",
+      "required": true,
+      "width": 4,
+      "group": "defaults",
+      "options": [
+        {
+          "value": "温柔",
+          "label": "温柔"
+        },
+        {
+          "value": "平常",
+          "label": "平常"
+        },
+        {
+          "value": "开心",
+          "label": "开心"
+        },
+        {
+          "value": "悲伤",
+          "label": "悲伤"
+        },
+        {
+          "value": "生气",
+          "label": "生气"
+        }
+      ],
+      "help_text": "用户偏好的默认情感"
+    },
+    {
+      "name": "text_language",
+      "type": "select",
+      "label": "文本语言",
+      "required": true,
+      "width": 4,
+      "group": "defaults",
+      "options": [
+        {
+          "value": "中文",
+          "label": "中文"
+        },
+        {
+          "value": "英文",
+          "label": "英文"
+        },
+        {
+          "value": "日文",
+          "label": "日文"
+        },
+        {
+          "value": "粤语",
+          "label": "粤语"
+        },
+        {
+          "value": "韩文",
+          "label": "韩文"
+        },
+        {
+          "value": "中英混合",
+          "label": "中英混合"
+        },
+        {
+          "value": "日英混合",
+          "label": "日英混合"
+        },
+        {
+          "value": "粤英混合",
+          "label": "粤英混合"
+        },
+        {
+          "value": "韩英混合",
+          "label": "韩英混合"
+        },
+        {
+          "value": "多语种混合",
+          "label": "多语种混合"
+        },
+        {
+          "value": "多语种混合(粤语)",
+          "label": "多语种混合(粤语)"
+        }
+      ],
+      "help_text": "合成文本语言枚举"
+    },
+    {
+      "name": "default_speed",
+      "type": "number",
+      "label": "默认TTS语速",
+      "required": true,
+      "placeholder": "1.0",
+      "default_value": 1.0,
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.01,
+      "width": 12,
+      "group": "defaults",
+      "help_text": "用户偏好的默认语速（0.5-2.0）"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "TTS厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "mongsv",
+          "label": "GSV"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择TTS服务厂商",
+      "default_value": "mongsv"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "TTS厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "mongsv",
+          "label": "GSV"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择TTS服务厂商",
+      "default_value": "monsystem"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "TTS厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "mongsv",
+          "label": "GSV"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择TTS服务厂商",
+      "default_value": "custom"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "TTS厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "mongsv",
+          "label": "GSV"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择TTS服务厂商",
+      "default_value": "unknown"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "STT厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "gsv",
+          "label": "GSV"
+        },
+        {
+          "value": "gradio",
+          "label": "Gradio (Whisper)"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择STT服务厂商"
+    },
+    {
+      "name": "service_url",
+      "type": "url",
+      "label": "STT服务地址",
+      "required": true,
+      "placeholder": "http://localhost:40302",
+      "width": 12,
+      "group": "service",
+      "help_text": "GSV ASR服务基础URL。默认: http://localhost:40302"
+    },
+    {
+      "name": "default_language",
+      "type": "select",
+      "label": "默认语言",
+      "required": true,
+      "width": 6,
+      "group": "defaults",
+      "options": [
+        {
+          "value": "auto",
+          "label": "自动检测"
+        },
+        {
+          "value": "zh",
+          "label": "中文"
+        },
+        {
+          "value": "en",
+          "label": "英文"
+        },
+        {
+          "value": "ja",
+          "label": "日文"
+        },
+        {
+          "value": "ko",
+          "label": "韩文"
+        }
+      ],
+      "help_text": "默认转录语言"
+    },
+    {
+      "name": "timeout",
+      "type": "number",
+      "label": "超时时间(秒)",
+      "required": true,
+      "placeholder": "30",
+      "default_value": 30,
+      "min": 1,
+      "max": 300,
+      "step": 1,
+      "width": 3,
+      "group": "defaults",
+      "help_text": "请求超时时间（1-300秒）"
+    },
+    {
+      "name": "retry_count",
+      "type": "number",
+      "label": "重试次数",
+      "required": true,
+      "placeholder": "3",
+      "default_value": 3,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "width": 3,
+      "group": "defaults",
+      "help_text": "失败重试次数（0-10次）"
+    },
+    {
+      "name": "model_type",
+      "type": "text",
+      "label": "模型类型",
+      "required": true,
+      "default_value": "funasr",
+      "width": 4,
+      "group": "model",
+      "param_target": "vendor_params",
+      "param_key": "model_type",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "GSV 实时与文件转录使用的 ASR 模型类型"
+    },
+    {
+      "name": "model_size",
+      "type": "text",
+      "label": "模型规格",
+      "required": true,
+      "default_value": "large",
+      "width": 4,
+      "group": "model",
+      "param_target": "vendor_params",
+      "param_key": "model_size",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "GSV 使用的模型大小或模型标识"
+    },
+    {
+      "name": "precision",
+      "type": "select",
+      "label": "推理精度",
+      "required": true,
+      "default_value": "float32",
+      "width": 4,
+      "group": "model",
+      "options": [
+        {
+          "value": "float32",
+          "label": "Float32"
+        },
+        {
+          "value": "float16",
+          "label": "Float16"
+        },
+        {
+          "value": "int8",
+          "label": "Int8"
+        }
+      ],
+      "param_target": "vendor_params",
+      "param_key": "precision",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "GSV 模型的推理精度"
+    },
+    {
+      "name": "end_silence_ms",
+      "type": "integer",
+      "label": "句尾静音时间(ms)",
+      "required": true,
+      "default_value": 1200,
+      "min": 300,
+      "max": 5000,
+      "step": 100,
+      "width": 6,
+      "group": "realtime",
+      "param_target": "vendor_params",
+      "param_key": "realtime_vad.end_silence_ms",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "连续静音达到该时长后，将当前语音判定为一句话"
+    },
+    {
+      "name": "session_end_silence_ms",
+      "type": "integer",
+      "label": "整段结束静音时间(ms)",
+      "required": true,
+      "default_value": 3000,
+      "min": 1000,
+      "max": 15000,
+      "step": 250,
+      "width": 6,
+      "group": "realtime",
+      "param_target": "vendor_params",
+      "param_key": "realtime_vad.session_end_silence_ms",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "一句稳定转写后继续静音达到该时长，判定整段输入完成"
+    },
+    {
+      "name": "auto_finish",
+      "type": "boolean",
+      "label": "自动完成转写",
+      "required": false,
+      "default_value": true,
+      "width": 6,
+      "group": "realtime",
+      "param_target": "vendor_params",
+      "param_key": "realtime_vad.auto_finish",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "达到整段结束静音时间后自动停止录音并完成转写"
+    },
+    {
+      "name": "auto_send",
+      "type": "boolean",
+      "label": "完成后自动发送",
+      "required": false,
+      "default_value": false,
+      "width": 6,
+      "group": "realtime",
+      "param_target": "vendor_params",
+      "param_key": "realtime_vad.auto_send",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "自动完成整段转写后，直接把文字发送给当前助手"
+    },
+    {
+      "name": "min_speech_duration_ms",
+      "type": "integer",
+      "label": "最短有效语音(ms)",
+      "required": true,
+      "default_value": 250,
+      "min": 100,
+      "max": 2000,
+      "step": 50,
+      "width": 6,
+      "group": "realtime",
+      "param_target": "vendor_params",
+      "param_key": "realtime_vad.min_speech_duration_ms",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "短于该时长的声音不会作为有效说话片段"
+    },
+    {
+      "name": "speech_noise_threshold",
+      "type": "float",
+      "label": "语音噪声阈值",
+      "required": true,
+      "default_value": 0.6,
+      "min": 0.1,
+      "max": 1.0,
+      "step": 0.05,
+      "width": 6,
+      "group": "realtime",
+      "param_target": "vendor_params",
+      "param_key": "realtime_vad.speech_noise_threshold",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "提高可减少噪声误触发，过高可能漏掉较轻的说话声"
+    },
+    {
+      "name": "preroll_ms",
+      "type": "integer",
+      "label": "前置音频保留(ms)",
+      "required": true,
+      "default_value": 1200,
+      "min": 0,
+      "max": 3000,
+      "step": 100,
+      "width": 6,
+      "group": "realtime",
+      "param_target": "vendor_params",
+      "param_key": "realtime_vad.preroll_ms",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "保留检测到说话前的音频，避免吞掉句首内容"
+    },
+    {
+      "name": "chunk_ms",
+      "type": "integer",
+      "label": "检测分块时长(ms)",
+      "required": true,
+      "default_value": 200,
+      "min": 100,
+      "max": 1000,
+      "step": 50,
+      "width": 6,
+      "group": "realtime",
+      "param_target": "vendor_params",
+      "param_key": "realtime_vad.chunk_ms",
+      "visible_when": {
+        "field": "vendor",
+        "equals": "gsv"
+      },
+      "help_text": "VAD 每次分析的音频块时长，越小响应越快但开销更高"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "STT厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "gsv",
+          "label": "GSV"
+        },
+        {
+          "value": "gradio",
+          "label": "Gradio (Whisper)"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择STT服务厂商",
+      "default_value": "gsv"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "STT厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "gsv",
+          "label": "GSV"
+        },
+        {
+          "value": "gradio",
+          "label": "Gradio (Whisper)"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择STT服务厂商",
+      "default_value": "gradio"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "STT厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "gsv",
+          "label": "GSV"
+        },
+        {
+          "value": "gradio",
+          "label": "Gradio (Whisper)"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择STT服务厂商",
+      "default_value": "monsystem"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "STT厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "gsv",
+          "label": "GSV"
+        },
+        {
+          "value": "gradio",
+          "label": "Gradio (Whisper)"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择STT服务厂商",
+      "default_value": "custom"
+    },
+    {
+      "name": "vendor",
+      "type": "select",
+      "label": "STT厂商",
+      "required": true,
+      "width": 6,
+      "group": "basic",
+      "options": [
+        {
+          "value": "gsv",
+          "label": "GSV"
+        },
+        {
+          "value": "gradio",
+          "label": "Gradio (Whisper)"
+        },
+        {
+          "value": "monsystem",
+          "label": "自定义"
+        }
+      ],
+      "help_text": "选择STT服务厂商",
+      "default_value": "unknown"
+    }
+  ],
+  "services": {
+    "ai": {
+      "vendors": {
+        "openai": {
+          "name": "OpenAI",
+          "supported": true,
+          "icon": "openai",
+          "models": [
+            "gpt-3.5-turbo",
+            "gpt-4",
+            "gpt-4-turbo"
+          ]
+        },
+        "anthropic": {
+          "name": "Anthropic",
+          "supported": true,
+          "icon": "anthropic",
+          "models": [
+            "claude-3-opus",
+            "claude-3-sonnet"
+          ]
+        },
+        "deepseek": {
+          "name": "DeepSeek",
+          "supported": true,
+          "icon": "deepseek",
+          "models": [
+            "deepseek-v4-flash",
+            "deepseek-v4-pro"
+          ]
+        },
+        "opencode_go": {
+          "name": "OpenCode Go",
+          "supported": true,
+          "icon": "opencode_go",
+          "models": [
+            "deepseek-v4-flash",
+            "deepseek-v4-pro",
+            "glm-5.2",
+            "glm-5.1",
+            "kimi-k2.7-code",
+            "kimi-k2.7",
+            "kimi-k2.6",
+            "mimo-v2.5",
+            "mimo-v2.5-pro",
+            "minimax-m3",
+            "minimax-m2.7",
+            "minimax-m2.5",
+            "qwen3.7-max",
+            "qwen3.7-plus",
+            "qwen3.6-plus"
+          ]
+        },
+        "xiaomi": {
+          "name": "Xiaomi MiMo",
+          "supported": true,
+          "icon": "xiaomi",
+          "models": [
+            "mimo-v2.5",
+            "mimo-v2.5-pro"
+          ]
+        },
+        "monsystem": {
+          "name": "自定义",
+          "supported": true,
+          "icon": "monsystem",
+          "models": [
+            "monsystem-default"
+          ]
+        },
+        "xai": {
+          "name": "xAI (Grok)",
+          "supported": true,
+          "icon": "xai",
+          "models": [
+            "grok-beta",
+            "grok-vision-beta"
+          ]
+        }
+      },
+      "templates": [
+        {
+          "id": "openai",
+          "service_type": "ai",
+          "title": "OpenAI",
+          "description": "OpenAI 服务商默认模板，模型在表单内选择。",
+          "icon": "openai",
+          "defaults": {
+            "vendor": "openai",
+            "ai_model": "gpt-4o",
+            "api_endpoint": "https://api.openai.com/v1/chat/completions"
+          }
+        },
+        {
+          "id": "anthropic",
+          "service_type": "ai",
+          "title": "Anthropic",
+          "description": "Anthropic 服务商默认模板，模型在表单内选择。",
+          "icon": "anthropic",
+          "defaults": {
+            "vendor": "anthropic",
+            "ai_model": "claude-3-sonnet",
+            "api_endpoint": "https://api.anthropic.com/v1/messages"
+          }
+        },
+        {
+          "id": "deepseek",
+          "service_type": "ai",
+          "title": "DeepSeek",
+          "description": "DeepSeek 服务商默认模板，模型在表单内选择。",
+          "icon": "deepseek",
+          "defaults": {
+            "vendor": "deepseek",
+            "ai_model": "deepseek-v4-flash",
+            "api_endpoint": "https://api.deepseek.com"
+          }
+        },
+        {
+          "id": "opencode_go",
+          "service_type": "ai",
+          "title": "OpenCode Go",
+          "description": "OpenCode Go OpenAI 兼容服务商模板，模型在表单内选择。",
+          "icon": "opencode",
+          "defaults": {
+            "vendor": "opencode_go",
+            "ai_model": "deepseek-v4-flash",
+            "api_endpoint": "https://opencode.ai/zen/go/v1"
+          }
+        },
+        {
+          "id": "xiaomi",
+          "service_type": "ai",
+          "title": "Xiaomi MiMo",
+          "description": "Xiaomi MiMo V2.5 OpenAI Chat Completions 服务商模板。",
+          "icon": "xiaomi",
+          "defaults": {
+            "vendor": "xiaomi",
+            "ai_model": "mimo-v2.5-pro",
+            "api_endpoint": "https://api.xiaomimimo.com/v1"
+          }
+        },
+        {
+          "id": "monsystem",
+          "service_type": "ai",
+          "title": "MonSystem",
+          "description": "MonSystem 服务商默认模板。",
+          "icon": "monsystem",
+          "defaults": {
+            "vendor": "monsystem",
+            "ai_model": "monsystem-default",
+            "api_endpoint": ""
+          }
+        },
+        {
+          "id": "xai",
+          "service_type": "ai",
+          "title": "xAI",
+          "description": "xAI Grok 服务商默认模板，模型在表单内选择。",
+          "icon": "xai",
+          "defaults": {
+            "vendor": "xai",
+            "ai_model": "grok-beta",
+            "api_endpoint": ""
+          }
+        }
+      ],
+      "forms": {
+        ":create": {
+          "fields": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        ":edit": {
+          "fields": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "openai:create": {
+          "fields": [
+            0,
+            7,
+            8,
+            3,
+            4,
+            5,
+            9,
+            10,
+            11,
+            12,
+            13
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "openai:edit": {
+          "fields": [
+            0,
+            7,
+            8,
+            3,
+            4,
+            5,
+            6,
+            9,
+            10,
+            11,
+            12,
+            13
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "anthropic:create": {
+          "fields": [
+            0,
+            14,
+            15,
+            3,
+            4,
+            5,
+            16,
+            17,
+            11,
+            18
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "anthropic:edit": {
+          "fields": [
+            0,
+            14,
+            15,
+            3,
+            4,
+            5,
+            6,
+            16,
+            17,
+            11,
+            18
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "deepseek:create": {
+          "fields": [
+            0,
+            19,
+            20,
+            3,
+            4,
+            5,
+            21,
+            22,
+            23,
+            24,
+            11,
+            25
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "deepseek:edit": {
+          "fields": [
+            0,
+            19,
+            20,
+            3,
+            4,
+            5,
+            6,
+            21,
+            22,
+            23,
+            24,
+            11,
+            25
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "opencode_go:create": {
+          "fields": [
+            0,
+            26,
+            27,
+            3,
+            4,
+            5,
+            28,
+            29,
+            9,
+            10,
+            11
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "opencode_go:edit": {
+          "fields": [
+            0,
+            26,
+            27,
+            3,
+            4,
+            5,
+            6,
+            28,
+            29,
+            9,
+            10,
+            11
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "xiaomi:create": {
+          "fields": [
+            0,
+            30,
+            31,
+            3,
+            4,
+            5,
+            21,
+            32,
+            33,
+            34,
+            12,
+            13,
+            25
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "xiaomi:edit": {
+          "fields": [
+            0,
+            30,
+            31,
+            3,
+            4,
+            5,
+            6,
+            21,
+            32,
+            33,
+            34,
+            12,
+            13,
+            25
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "monsystem:create": {
+          "fields": [
+            0,
+            35,
+            36,
+            3,
+            4,
+            5,
+            28,
+            29,
+            9,
+            10,
+            11
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "monsystem:edit": {
+          "fields": [
+            0,
+            35,
+            36,
+            3,
+            4,
+            5,
+            6,
+            28,
+            29,
+            9,
+            10,
+            11
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "xai:create": {
+          "fields": [
+            0,
+            37,
+            38,
+            3,
+            4,
+            5,
+            9,
+            10,
+            11
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "xai:edit": {
+          "fields": [
+            0,
+            37,
+            38,
+            3,
+            4,
+            5,
+            6,
+            9,
+            10,
+            11
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "custom:create": {
+          "fields": [
+            0,
+            39,
+            40,
+            3,
+            4,
+            5,
+            28,
+            29,
+            41,
+            9,
+            10,
+            11
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "custom:edit": {
+          "fields": [
+            0,
+            39,
+            40,
+            3,
+            4,
+            5,
+            6,
+            28,
+            29,
+            41,
+            9,
+            10,
+            11
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        },
+        "unknown:create": {
+          "fields": [
+            0,
+            42,
+            40,
+            3,
+            4,
+            5
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status"
+            ]
+          }
+        },
+        "unknown:edit": {
+          "fields": [
+            0,
+            42,
+            40,
+            3,
+            4,
+            5,
+            6
+          ],
+          "card_config": {
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "api": {
+                "title": "API配置",
+                "icon": "key"
+              },
+              "params": {
+                "title": "运行参数",
+                "icon": "settings"
+              }
+            },
+            "display_fields": [
+              "ai_name",
+              "vendor",
+              "ai_model",
+              "status",
+              "total_messages",
+              "api_calls_count"
+            ]
+          }
+        }
+      }
+    },
+    "tts": {
+      "vendors": {
+        "mongsv": {
+          "name": "GSV",
+          "supported": true,
+          "icon": "mongsv"
+        },
+        "monsystem": {
+          "name": "自定义",
+          "supported": true,
+          "icon": "monsystem"
+        }
+      },
+      "templates": [
+        {
+          "id": "mongsv-default",
+          "service_type": "tts",
+          "title": "GSV - 默认配置",
+          "description": "使用 GSV 角色情感业务合成接口的默认配置（端口 40302）",
+          "defaults": {
+            "vendor": "mongsv",
+            "service_url": "http://localhost:40302",
+            "version": "v2ProPlus",
+            "default_role": "特蕾西娅",
+            "default_emotion": "温柔",
+            "text_language": "中文",
+            "default_speed": 1.0,
+            "timeout": 60,
+            "vendor_params": {
+              "world": "Default",
+              "gpu_number": "0",
+              "if_sr": false,
+              "ref_free": false,
+              "if_freeze": false,
+              "how_to_cut": "凑四句一切"
+            },
+            "default_params": {
+              "top_k": 20,
+              "top_p": 0.6,
+              "temperature": 0.6,
+              "sample_steps": 8,
+              "pause_second": 0.3
+            }
+          }
+        },
+        {
+          "id": "monsystem-tts",
+          "service_type": "tts",
+          "title": "MonSystem - TTS",
+          "description": "使用 MonSystem 内部 TTS 服务",
+          "defaults": {
+            "vendor": "monsystem",
+            "service_url": "",
+            "version": "v1",
+            "default_role": "default",
+            "default_emotion": "neutral",
+            "text_language": "中文",
+            "default_speed": 1.0,
+            "default_params": {
+              "volume": 1.0,
+              "pitch": 1.0
+            }
+          }
+        }
+      ],
+      "forms": {
+        ":create": {
+          "fields": [
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "world",
+              "default_role",
+              "default_emotion",
+              "text_language"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        ":edit": {
+          "fields": [
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "service_url",
+              "default_role",
+              "default_emotion",
+              "text_language",
+              "default_speed"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        "mongsv:create": {
+          "fields": [
+            43,
+            52,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "world",
+              "default_role",
+              "default_emotion",
+              "text_language"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        "mongsv:edit": {
+          "fields": [
+            43,
+            52,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "service_url",
+              "default_role",
+              "default_emotion",
+              "text_language",
+              "default_speed"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        "monsystem:create": {
+          "fields": [
+            43,
+            53,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "world",
+              "default_role",
+              "default_emotion",
+              "text_language"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        "monsystem:edit": {
+          "fields": [
+            43,
+            53,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "service_url",
+              "default_role",
+              "default_emotion",
+              "text_language",
+              "default_speed"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        "custom:create": {
+          "fields": [
+            43,
+            54,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "world",
+              "default_role",
+              "default_emotion",
+              "text_language"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        "custom:edit": {
+          "fields": [
+            43,
+            54,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "service_url",
+              "default_role",
+              "default_emotion",
+              "text_language",
+              "default_speed"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        "unknown:create": {
+          "fields": [
+            43,
+            55,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "world",
+              "default_role",
+              "default_emotion",
+              "text_language"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        },
+        "unknown:edit": {
+          "fields": [
+            43,
+            55,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "version",
+              "service_url",
+              "default_role",
+              "default_emotion",
+              "text_language",
+              "default_speed"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              }
+            }
+          }
+        }
+      }
+    },
+    "stt": {
+      "vendors": {
+        "gsv": {
+          "name": "GSV",
+          "supported": true,
+          "icon": "gsv"
+        },
+        "gradio": {
+          "name": "Gradio (Whisper)",
+          "supported": true,
+          "icon": "gradio"
+        },
+        "monsystem": {
+          "name": "自定义",
+          "supported": true,
+          "icon": "monsystem"
+        }
+      },
+      "templates": [
+        {
+          "id": "gsv_default",
+          "service_type": "stt",
+          "title": "GSV - 默认配置",
+          "name": "GSV默认配置",
+          "description": "使用 GSV /inference/transcribe 轻量 ASR 转录接口的默认配置",
+          "defaults": {
+            "config_name": "默认配置",
+            "vendor": "gsv",
+            "service_url": "http://localhost:40302",
+            "default_language": "zh",
+            "timeout": 60,
+            "retry_count": 3,
+            "vendor_params": {
+              "model_type": "funasr",
+              "model_size": "large",
+              "precision": "float32",
+              "realtime_vad": {
+                "end_silence_ms": 1200,
+                "session_end_silence_ms": 3000,
+                "auto_finish": true,
+                "auto_send": false,
+                "min_speech_duration_ms": 250,
+                "speech_noise_threshold": 0.6,
+                "preroll_ms": 1200,
+                "chunk_ms": 200
+              }
+            },
+            "default_params": {}
+          }
+        },
+        {
+          "id": "gradio_default",
+          "service_type": "stt",
+          "title": "Gradio - 兼容配置",
+          "name": "Gradio默认配置",
+          "description": "兼容旧 Gradio STT 服务的配置",
+          "defaults": {
+            "config_name": "Gradio配置",
+            "vendor": "gradio",
+            "service_url": "http://localhost:7860",
+            "default_language": "auto",
+            "timeout": 30,
+            "retry_count": 3,
+            "vendor_params": {},
+            "default_params": {}
+          }
+        },
+        {
+          "id": "monsystem_default",
+          "service_type": "stt",
+          "title": "MonSystem - STT",
+          "name": "MonSystem默认配置",
+          "description": "使用 MonSystem 内部 STT 服务的配置",
+          "defaults": {
+            "config_name": "MonSystem配置",
+            "vendor": "monsystem",
+            "service_url": "http://localhost:7020",
+            "default_language": "zh",
+            "timeout": 30,
+            "retry_count": 3,
+            "vendor_params": {},
+            "default_params": {}
+          }
+        }
+      ],
+      "forms": {
+        ":create": {
+          "fields": [
+            43,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        ":edit": {
+          "fields": [
+            43,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "gsv:create": {
+          "fields": [
+            43,
+            72,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "gsv:edit": {
+          "fields": [
+            43,
+            72,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "gradio:create": {
+          "fields": [
+            43,
+            73,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "gradio:edit": {
+          "fields": [
+            43,
+            73,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "monsystem:create": {
+          "fields": [
+            43,
+            74,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "monsystem:edit": {
+          "fields": [
+            43,
+            74,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "custom:create": {
+          "fields": [
+            43,
+            75,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "custom:edit": {
+          "fields": [
+            43,
+            75,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "unknown:create": {
+          "fields": [
+            43,
+            76,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        },
+        "unknown:edit": {
+          "fields": [
+            43,
+            76,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "card_config": {
+            "display_fields": [
+              "config_name",
+              "vendor",
+              "service_url",
+              "default_language",
+              "timeout",
+              "retry_count"
+            ],
+            "layout": "grid",
+            "field_groups": {
+              "basic": {
+                "title": "基本信息",
+                "icon": "info-sign"
+              },
+              "service": {
+                "title": "服务配置",
+                "icon": "link"
+              },
+              "defaults": {
+                "title": "默认参数",
+                "icon": "cog"
+              },
+              "model": {
+                "title": "GSV 模型",
+                "icon": "tasks"
+              },
+              "realtime": {
+                "title": "实时断句",
+                "icon": "volume-up"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "summary": {
+    "ai": {
+      "name": "AI服务",
+      "description": "AI对话服务，支持多种AI模型",
+      "vendor_count": 7,
+      "vendors": [
+        "openai",
+        "anthropic",
+        "deepseek",
+        "opencode_go",
+        "xiaomi",
+        "monsystem",
+        "xai"
+      ]
+    },
+    "tts": {
+      "name": "TTS服务",
+      "description": "文字转语音服务",
+      "vendor_count": 2,
+      "vendors": [
+        "mongsv",
+        "monsystem"
+      ]
+    },
+    "stt": {
+      "name": "STT服务",
+      "description": "语音转文字服务",
+      "vendor_count": 3,
+      "vendors": [
+        "gsv",
+        "gradio",
+        "monsystem"
+      ]
+    }
+  },
+  "speech": {
+    "tts": {
+      "create": {
+        "fields": [
+          {
+            "name": "config_name",
+            "type": "text",
+            "label": "配置名称",
+            "required": true,
+            "placeholder": "默认配置",
+            "width": 6,
+            "group": "basic",
+            "help_text": "配置的名称标识"
+          },
+          {
+            "name": "vendor",
+            "type": "select",
+            "label": "TTS厂商",
+            "required": true,
+            "width": 6,
+            "group": "basic",
+            "options": [
+              {
+                "value": "mongsv",
+                "label": "GSV"
+              },
+              {
+                "value": "monsystem",
+                "label": "MonSystem"
+              }
+            ],
+            "help_text": "选择TTS服务厂商"
+          },
+          {
+            "name": "service_url",
+            "type": "url",
+            "label": "TTS服务地址",
+            "required": true,
+            "placeholder": "http://localhost:40302",
+            "width": 12,
+            "group": "service",
+            "help_text": "TTS服务的完整URL（包含端口号）。GSV默认: http://localhost:40302, GPTSoVITS默认: http://localhost:9880"
+          },
+          {
+            "name": "version",
+            "type": "text",
+            "label": "协议版本",
+            "required": false,
+            "placeholder": "v2ProPlus",
+            "width": 4,
+            "group": "service",
+            "help_text": "厂商API版本（如 v2ProPlus）"
+          },
+          {
+            "name": "world",
+            "type": "text",
+            "label": "世界/作品",
+            "required": false,
+            "placeholder": "Default",
+            "width": 4,
+            "group": "service",
+            "help_text": "GSV专用：角色所属世界（如 Default, Arknights）"
+          },
+          {
+            "name": "default_role",
+            "type": "text",
+            "label": "默认TTS角色",
+            "required": true,
+            "placeholder": "特蕾西娅",
+            "width": 4,
+            "group": "defaults",
+            "help_text": "用户偏好的默认TTS角色"
+          },
+          {
+            "name": "default_emotion",
+            "type": "select",
+            "label": "默认TTS情感",
+            "required": true,
+            "width": 4,
+            "group": "defaults",
+            "options": [
+              {
+                "value": "温柔",
+                "label": "温柔"
+              },
+              {
+                "value": "平常",
+                "label": "平常"
+              },
+              {
+                "value": "开心",
+                "label": "开心"
+              },
+              {
+                "value": "悲伤",
+                "label": "悲伤"
+              },
+              {
+                "value": "生气",
+                "label": "生气"
+              }
+            ],
+            "help_text": "用户偏好的默认情感"
+          },
+          {
+            "name": "text_language",
+            "type": "select",
+            "label": "文本语言",
+            "required": true,
+            "width": 4,
+            "group": "defaults",
+            "options": [
+              {
+                "value": "中文",
+                "label": "中文"
+              },
+              {
+                "value": "英文",
+                "label": "英文"
+              },
+              {
+                "value": "日文",
+                "label": "日文"
+              },
+              {
+                "value": "粤语",
+                "label": "粤语"
+              },
+              {
+                "value": "韩文",
+                "label": "韩文"
+              },
+              {
+                "value": "中英混合",
+                "label": "中英混合"
+              },
+              {
+                "value": "日英混合",
+                "label": "日英混合"
+              },
+              {
+                "value": "粤英混合",
+                "label": "粤英混合"
+              },
+              {
+                "value": "韩英混合",
+                "label": "韩英混合"
+              },
+              {
+                "value": "多语种混合",
+                "label": "多语种混合"
+              },
+              {
+                "value": "多语种混合(粤语)",
+                "label": "多语种混合(粤语)"
+              }
+            ],
+            "help_text": "合成文本语言枚举"
+          },
+          {
+            "name": "default_speed",
+            "type": "number",
+            "label": "默认TTS语速",
+            "required": true,
+            "placeholder": "1.0",
+            "default_value": 1.0,
+            "min": 0.5,
+            "max": 2.0,
+            "step": 0.01,
+            "width": 12,
+            "group": "defaults",
+            "help_text": "用户偏好的默认语速（0.5-2.0）"
+          }
+        ],
+        "card_config": {
+          "display_fields": [
+            "config_name",
+            "vendor",
+            "version",
+            "world",
+            "default_role",
+            "default_emotion",
+            "text_language"
+          ],
+          "layout": "grid",
+          "field_groups": {
+            "basic": {
+              "title": "基本信息",
+              "icon": "info-sign"
+            },
+            "service": {
+              "title": "服务配置",
+              "icon": "link"
+            },
+            "defaults": {
+              "title": "默认参数",
+              "icon": "cog"
+            }
+          }
+        }
+      },
+      "edit": {
+        "fields": [
+          {
+            "name": "config_name",
+            "type": "text",
+            "label": "配置名称",
+            "required": true,
+            "placeholder": "默认配置",
+            "width": 6,
+            "group": "basic",
+            "help_text": "配置的名称标识"
+          },
+          {
+            "name": "vendor",
+            "type": "select",
+            "label": "TTS厂商",
+            "required": true,
+            "width": 6,
+            "group": "basic",
+            "options": [
+              {
+                "value": "mongsv",
+                "label": "GSV"
+              },
+              {
+                "value": "monsystem",
+                "label": "MonSystem"
+              }
+            ],
+            "help_text": "选择TTS服务厂商"
+          },
+          {
+            "name": "service_url",
+            "type": "url",
+            "label": "TTS服务地址",
+            "required": true,
+            "placeholder": "http://localhost:40302",
+            "width": 12,
+            "group": "service",
+            "help_text": "TTS服务的完整URL（包含端口号）。GSV默认: http://localhost:40302, GPTSoVITS默认: http://localhost:9880"
+          },
+          {
+            "name": "version",
+            "type": "text",
+            "label": "协议版本",
+            "required": false,
+            "placeholder": "v2ProPlus",
+            "width": 4,
+            "group": "service",
+            "help_text": "厂商API版本（如 v2ProPlus）"
+          },
+          {
+            "name": "world",
+            "type": "text",
+            "label": "世界/作品",
+            "required": false,
+            "placeholder": "Default",
+            "width": 4,
+            "group": "service",
+            "help_text": "GSV专用：角色所属世界（如 Default, Arknights）"
+          },
+          {
+            "name": "default_role",
+            "type": "text",
+            "label": "默认TTS角色",
+            "required": true,
+            "placeholder": "特蕾西娅",
+            "width": 4,
+            "group": "defaults",
+            "help_text": "用户偏好的默认TTS角色"
+          },
+          {
+            "name": "default_emotion",
+            "type": "select",
+            "label": "默认TTS情感",
+            "required": true,
+            "width": 4,
+            "group": "defaults",
+            "options": [
+              {
+                "value": "温柔",
+                "label": "温柔"
+              },
+              {
+                "value": "平常",
+                "label": "平常"
+              },
+              {
+                "value": "开心",
+                "label": "开心"
+              },
+              {
+                "value": "悲伤",
+                "label": "悲伤"
+              },
+              {
+                "value": "生气",
+                "label": "生气"
+              }
+            ],
+            "help_text": "用户偏好的默认情感"
+          },
+          {
+            "name": "text_language",
+            "type": "select",
+            "label": "文本语言",
+            "required": true,
+            "width": 4,
+            "group": "defaults",
+            "options": [
+              {
+                "value": "中文",
+                "label": "中文"
+              },
+              {
+                "value": "英文",
+                "label": "英文"
+              },
+              {
+                "value": "日文",
+                "label": "日文"
+              },
+              {
+                "value": "粤语",
+                "label": "粤语"
+              },
+              {
+                "value": "韩文",
+                "label": "韩文"
+              },
+              {
+                "value": "中英混合",
+                "label": "中英混合"
+              },
+              {
+                "value": "日英混合",
+                "label": "日英混合"
+              },
+              {
+                "value": "粤英混合",
+                "label": "粤英混合"
+              },
+              {
+                "value": "韩英混合",
+                "label": "韩英混合"
+              },
+              {
+                "value": "多语种混合",
+                "label": "多语种混合"
+              },
+              {
+                "value": "多语种混合(粤语)",
+                "label": "多语种混合(粤语)"
+              }
+            ],
+            "help_text": "合成文本语言枚举"
+          },
+          {
+            "name": "default_speed",
+            "type": "number",
+            "label": "默认TTS语速",
+            "required": true,
+            "placeholder": "1.0",
+            "default_value": 1.0,
+            "min": 0.5,
+            "max": 2.0,
+            "step": 0.01,
+            "width": 12,
+            "group": "defaults",
+            "help_text": "用户偏好的默认语速（0.5-2.0）"
+          }
+        ],
+        "card_config": {
+          "display_fields": [
+            "config_name",
+            "vendor",
+            "version",
+            "service_url",
+            "default_role",
+            "default_emotion",
+            "text_language",
+            "default_speed"
+          ],
+          "layout": "grid",
+          "field_groups": {
+            "basic": {
+              "title": "基本信息",
+              "icon": "info-sign"
+            },
+            "service": {
+              "title": "服务配置",
+              "icon": "link"
+            },
+            "defaults": {
+              "title": "默认参数",
+              "icon": "cog"
+            }
+          }
+        }
+      }
+    },
+    "stt": {
+      "create": {
+        "fields": [
+          {
+            "name": "config_name",
+            "type": "text",
+            "label": "配置名称",
+            "required": true,
+            "placeholder": "默认配置",
+            "width": 6,
+            "group": "basic",
+            "help_text": "配置的名称标识"
+          },
+          {
+            "name": "vendor",
+            "type": "select",
+            "label": "STT厂商",
+            "required": true,
+            "width": 6,
+            "group": "basic",
+            "options": [
+              {
+                "value": "gsv",
+                "label": "GSV"
+              },
+              {
+                "value": "monsystem",
+                "label": "MonSystem"
+              },
+              {
+                "value": "gradio",
+                "label": "Gradio"
+              }
+            ],
+            "help_text": "选择STT服务厂商"
+          },
+          {
+            "name": "service_url",
+            "type": "url",
+            "label": "STT服务地址",
+            "required": true,
+            "placeholder": "http://localhost:40302",
+            "width": 12,
+            "group": "service",
+            "help_text": "GSV ASR服务基础URL。默认: http://localhost:40302"
+          },
+          {
+            "name": "default_language",
+            "type": "select",
+            "label": "默认语言",
+            "required": true,
+            "width": 6,
+            "group": "defaults",
+            "options": [
+              {
+                "value": "auto",
+                "label": "自动检测"
+              },
+              {
+                "value": "zh",
+                "label": "中文"
+              },
+              {
+                "value": "en",
+                "label": "英文"
+              },
+              {
+                "value": "ja",
+                "label": "日文"
+              },
+              {
+                "value": "ko",
+                "label": "韩文"
+              }
+            ],
+            "help_text": "默认转录语言"
+          },
+          {
+            "name": "timeout",
+            "type": "number",
+            "label": "超时时间(秒)",
+            "required": true,
+            "placeholder": "30",
+            "default_value": 30,
+            "min": 1,
+            "max": 300,
+            "step": 1,
+            "width": 3,
+            "group": "defaults",
+            "help_text": "请求超时时间（1-300秒）"
+          },
+          {
+            "name": "retry_count",
+            "type": "number",
+            "label": "重试次数",
+            "required": true,
+            "placeholder": "3",
+            "default_value": 3,
+            "min": 0,
+            "max": 10,
+            "step": 1,
+            "width": 3,
+            "group": "defaults",
+            "help_text": "失败重试次数（0-10次）"
+          },
+          {
+            "name": "model_type",
+            "type": "text",
+            "label": "模型类型",
+            "required": true,
+            "default_value": "funasr",
+            "width": 4,
+            "group": "model",
+            "param_target": "vendor_params",
+            "param_key": "model_type",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "GSV 实时与文件转录使用的 ASR 模型类型"
+          },
+          {
+            "name": "model_size",
+            "type": "text",
+            "label": "模型规格",
+            "required": true,
+            "default_value": "large",
+            "width": 4,
+            "group": "model",
+            "param_target": "vendor_params",
+            "param_key": "model_size",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "GSV 使用的模型大小或模型标识"
+          },
+          {
+            "name": "precision",
+            "type": "select",
+            "label": "推理精度",
+            "required": true,
+            "default_value": "float32",
+            "width": 4,
+            "group": "model",
+            "options": [
+              {
+                "value": "float32",
+                "label": "Float32"
+              },
+              {
+                "value": "float16",
+                "label": "Float16"
+              },
+              {
+                "value": "int8",
+                "label": "Int8"
+              }
+            ],
+            "param_target": "vendor_params",
+            "param_key": "precision",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "GSV 模型的推理精度"
+          },
+          {
+            "name": "end_silence_ms",
+            "type": "integer",
+            "label": "句尾静音时间(ms)",
+            "required": true,
+            "default_value": 1200,
+            "min": 300,
+            "max": 5000,
+            "step": 100,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.end_silence_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "连续静音达到该时长后，将当前语音判定为一句话"
+          },
+          {
+            "name": "session_end_silence_ms",
+            "type": "integer",
+            "label": "整段结束静音时间(ms)",
+            "required": true,
+            "default_value": 3000,
+            "min": 1000,
+            "max": 15000,
+            "step": 250,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.session_end_silence_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "一句稳定转写后继续静音达到该时长，判定整段输入完成"
+          },
+          {
+            "name": "auto_finish",
+            "type": "boolean",
+            "label": "自动完成转写",
+            "required": false,
+            "default_value": true,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.auto_finish",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "达到整段结束静音时间后自动停止录音并完成转写"
+          },
+          {
+            "name": "auto_send",
+            "type": "boolean",
+            "label": "完成后自动发送",
+            "required": false,
+            "default_value": false,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.auto_send",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "自动完成整段转写后，直接把文字发送给当前助手"
+          },
+          {
+            "name": "min_speech_duration_ms",
+            "type": "integer",
+            "label": "最短有效语音(ms)",
+            "required": true,
+            "default_value": 250,
+            "min": 100,
+            "max": 2000,
+            "step": 50,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.min_speech_duration_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "短于该时长的声音不会作为有效说话片段"
+          },
+          {
+            "name": "speech_noise_threshold",
+            "type": "float",
+            "label": "语音噪声阈值",
+            "required": true,
+            "default_value": 0.6,
+            "min": 0.1,
+            "max": 1.0,
+            "step": 0.05,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.speech_noise_threshold",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "提高可减少噪声误触发，过高可能漏掉较轻的说话声"
+          },
+          {
+            "name": "preroll_ms",
+            "type": "integer",
+            "label": "前置音频保留(ms)",
+            "required": true,
+            "default_value": 1200,
+            "min": 0,
+            "max": 3000,
+            "step": 100,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.preroll_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "保留检测到说话前的音频，避免吞掉句首内容"
+          },
+          {
+            "name": "chunk_ms",
+            "type": "integer",
+            "label": "检测分块时长(ms)",
+            "required": true,
+            "default_value": 200,
+            "min": 100,
+            "max": 1000,
+            "step": 50,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.chunk_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "VAD 每次分析的音频块时长，越小响应越快但开销更高"
+          }
+        ],
+        "card_config": {
+          "display_fields": [
+            "config_name",
+            "vendor",
+            "service_url",
+            "default_language",
+            "timeout",
+            "retry_count"
+          ],
+          "layout": "grid",
+          "field_groups": {
+            "basic": {
+              "title": "基本信息",
+              "icon": "info-sign"
+            },
+            "service": {
+              "title": "服务配置",
+              "icon": "link"
+            },
+            "defaults": {
+              "title": "默认参数",
+              "icon": "cog"
+            },
+            "model": {
+              "title": "GSV 模型",
+              "icon": "tasks"
+            },
+            "realtime": {
+              "title": "实时断句",
+              "icon": "volume-up"
+            }
+          }
+        }
+      },
+      "edit": {
+        "fields": [
+          {
+            "name": "config_name",
+            "type": "text",
+            "label": "配置名称",
+            "required": true,
+            "placeholder": "默认配置",
+            "width": 6,
+            "group": "basic",
+            "help_text": "配置的名称标识"
+          },
+          {
+            "name": "vendor",
+            "type": "select",
+            "label": "STT厂商",
+            "required": true,
+            "width": 6,
+            "group": "basic",
+            "options": [
+              {
+                "value": "gsv",
+                "label": "GSV"
+              },
+              {
+                "value": "monsystem",
+                "label": "MonSystem"
+              },
+              {
+                "value": "gradio",
+                "label": "Gradio"
+              }
+            ],
+            "help_text": "选择STT服务厂商"
+          },
+          {
+            "name": "service_url",
+            "type": "url",
+            "label": "STT服务地址",
+            "required": true,
+            "placeholder": "http://localhost:40302",
+            "width": 12,
+            "group": "service",
+            "help_text": "GSV ASR服务基础URL。默认: http://localhost:40302"
+          },
+          {
+            "name": "default_language",
+            "type": "select",
+            "label": "默认语言",
+            "required": true,
+            "width": 6,
+            "group": "defaults",
+            "options": [
+              {
+                "value": "auto",
+                "label": "自动检测"
+              },
+              {
+                "value": "zh",
+                "label": "中文"
+              },
+              {
+                "value": "en",
+                "label": "英文"
+              },
+              {
+                "value": "ja",
+                "label": "日文"
+              },
+              {
+                "value": "ko",
+                "label": "韩文"
+              }
+            ],
+            "help_text": "默认转录语言"
+          },
+          {
+            "name": "timeout",
+            "type": "number",
+            "label": "超时时间(秒)",
+            "required": true,
+            "placeholder": "30",
+            "default_value": 30,
+            "min": 1,
+            "max": 300,
+            "step": 1,
+            "width": 3,
+            "group": "defaults",
+            "help_text": "请求超时时间（1-300秒）"
+          },
+          {
+            "name": "retry_count",
+            "type": "number",
+            "label": "重试次数",
+            "required": true,
+            "placeholder": "3",
+            "default_value": 3,
+            "min": 0,
+            "max": 10,
+            "step": 1,
+            "width": 3,
+            "group": "defaults",
+            "help_text": "失败重试次数（0-10次）"
+          },
+          {
+            "name": "model_type",
+            "type": "text",
+            "label": "模型类型",
+            "required": true,
+            "default_value": "funasr",
+            "width": 4,
+            "group": "model",
+            "param_target": "vendor_params",
+            "param_key": "model_type",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "GSV 实时与文件转录使用的 ASR 模型类型"
+          },
+          {
+            "name": "model_size",
+            "type": "text",
+            "label": "模型规格",
+            "required": true,
+            "default_value": "large",
+            "width": 4,
+            "group": "model",
+            "param_target": "vendor_params",
+            "param_key": "model_size",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "GSV 使用的模型大小或模型标识"
+          },
+          {
+            "name": "precision",
+            "type": "select",
+            "label": "推理精度",
+            "required": true,
+            "default_value": "float32",
+            "width": 4,
+            "group": "model",
+            "options": [
+              {
+                "value": "float32",
+                "label": "Float32"
+              },
+              {
+                "value": "float16",
+                "label": "Float16"
+              },
+              {
+                "value": "int8",
+                "label": "Int8"
+              }
+            ],
+            "param_target": "vendor_params",
+            "param_key": "precision",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "GSV 模型的推理精度"
+          },
+          {
+            "name": "end_silence_ms",
+            "type": "integer",
+            "label": "句尾静音时间(ms)",
+            "required": true,
+            "default_value": 1200,
+            "min": 300,
+            "max": 5000,
+            "step": 100,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.end_silence_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "连续静音达到该时长后，将当前语音判定为一句话"
+          },
+          {
+            "name": "session_end_silence_ms",
+            "type": "integer",
+            "label": "整段结束静音时间(ms)",
+            "required": true,
+            "default_value": 3000,
+            "min": 1000,
+            "max": 15000,
+            "step": 250,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.session_end_silence_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "一句稳定转写后继续静音达到该时长，判定整段输入完成"
+          },
+          {
+            "name": "auto_finish",
+            "type": "boolean",
+            "label": "自动完成转写",
+            "required": false,
+            "default_value": true,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.auto_finish",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "达到整段结束静音时间后自动停止录音并完成转写"
+          },
+          {
+            "name": "auto_send",
+            "type": "boolean",
+            "label": "完成后自动发送",
+            "required": false,
+            "default_value": false,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.auto_send",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "自动完成整段转写后，直接把文字发送给当前助手"
+          },
+          {
+            "name": "min_speech_duration_ms",
+            "type": "integer",
+            "label": "最短有效语音(ms)",
+            "required": true,
+            "default_value": 250,
+            "min": 100,
+            "max": 2000,
+            "step": 50,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.min_speech_duration_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "短于该时长的声音不会作为有效说话片段"
+          },
+          {
+            "name": "speech_noise_threshold",
+            "type": "float",
+            "label": "语音噪声阈值",
+            "required": true,
+            "default_value": 0.6,
+            "min": 0.1,
+            "max": 1.0,
+            "step": 0.05,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.speech_noise_threshold",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "提高可减少噪声误触发，过高可能漏掉较轻的说话声"
+          },
+          {
+            "name": "preroll_ms",
+            "type": "integer",
+            "label": "前置音频保留(ms)",
+            "required": true,
+            "default_value": 1200,
+            "min": 0,
+            "max": 3000,
+            "step": 100,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.preroll_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "保留检测到说话前的音频，避免吞掉句首内容"
+          },
+          {
+            "name": "chunk_ms",
+            "type": "integer",
+            "label": "检测分块时长(ms)",
+            "required": true,
+            "default_value": 200,
+            "min": 100,
+            "max": 1000,
+            "step": 50,
+            "width": 6,
+            "group": "realtime",
+            "param_target": "vendor_params",
+            "param_key": "realtime_vad.chunk_ms",
+            "visible_when": {
+              "field": "vendor",
+              "equals": "gsv"
+            },
+            "help_text": "VAD 每次分析的音频块时长，越小响应越快但开销更高"
+          }
+        ],
+        "card_config": {
+          "display_fields": [
+            "config_name",
+            "vendor",
+            "service_url",
+            "default_language",
+            "timeout",
+            "retry_count"
+          ],
+          "layout": "grid",
+          "field_groups": {
+            "basic": {
+              "title": "基本信息",
+              "icon": "info-sign"
+            },
+            "service": {
+              "title": "服务配置",
+              "icon": "link"
+            },
+            "defaults": {
+              "title": "默认参数",
+              "icon": "cog"
+            },
+            "model": {
+              "title": "GSV 模型",
+              "icon": "tasks"
+            },
+            "realtime": {
+              "title": "实时断句",
+              "icon": "volume-up"
+            }
+          }
+        }
+      }
+    }
+  }
+}

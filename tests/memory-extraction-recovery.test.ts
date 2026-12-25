@@ -24,6 +24,21 @@ function fixture(context: test.TestContext) {
   return { db, sessions, jobs, create, signal: new AbortController().signal }
 }
 
+test('history skips complete actor sets, retries partial ones and tolerates closed sessions between slices', context => {
+  const f = fixture(context)
+  const input = f.create()
+  assert.equal(f.jobs.recoverInput(input.id), 1)
+  const schedule = context.mock.method(f.jobs, 'scheduleInput')
+  assert.equal(f.jobs.recoverInput(input.id), 1)
+  assert.equal(schedule.mock.callCount(), 0)
+  f.db.connection.prepare("UPDATE inputs SET metadata_json=json_insert(metadata_json,'$.participants[#]',json(?)) WHERE id=?")
+    .run(JSON.stringify({ actorId: 2, characterId: 22 }), input.id)
+  f.jobs.recoverInput(input.id)
+  assert.equal(schedule.mock.callCount(), 1)
+  f.sessions.setStatus(input.sessionId, 'closed')
+  assert.equal(f.jobs.recoverInput(input.id), 0)
+})
+
 test('recovery fills missed completion tasks over pages, preserves candidates and interrupts only claimed jobs', async context => {
   const f = fixture(context)
   const sources = Array.from({ length: 5 }, () => f.create())

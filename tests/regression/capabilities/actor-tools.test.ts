@@ -41,7 +41,7 @@ async function fixture(t: test.TestContext) {
     services.models.bindActors(session.id, roster.map((actor, i) => ({
       ...actor, main: { model: i ? second.config : first.config, entityId: i + 1, label: String(actor.actorId) },
     })), director.config)
-    services.sessions.start(session.id, 'Both actors use their tools')
+    services.sessions.start(session.id, '大家分别使用自己的工具')
     await services.sessions.waitForIdle(session.id)
     assert.equal(services.sessions.faultCount(), 0)
     return { first, second }

@@ -1,8 +1,9 @@
 import { publicRelayProof } from './public-relay.ts'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { MonClient } from '@eden/integrations'
+import { NativeCatalog } from './native-catalog.ts'
 import type { SchemaRpcMethodMap } from '@eden/api'
-import { currentAccount } from '../accounts/index.ts'
+import { currentAccount, MobilePairings, type IdentityStore } from '../accounts/index.ts'
 
 const mobile = '/api/devices/mobile/'
 const relay = mobile + 'relay-settings/'
@@ -37,12 +38,16 @@ async function proof(origin: string, challenge: string, signal?: AbortSignal) {
 }
 
 export class DeviceManagement {
-  constructor(private readonly token: string) {}
+  private readonly paired?: MobilePairings
+  constructor(private readonly token: string, private readonly store?: IdentityStore) {
+    if (store) this.paired = new MobilePairings(store, token)
+  }
 
   private connection() {
     const account = currentAccount()
     if (!account) throw new Error('请先登录伊甸园')
-    return { client: new MonClient(account.coreBaseUrl, this.token), base: account.coreBaseUrl }
+    const client = this.store ? new NativeCatalog(this.store,account,this.token) : new MonClient(account.coreBaseUrl,this.token)
+    return { client, base: account.coreBaseUrl }
   }
 
   hardware(signal?: AbortSignal) {
@@ -58,10 +63,12 @@ export class DeviceManagement {
     await this.connection().client.post(esp + id + '/unclaim/', {}, signal)
     return null
   }
-  phones(signal?: AbortSignal) {
+  async phones(signal?: AbortSignal) {
+    if (this.paired) return this.paired.list(signal)
     return this.connection().client.get(mobile, signal)
   }
-  revoke(id: string, signal?: AbortSignal) {
+  async revoke(id: string, signal?: AbortSignal) {
+    if (this.paired) return this.paired.revoke(id,signal)
     return this.connection().client.delete(mobile + id + '/', signal)
   }
   relay(signal?: AbortSignal) {
@@ -71,7 +78,7 @@ export class DeviceManagement {
     return this.connection().client.post(relay, { enabled }, signal)
   }
 
-  async invite(origin: string, signal?: AbortSignal, custom = false) {
+  private async verifiedRelay(origin: string, signal?: AbortSignal, custom = false) {
     const { client, base } = this.connection()
     if (!custom) {
       const state = await client.get(relay, signal)
@@ -93,7 +100,12 @@ export class DeviceManagement {
       custom ? publicRelayProof(origin, challenge, signal) : proof(origin, challenge, signal),
     ])
     if (!timingSafeEqual(local, cloud)) throw new Error('手机接入地址未连接到当前 Core')
-    const issued = await client.post(mobile, {}, signal)
+    return client
+  }
+
+  async invite(origin: string, signal?: AbortSignal, custom = false) {
+    const client = await this.verifiedRelay(origin, signal, custom)
+    const issued = this.paired ? this.paired.invite(signal) : await client.post(mobile, {}, signal)
     if (!issued || typeof issued !== 'object' || Array.isArray(issued)) throw new Error('配对码生成失败')
     return { ...issued, server: origin }
   }

@@ -8,6 +8,7 @@ import type { SelfAwakeRepository } from './repository.ts'
 import { selfAwakePromptContext } from './prompt.ts'
 import { SELF_AWAKE_INTERPRETATIONS } from '../../model-prompts/self-awake.ts'
 import { SelfAwakeHistory } from './history-context.ts'
+import { freshActivity, serviceCredentials, type IdentityStore } from '../accounts/index.ts'
 
 export const selfAwakeContextSchema = z.object({
   section: z.enum(['request', 'desktop_window', 'desktop_session', 'audio_state', 'recent_events', 'recent_diaries', 'wake_notes']).default('request'),
@@ -18,7 +19,8 @@ export const selfAwakeContextSchema = z.object({
 
 export class SelfAwakeContext {
   private readonly history: SelfAwakeHistory
-  constructor(private readonly repository: SelfAwakeRepository, private readonly sessions: SessionRepository, private readonly identity?: MonServiceIdentity) {
+  constructor(private readonly repository: SelfAwakeRepository, private readonly sessions: SessionRepository,
+    private readonly identity?: MonServiceIdentity, private readonly store?:IdentityStore) {
     this.history = new SelfAwakeHistory(repository, sessions)
   }
   async read(sessionId: string, turnId: string, raw: unknown, signal: AbortSignal, actorId?: string | number): Promise<JsonValue> {
@@ -32,7 +34,7 @@ export class SelfAwakeContext {
     const owner = this.sessions.origin === 'mon' && this.identity && environment.sessionPurpose === 'self_awake' && environment.selfAwakeUserId === this.identity.userId
       && this.repository.ownsBackgroundSession(sessionId, this.identity.userId) ? this.identity : undefined
     if (!owner) throw new Error('Personal activity context requires the owning Mon background session')
-    return await activityContext(owner, signal, input)
+    return await activityContext(owner, signal, input, this.store)
   }
 
   private request(sessionId: string, turnId: string, actorId?: string | number): JsonValue {
@@ -42,9 +44,18 @@ export class SelfAwakeContext {
       ...object(this.history.read(sessionId, turnId, { section: 'wake_notes', limit: 3, includeContent: false }, actorId)) })
   }
 }
-async function activityContext(owner: MonServiceIdentity, signal: AbortSignal, input: z.infer<typeof selfAwakeContextSchema>) {
-  const token = await acquireMonServiceToken(owner, signal)
-  const snapshot = object(await new MonClient(owner.coreBaseUrl, token).get('/api/users/me/activity-presence/?fresh=1', signal))
+async function collect(owner:MonServiceIdentity,signal:AbortSignal,store?:IdentityStore) {
+  if (store) {
+    const token = await serviceCredentials(owner,signal,store).token(signal)
+    const result = await freshActivity(store,token,signal)
+    if (result.status!==200) throw new Error('后台服务身份不可用')
+    return result.data
+  }
+  const token = await acquireMonServiceToken(owner,signal)
+  return new MonClient(owner.coreBaseUrl,token).get('/api/users/me/activity-presence/?fresh=1',signal)
+}
+async function activityContext(owner: MonServiceIdentity, signal: AbortSignal, input: z.infer<typeof selfAwakeContextSchema>,store?:IdentityStore) {
+  const snapshot = object(await collect(owner,signal,store))
   const payload = snapshot.fresh === true && snapshot.available === true ? object(snapshot.payload) : {}
   const fields: Record<string, string[]> = { desktop_window: ['foreground_window'], desktop_session: ['system_input', 'session'], audio_state: ['media'], recent_events: ['recent_events'] }
   const data = Object.fromEntries(fields[input.section]!.map(key => [key, payload[key] ?? null]))

@@ -19,7 +19,7 @@ async function fixture(wait = false) {
   const session = sessions.create('Coordinated actors')
   const controller = new AbortController()
   return { director, first, second, db, sessions, runs, coordinator, controller,
-    request: { input: { id: randomUUID(), sessionId: session.id, turnId: randomUUID(), text: 'Work together', state: 'running' },
+    request: { input: { id: randomUUID(), sessionId: session.id, turnId: randomUUID(), text: '大家都说说', state: 'running' },
       participants: [{ actorId: 1 }, { actorId: 2 }], directorModel: director.config,
       actorModels: new Map([['1', first.config], ['2', second.config]]), tools: () => [], signal: controller.signal },
     async close() { controller.abort(); await coordinator.close(); db.close(); await Promise.all([director.close(), first.close(), second.close()]) } }
@@ -32,13 +32,14 @@ test('shared conversation excludes private reasoning, tool arguments and unrecog
   assert.equal(publicMessage({ message: { role: 'toolResult', content: [{ type: 'text', text: 'private-result' }] } }), null)
 })
 
-test('one director plan executes both actor models and shares only public replies in beat order', async () => {
+test('autonomous scheduling executes both requested actors and shares only public replies in beat order', async () => {
   const setup = await fixture()
   try {
     const result = await setup.coordinator.execute(setup.request)
-    assert.equal(result.status, 'completed')
-    assert.deepEqual(result.completedBeatIndexes, [0, 1])
-    assert.equal(setup.director.requests.length, 1)
+    assert.equal(result?.source, 'autonomous')
+    assert.equal(result?.status, 'completed')
+    assert.deepEqual(result?.completedBeatIndexes, [0, 1])
+    assert.equal(setup.director.requests.length, 0)
     assert.equal(setup.first.requests.length, 1)
     assert.equal(setup.second.requests.length, 1)
     assert.match(JSON.stringify(setup.second.requests[0]?.messages), /First actor public reply/)

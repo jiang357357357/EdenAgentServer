@@ -20,6 +20,7 @@ test('only read-only model requests can bypass the serial WebSocket queue', () =
 test('projected menu, selection and multi-actor binding use scoped reads without leaking credentials', async t => {
   let selected = 1
   const entities = [1, 2].map(id => ({ id, ai_name: `Model ${id}`, ai_model: `fixture-${id}`, vendor: 'custom',
+    default_params: { reasoning_effort: 'medium', reasoning_levels: ['off','low','medium','high','max'] },
     status: 'active', is_multimodal: id === 1, updated_at: 'first' }))
   const calls: string[] = []
   const core = createServer(async (req, res) => {
@@ -66,7 +67,8 @@ test('projected menu, selection and multi-actor binding use scoped reads without
     const session = repository.create('Fixture', [{ actorId: 91, characterId: 1 }, { actorId: 92, characterId: 2 }])
     const scoped = { ...params, sessionId: session.id }
     const actors = await routes['model.options']!(scoped)
-    assert.equal(calls.length, 4)
+    assert.deepEqual([...calls].sort(), ['GET /api/agent/characters/1/ model-catalog', 'GET /api/agent/characters/2/ model', 'GET /api/users/me/profile/'])
+    assert.deepEqual((actors as { actors: { main: { effort: unknown } }[] }).actors[0]!.main.effort, { base: 'medium', levels: ['off','low','medium','high','max'] })
     assert.equal(calls.filter(value => value.endsWith(' model-catalog')).length, 1)
     assert.equal(calls.filter(value => value.includes('/api/ai/entities/')).length, 0)
     assert.equal(models.resolveActor(session.id, 91), undefined)

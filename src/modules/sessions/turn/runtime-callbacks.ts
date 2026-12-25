@@ -1,5 +1,5 @@
 import { chargeSubagentBudget, assertSubagentTool, recordSubagentRequest, recordSubagentResponse } from '../../subagent-execution/index.ts'
-import { requestContext } from './request-context.ts'
+import { requestContext, RequestSizeCache } from './request-context.ts'
 import { randomUUID } from 'node:crypto'
 import { RuntimePersistenceError, type RuntimeCallbacks } from '@eden/runtime-pi'
 import { toJson } from '@eden/api'
@@ -55,6 +55,7 @@ export function runtimeCallbacks(repository: SessionRepository, input: SessionIn
   let messageId: string | undefined
   let contextEntryId: string | undefined
   let initialUserEnded = false
+  const sizes = new RequestSizeCache()
   const contexts = new Map<string, Record<string, JsonValue>>()
   const signals = new SignalRepository(repository.database, repository.events)
   const append = (kind: string, payload: Parameters<RuntimeCallbacks['event']>[1]) => {
@@ -67,18 +68,18 @@ export function runtimeCallbacks(repository: SessionRepository, input: SessionIn
     async checkpoint(snapshot) {
       stream.flush()
       try {
-        if (scope.checkpoint) await scope.checkpoint(snapshot)
-        else repository.saveCheckpoint(snapshot, input.turnId)
+        const projected = scope.checkpoint ? await scope.checkpoint(snapshot) : repository.saveCheckpoint(snapshot, input.turnId)
         contextEntryId = checkpointEntryId(snapshot)
-        return repository.modelCheckpoint(snapshot, scope.actor === undefined ? undefined : String(scope.actor.actorId))
+        return projected ?? repository.modelCheckpoint(snapshot, scope.actor === undefined ? undefined : String(scope.actor.actorId))
       } catch (error) { throw new RuntimePersistenceError('会话检查点提交失败', error) }
     },
     async event(kind, payload, delivery) {
       if (kind !== 'message_update') stream.flush()
+      if (kind === 'model_phase') return append('model.phase', payload)
       const value = runtimeEventPayload(payload)
       const signalId = signalIdentity(value)
       const consumed = kind === 'message_end' && signalId !== undefined && signals.consume(input.sessionId, input.turnId, signalId)
-      if (kind === 'message_start') messageId = signalId === undefined ? randomUUID() : `signal:${signalId}`
+      if (kind === 'message_start') messageId = newMessageId(signalId)
       if ((kind.startsWith('message_') || kind === 'stream_reset') && messageId) value.messageId = messageId
       associateContextEntry(kind, value, contextEntryId)
       const namespace = messageNamespace(kind, value, scope, consumed)
@@ -92,7 +93,7 @@ export function runtimeCallbacks(repository: SessionRepository, input: SessionIn
         const projected = privateMemoryPayload(snapshot)
         const value = projected && typeof projected === 'object' && !Array.isArray(projected) ? projected : {}
         const previous = repository.events.latestActorContextEstimate(input.sessionId, scope.actor?.actorId)
-        const contextEstimate = requestContext(value, input.metadata, previous, scope.actor?.actorId)
+        const contextEstimate = requestContext(value, input.metadata, previous, scope.actor?.actorId, sizes)
         contexts.set(String(value.requestId), contextEstimate)
         chargeSubagentBudget(repository.database, input.sessionId, 'model', value.costConfigured === true)
         recordSubagentRequest(repository.database, input.sessionId, input.turnId, snapshot)
@@ -136,4 +137,8 @@ export function runtimeCallbacks(repository: SessionRepository, input: SessionIn
       repository.events.publish(event)
     },
   }
+}
+
+function newMessageId(signalId: string | undefined) {
+  return signalId === undefined ? randomUUID() : `signal:${signalId}`
 }

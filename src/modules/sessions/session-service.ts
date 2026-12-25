@@ -5,6 +5,7 @@ import { UiPreferenceRepository } from "../ui-preferences/index.ts"
 import { PromptModeRepository } from '../prompt-mode/index.ts'
 import { createPromptModeSnapshot } from '../../model-prompts/prompt-mode.ts'
 import { withAccount } from '../accounts/index.ts'
+import { waitForInput } from './input/wait.ts'
 import { randomUUID } from 'node:crypto'
 import { toJson, QQ_FILE_MAX_INPUT_BYTES, DOUYIN_VIDEO_MAX_BYTES } from '@eden/api'
 import type { JsonValue, AttachmentRef, AttachmentSnapshot } from '@eden/api'
@@ -177,7 +178,8 @@ export class SessionService {
       metadata.promptMode = createPromptModeSnapshot({ enabled: enabled === true })
     }
     const result = this.inputs.enqueue(sessionId, text, idempotencyKey, metadata, kind,
-      environment === undefined ? undefined : { participants: metadata.participants, environment }, onCommit)
+      environment === undefined ? undefined : { participants: metadata.participants, environment,
+        ...(metadata.participants.length > 1 ? { groupAvatar: this.repository.readMetadata(sessionId).groupAvatar ?? null } : {}) }, onCommit)
     if (kind === 'prompt') this.titles.schedule(sessionId, result.turnId, text)
     this.stopping.delete(sessionId)
     this.boundaryWaiting.delete(sessionId)
@@ -219,33 +221,26 @@ export class SessionService {
     this.tasks.set(sessionId, task)
   }
 
+  private stopped(sessionId: string) { return this.closed || this.stopping.has(sessionId) }
+
   private async drain(sessionId: string): Promise<void> {
-    while (!this.closed && !this.stopping.has(sessionId)) {
+    while (!this.stopped(sessionId)) {
       if (this.queuedActions.has(sessionId)) return
-      if (!await this.beforeNextInput(sessionId)) return
-      if (this.closed || this.stopping.has(sessionId)) return
+      const delay = this.extension && this.inputs.batchDelay(sessionId)
+      if (!await waitForInput(sessionId, this.controllers, this.boundary, this.boundaryWaiting, delay || 0)) return
+      if (delay) continue
+      if (this.stopped(sessionId)) return
       const guard = this.selfAwakeInputGuard
       const job = guard && this.inputs.pendingJob(sessionId)
       if (guard && job?.kind === 'self_awake' && !await guard(sessionId)) {
         this.boundaryWaiting.add(sessionId)
         return
       }
-      if (this.closed || this.stopping.has(sessionId)) return
-      const input = this.inputs.claim(sessionId, job?.id)
+      if (this.stopped(sessionId)) return
+      const input = this.inputs.claim(sessionId, job?.id, Boolean(this.extension))
       if (!input) break
       await this.execute(input)
     }
-  }
-
-  private async beforeNextInput(sessionId: string): Promise<boolean> {
-    if (!this.boundary) return true
-    const controller = new AbortController()
-    this.controllers.set(sessionId, controller)
-    try {
-      const ready = await this.boundary.run(sessionId, controller.signal)
-      if (!ready) this.boundaryWaiting.add(sessionId)
-      return ready
-    } finally { this.controllers.delete(sessionId) }
   }
 
   private async execute(input: SessionInput): Promise<void> {
@@ -258,7 +253,7 @@ export class SessionService {
       if (isCompanionInput(input)) {
         if (!this.extension) throw new Error('Multi-actor execution is unavailable')
         this.turns.set(input.sessionId, input.turnId)
-        await this.extension.execute(input, controller.signal)
+        await this.extension.execute(input, controller.signal, () => this.inputs.hasPending(input.sessionId))
       } else reason = await this.executeSingle(input)
     } catch (error) {
       reason = sessionFailureReason(error)
@@ -413,12 +408,14 @@ export class SessionService {
     finally { this.editing.delete(sessionId); if (this.queuedActions.has(sessionId)) this.wake(sessionId) }
   }
 
-  async setParticipants(sessionId: string, participants: JsonValue[], configure?: () => Promise<unknown>) {
+  async setParticipants(sessionId: string, participants: JsonValue[], configure?: () => Promise<unknown>,
+    profile?: { title?: string | undefined; groupAvatar?: string | null | undefined }) {
     return this.configureWhileIdle(sessionId, async () => {
-      const previous = this.repository.read(sessionId).participants
-      const session = this.repository.setMetadata(sessionId, this.repository.rosterForChange(sessionId, participants))
+      const previous = this.repository.read(sessionId)
+      if (profile && (previous.sourceChannel !== 'app' || previous.purpose !== 'user_chat')) throw new Error('只能管理应用内聊天的成员')
+      const session = this.repository.setMetadata(sessionId, this.repository.rosterForChange(sessionId, participants), undefined, profile)
       try { this.participantsChanged(sessionId); await configure?.(); return session }
-      catch (error) { this.repository.setMetadata(sessionId, previous); this.participantsChanged(sessionId); throw error }
+      catch (error) { this.repository.setMetadata(sessionId, previous.participants, undefined, { title: previous.title, groupAvatar: previous.groupAvatar ?? null }); this.participantsChanged(sessionId); throw error }
     })
   }
 

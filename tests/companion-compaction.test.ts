@@ -10,8 +10,7 @@ import { CompanionTurnCoordinator, CompanionSessionExtension, DirectorRunReposit
 import { accountKey, withAccount } from '../src/modules/accounts/index.ts'
 
 async function fixture(waitSecond = false) {
-  const first = await recordedModel([{ text: '{"beats":[{"actorId":1},{"actorId":2}]}' },
-    { text: 'First detailed answer '.repeat(500) }, { text: 'First compact summary' }])
+  const first = await recordedModel([{ text: 'First detailed answer '.repeat(500) }, { text: 'First compact summary' }])
   const second = await recordedModel([{ text: 'Second detailed answer '.repeat(500) }, waitSecond ? { wait: true } : { text: 'Second compact summary' }])
   const db = new EdenDatabase(':memory:', 'mon')
   const repository = new SessionRepository(db, 'mon')
@@ -26,7 +25,7 @@ async function fixture(waitSecond = false) {
   models.bindActors(session.id, [first, second].map((model, index) => ({ actorId: index + 1, characterId: index + 1,
     main: { model: model.config, entityId: index + 1, label: `Actor ${index + 1}` } })), first.config)
   return { first, second, db, repository, runs, coordinator, sessions, session, checkpoints: new ActorCheckpointRepository(repository),
-    async prepare() { sessions.start(session.id, 'Detailed context '.repeat(500)); await sessions.waitForIdle(session.id); assert.equal(sessions.faultCount(), 0) },
+    async prepare() { sessions.start(session.id, '大家都说说 ' + 'Detailed context '.repeat(500)); await sessions.waitForIdle(session.id); assert.equal(sessions.faultCount(), 0) },
     async close() { await sessions.close(); await coordinator.close(); db.close(); await Promise.all([first.close(), second.close()]) } }
 }
 
@@ -37,7 +36,7 @@ test('queued multi-actor compaction updates each private checkpoint without crea
     setup.sessions.start(setup.session.id, 'Keep essential facts', undefined, undefined, 'compact')
     await setup.sessions.waitForIdle(setup.session.id)
     assert.equal(setup.sessions.faultCount(), 0)
-    assert.equal(setup.first.requests.length, 3)
+    assert.equal(setup.first.requests.length, 2)
     assert.equal(setup.second.requests.length, 2)
     assert.match(JSON.stringify(setup.checkpoints.read(setup.session.id, 1)), /First compact summary/)
     assert.match(JSON.stringify(setup.checkpoints.read(setup.session.id, 2)), /Second compact summary/)
@@ -88,7 +87,7 @@ test('actor compaction request persistence failure prevents both summary request
     setup.sessions.start(setup.session.id, 'Summarize', undefined, undefined, 'compact')
     await setup.sessions.waitForIdle(setup.session.id)
     assert.equal(setup.sessions.faultCount(), 1)
-    assert.equal(setup.first.requests.length, 2)
+    assert.equal(setup.first.requests.length, 1)
     assert.equal(setup.second.requests.length, 1)
     assert.deepEqual([1, 2].map(id => setup.checkpoints.read(setup.session.id, id)), before)
     assert.equal(setup.db.connection.prepare("SELECT state FROM inputs WHERE kind='compact'").get()?.state, 'interrupted')
@@ -98,13 +97,13 @@ test('actor compaction request persistence failure prevents both summary request
     setup.db.connection.prepare('UPDATE actor_checkpoints SET checkpoint_json=? WHERE session_id=? AND actor_id=?')
       .run('broken actor history', setup.session.id, '2')
     assert.throws(() => setup.sessions.start(setup.session.id, 'Still damaged', undefined, undefined, 'compact'), /会话存储尚未恢复/)
-    assert.equal(setup.first.requests.length, 2); assert.equal(setup.second.requests.length, 1)
+    assert.equal(setup.first.requests.length, 1); assert.equal(setup.second.requests.length, 1)
     setup.db.connection.prepare('UPDATE actor_checkpoints SET checkpoint_json=? WHERE session_id=? AND actor_id=?')
       .run(actorTwo, setup.session.id, '2')
     setup.sessions.start(setup.session.id, 'New explicit summary after repair', undefined, undefined, 'compact')
     await setup.sessions.waitForIdle(setup.session.id)
     assert.equal(setup.sessions.faultCount(), 0)
-    assert.equal(setup.first.requests.length, 3); assert.equal(setup.second.requests.length, 2)
+    assert.equal(setup.first.requests.length, 2); assert.equal(setup.second.requests.length, 2)
     assert.equal(setup.repository.events.list(setup.session.id, '0', 1000).filter(event => event.kind === 'session.storage.recovered').length, 1)
   } finally { await setup.close() }
 })
@@ -124,7 +123,7 @@ for (const damage of ['json', 'tree'] as const) test(`actor checkpoint ${damage}
     assert.throws(() => setup.sessions.start(setup.session.id, 'Still broken'), /会话存储尚未恢复/)
     assert.equal(setup.db.connection.prepare('SELECT checkpoint_json FROM actor_checkpoints WHERE session_id=? AND actor_id=?')
       .get(setup.session.id, '1')!.checkpoint_json, broken)
-    assert.equal(setup.first.requests.length, 2); assert.equal(setup.second.requests.length, 1)
+    assert.equal(setup.first.requests.length, 1); assert.equal(setup.second.requests.length, 1)
     update.run(saved, setup.session.id, '1')
     setup.sessions.start(setup.session.id, 'New summary after repair', undefined, undefined, 'compact')
     await setup.sessions.waitForIdle(setup.session.id)

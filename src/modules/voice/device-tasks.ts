@@ -30,22 +30,14 @@ export async function deviceTasks(raw: unknown, key: string, database: EdenDatab
     const pending = permissions.list(String(row.session_id)).find(p => p.turnId === row.turn_id && p.state === 'pending')
     if (!pending) return
     const d = pending.details
-    if (pending.capability === 'desktop.control' && pending.resource === 'Windows 当前交互桌面'
-      && d && typeof d === 'object' && !Array.isArray(d) && d.scope === CUA_DESKTOP_GRANT && d.task === row.turn_id)
+    if (desktopGrant(pending, row.turn_id))
       return { id: pending.id, text: '本轮可控制桌面、浏览器、剪贴板并录制', allow: true }
     if (pending.capability === 'device.read' && pending.resource === 'owner-esp32-devices')
       return { id: pending.id, text: '查看已绑定设备列表', allow: true }
     if (pending.capability === 'device.read' && pending.resource.startsWith('esp32-command:'))
       return { id: pending.id, text: '查询设备指令回执', allow: true }
-    if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.deviceId === 'number') {
-      if (pending.capability === 'device.read' && d.action === 'device.status')
-        return { id: pending.id, text: `查询设备 ${d.deviceId} 状态`, allow: true }
-      if (pending.capability === 'device.control' && d.action === 'device.set' && typeof d.setting === 'string') {
-        const labels: Record<string, string> = { volume: '音量', brightness: '亮度', timeout: '息屏秒数',
-          restart: '重启', wallpaper: '壁纸', dnd: '勿扰', character: '首选角色' }
-        if (labels[d.setting]) return { id: pending.id, text: `设备 ${d.deviceId}  ${labels[d.setting]} ${d.value}`, allow: true }
-      }
-    }
+    const device = deviceApproval(pending)
+    if (device) return device
     const summary = pending.capability + ' ' + pending.resource
     if (/^[a-zA-Z0-9_ .:/-]{1,24}$/.test(summary) && JSON.stringify(d) === '{}')
       return { id: pending.id, text: summary, allow: true }
@@ -65,7 +57,33 @@ export async function deviceTasks(raw: unknown, key: string, database: EdenDatab
     }
     rows = read()
   }
-  const page = Math.min(q.page, Math.max(0, rows.length - 1)), row = rows[page]
+  return taskPage(db, rows, q.page, approval)
+}
+
+type Pending = ReturnType<PermissionService['list']>[number]
+function desktopGrant(pending: Pending, turn: unknown) {
+  const d = pending.details
+  return pending.capability === 'desktop.control' && pending.resource === 'Windows 当前交互桌面'
+      && d && typeof d === 'object' && !Array.isArray(d) && d.scope === CUA_DESKTOP_GRANT && d.task === turn
+}
+
+function deviceApproval(pending: Pending) {
+  const d = pending.details
+  if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.deviceId === 'number') {
+    if (pending.capability === 'device.read' && d.action === 'device.status')
+      return { id: pending.id, text: `查询设备 ${d.deviceId} 状态`, allow: true }
+    if (pending.capability === 'device.control' && d.action === 'device.set' && typeof d.setting === 'string') {
+      const labels: Record<string, string> = { volume: '音量', brightness: '亮度', timeout: '息屏秒数',
+        restart: '重启', wallpaper: '壁纸', dnd: '勿扰', character: '首选角色' }
+      if (labels[d.setting]) return { id: pending.id, text: `设备 ${d.deviceId}  ${labels[d.setting]} ${d.value}`, allow: true }
+    }
+  }
+}
+
+type Task = Record<string, import('node:sqlite').SQLOutputValue>
+function taskPage(db: EdenDatabase['connection'], rows: Task[], requested: number,
+  approval: (row: Task) => { id: string; text: string; allow: boolean } | undefined) {
+  const page = Math.min(requested, Math.max(0, rows.length - 1)), row = rows[page]
   if (!row) return { count: 0, page }
   const running = active.includes(String(row.state))
   const tool = running && db.prepare("SELECT tool_name FROM tool_operations WHERE session_id=? AND turn_id=? AND state='running' ORDER BY created_at DESC LIMIT 1")

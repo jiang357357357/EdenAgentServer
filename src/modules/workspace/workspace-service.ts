@@ -20,10 +20,14 @@ export class WorkspaceService {
   private location: WorkspaceLocation
   private resolutionKey: string
 
-  async readForModel(scope: string, requested: string, offset = 0, limit = 65536) {
+  async readForModel(scope: string, requested: string, offset = 0, limit = 65536, deferHash?: (commit: () => void) => void) {
     const filename = localFile(this.root(), requested)
     return readWorkspacePage(path.dirname(filename), path.basename(filename), offset, limit,
-      hash => this.rememberHash(scope, filename, hash))
+      hash => {
+        const commit = () => this.rememberHash(scope, filename, hash)
+        if (deferHash) deferHash(commit)
+        else commit()
+      }, deferHash ? { scope, expected: undefined } : undefined)
   }
 
   rememberWrite(scope: string, requested: string, content: string) {

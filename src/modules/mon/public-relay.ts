@@ -35,12 +35,21 @@ function publicAddress(ip: string) {
 export async function publicRelayProof(origin: string, challenge: string, signal?: AbortSignal) {
   const url = new URL(origin)
   if (url.protocol !== 'https:' || origin !== url.origin) throw new Error('请输入不含路径或凭据的 HTTPS 地址')
+  const pinned = await publicEndpoint(url)
+  return relayRequest(url,pinned,challenge,signal)
+}
+
+export async function publicEndpoint(url: URL) {
   const host = url.hostname.replace(/^\[|\]$/g, '')
   if (!isIP(host) && (!host.includes('.') || /\.(local|localhost|home\.arpa)\.?$/i.test(host)))
     throw new Error('请填写公网域名')
   const addresses = await lookup(host, { all: true })
   const pinned = addresses[0]
-  if (!pinned || addresses.some((a) => !publicAddress(a.address))) throw new Error('手机接入地址必须指向公网')
+  if (!pinned || addresses.some((a) => !publicAddress(a.address))) throw new Error('接入地址必须指向公网')
+  return pinned
+}
+
+function relayRequest(url:URL,pinned:{family:number;address:string},challenge:string,signal?:AbortSignal) {
   url.pathname = '/api/devices/mobile/relay-proof/'
   url.searchParams.set('challenge', challenge)
   const deadline = AbortSignal.timeout(6000)

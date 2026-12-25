@@ -14,7 +14,7 @@ test('message pagination, participant metadata, rename, close and deletion use p
   try {
     const session = repository.create('Before', [], null)
     await routes['session.rename']!({ sessionId: session.id, title: 'After' })
-    await routes['session.set_participants']!({ sessionId: session.id, participants: [{ characterName: 'Test character' }] })
+    await routes['session.set_participants']!({ sessionId: session.id, participants: [{ characterId: 1, characterName: 'Test character' }] })
     assert.equal(repository.read(session.id).title, 'After')
     sessions.start(session.id, 'First question', 'first', { timezone: 'Asia/Shanghai' })
     await sessions.waitForIdle(session.id)

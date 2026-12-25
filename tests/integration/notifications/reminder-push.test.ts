@@ -158,6 +158,8 @@ test('real reminder connections push changes, catch up after reconnect and isola
     assert.deepEqual(received.find(message => message.method === 'inbox.changed').params, { runtimeOrigin: 'local' })
     const feed = await request(2, 'inbox.list', {})
     assert.equal(feed.items[0].title, 'inbox-push')
+    assert.deepEqual(await request(5, 'inbox.list', { countOnly: true }),
+      { unread: feed.unread, through: 0, more: false, items: [] })
     received.length = 0
     await request(3, 'inbox.read', { through: feed.through })
     await until(() => received.some(message => message.method === 'inbox.changed'))

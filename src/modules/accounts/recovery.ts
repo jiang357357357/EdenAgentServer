@@ -14,7 +14,7 @@ export async function recoverSessionOwners(database: EdenDatabase, auth: Account
   const rows = database.connection.prepare(`SELECT c.session_id,c.core_base_url,c.core_token FROM mon_connections c
     WHERE NOT EXISTS(SELECT 1 FROM session_owners o WHERE o.session_id=c.session_id)`).all()
   const verified = new Map<string, string | null>()
-  const candidates = rows.filter(row => new URL(String(row.core_base_url)).href.replace(/\/+$/, '') === new URL(auth.coreBaseUrl).href.replace(/\/+$/, ''))
+  const candidates = rows.filter(row => auth.acceptsHistory(String(row.core_base_url)))
   const tokens = [...new Set(candidates.map(row => String(row.core_token)))]
   const deadline = AbortSignal.timeout(5000)
   for (let offset = 0; offset < tokens.length && !deadline.aborted; offset += 4) {

@@ -1,0 +1,126 @@
+[
+  {
+    "id": "rock_paper_scissors",
+    "name": "猜拳",
+    "description": "玩家选择石头、剪刀或布，角色自动出拳并立即结算。",
+    "min_players": 1,
+    "max_players": 8,
+    "supported_modes": [
+      "dm",
+      "group"
+    ],
+    "actions": [
+      {
+        "name": "play",
+        "label": "出拳",
+        "payload_schema": {
+          "choice": {
+            "type": "string",
+            "enum": [
+              "rock",
+              "paper",
+              "scissors"
+            ],
+            "required": true
+          }
+        }
+      }
+    ],
+    "metadata": {
+      "default_target_rounds": 1
+    }
+  },
+  {
+    "id": "dice",
+    "name": "掷骰",
+    "description": "玩家和角色同时掷骰，点数高者获胜。",
+    "min_players": 1,
+    "max_players": 8,
+    "supported_modes": [
+      "dm",
+      "group"
+    ],
+    "actions": [
+      {
+        "name": "roll",
+        "label": "掷骰",
+        "payload_schema": {
+          "sides": {
+            "type": "integer",
+            "default": 6,
+            "min": 2,
+            "max": 100
+          },
+          "count": {
+            "type": "integer",
+            "default": 1,
+            "min": 1,
+            "max": 10
+          },
+          "modifier": {
+            "type": "integer",
+            "default": 0,
+            "min": -100,
+            "max": 100
+          }
+        }
+      }
+    ],
+    "metadata": {
+      "default_sides": 6,
+      "default_count": 1
+    }
+  },
+  {
+    "id": "fate_card",
+    "name": "命运抽卡",
+    "description": "抽取一张命运卡，作为当前剧情互动的随机提示。",
+    "min_players": 1,
+    "max_players": 8,
+    "supported_modes": [
+      "dm",
+      "group"
+    ],
+    "actions": [
+      {
+        "name": "draw",
+        "label": "抽卡",
+        "payload_schema": {
+          "question": {
+            "type": "string",
+            "required": false
+          }
+        }
+      }
+    ],
+    "metadata": {
+      "cards": [
+        {
+          "id": "sun",
+          "name": "日光",
+          "meaning": "事情变得清晰，主动推进会得到回应。"
+        },
+        {
+          "id": "moon",
+          "name": "月影",
+          "meaning": "还有没说出口的信息，需要先观察。"
+        },
+        {
+          "id": "wind",
+          "name": "风",
+          "meaning": "局势正在变化，顺势而为更合适。"
+        },
+        {
+          "id": "stone",
+          "name": "石",
+          "meaning": "稳定比速度重要，先守住已有成果。"
+        },
+        {
+          "id": "spark",
+          "name": "火星",
+          "meaning": "一个小动作会引发新的机会。"
+        }
+      ]
+    }
+  }
+]

@@ -10,10 +10,7 @@ export function selectionTarget(target: ModelSelectionTarget | undefined, sessio
     }
     return { characterId: participantCharacterId(actor), forceCharacter: true }
   }
-  if (target?.kind === 'director') {
-    if (!sessionId || participants.length < 2) throw new Error('Director selection requires a multi-actor session')
-    return { characterId: undefined, forceCharacter: false }
-  }
-  if (participants.length > 1) throw new Error('Select an explicit actor or director target for a multi-actor session')
+  if (target?.kind === 'director') throw new Error('Select a participant model for this session')
+  if (participants.length > 1) throw new Error('Select an explicit actor target for a multi-actor session')
   return { characterId: actors.length ? participantCharacterId(actors[0]) : undefined, forceCharacter: false }
 }

@@ -10,7 +10,10 @@ export function permissionRoutes(permissions: PermissionService): Record<string,
     'permission.memory.set': value => ({ enabled: permissions.setAutomaticMemory(rpcMethods['permission.memory.set'].params.parse(value).enabled) }),
     'permission.mode.get': () => ({ mode: permissions.mode() }),
     'permission.mode.set': value => ({ mode: permissions.setMode(permissionModeInfoSchema.parse(value).mode) }),
-    'permission.list': value => toJson(permissions.list(permissionListSchema.parse(value).sessionId ?? undefined).map(item => ({ ...item, request: item.details }))),
+    'permission.list': value => {
+      const { sessionId, pendingOnly } = permissionListSchema.parse(value)
+      return toJson(permissions.list(sessionId ?? undefined, pendingOnly).map(item => ({ ...item, request: item.details })))
+    },
     'permission.resolve': value => {
       const params = permissionResolveSchema.parse(value)
       permissions.resolve(params.requestId, params.decision !== 'deny', 'denied', params.decision === 'always', params.message ?? null)

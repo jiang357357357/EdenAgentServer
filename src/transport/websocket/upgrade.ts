@@ -1,3 +1,4 @@
+import { businessSocket } from '../http/business-socket.ts'
 import { maintenanceActive } from '../../modules/maintenance/index.ts'
 import { deviceRoutes } from '../rpc/device.routes.ts'
 import { pluginUiRoutes } from '../rpc/plugin-ui.routes.ts'
@@ -46,6 +47,10 @@ export function attachWebsocket(
     handleProtocols: (protocols) => (protocols.has(websocketProtocol) ? websocketProtocol : false),
   })
   server.on("upgrade", (request, socket, head) => {
+    if (config.coreHttpPort === config.port && businessSocket(request.url)) {
+      if (server.listenerCount("upgrade") < 2) socket.destroy()
+      return
+    }
     if (maintenanceActive(config.monWorkspaceRoot)) { socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); socket.destroy(); return }
     const url = new URL(request.url ?? "/", "http://localhost"),
       voice = url.pathname === "/voice/stt/realtime"
@@ -106,8 +111,7 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
   }
   const send = (value: unknown) => sendSerialized(JSON.stringify(value))
   const bind = async (token: string, input: ReturnType<typeof initializeSchema.parse>, signal: AbortSignal) => {
-    const browserMode = input.eventMode === 'browser'
-    if (browserMode && !desktop) throw new Error('工作台浏览器需要本机桌面连接')
+    const browserMode = browserRequested(input, desktop)
     const runtime = await resolve(token)
     signal.throwIfAborted()
     if (client.readyState !== WebSocket.OPEN) throw new Error("Connection closed during account initialization")
@@ -116,6 +120,7 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
         ? new AccountConnection(
             new AccountAuthentication(
               runtime.config.coreBaseUrl ?? config.monIdentity?.coreBaseUrl ?? "http://127.0.0.1:40011",
+              config.identityStore,
             ),
             async () => {},
           )
@@ -141,7 +146,7 @@ function connectRpc(client: WebSocket, config: ServerConfig, resolve: (token: st
     closeBrowserHost = browserHost?.close
     const handlers: Record<string, RpcRoute> = browserHost ? browserHostRoutes(browserHost) :
       { ...sessionRoutes(runtime.services.sessions, lifetime.signal), ...runtime.routes,
-        ...(account && !sessionId ? deviceRoutes(token) : {}),
+        ...(account && !sessionId ? deviceRoutes(token, config.identityStore) : {}),
         ...pluginUiRoutes(runtime.services.pluginUi, lifetime.signal) }
     const routes = Object.fromEntries(
       Object.entries(handlers).map(([method, handler]) => [
@@ -289,4 +294,10 @@ function isInitialized(response: JsonValue): boolean {
   if (!response || typeof response !== "object" || Array.isArray(response) || response.error !== null) return false
   const result = response.result
   return Boolean(result && typeof result === "object" && !Array.isArray(result) && result.serverName)
+}
+
+function browserRequested(input: ReturnType<typeof initializeSchema.parse>, desktop: boolean) {
+  if (input.eventMode !== 'browser') return false
+  if (!desktop) throw new Error('工作台浏览器需要本机桌面连接')
+  return true
 }

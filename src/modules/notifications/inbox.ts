@@ -17,10 +17,11 @@ export class NotificationInbox {
           (SELECT 1 FROM session_archives a WHERE a.session_id=s.id)))))`
   }
 
-  list({ before, filter = 'all' }: { before?: number | undefined; filter?: string } = {}) {
+  list({ before, filter = 'all', countOnly }: { before?: number | undefined; filter?: string; countOnly?: boolean | undefined } = {}) {
     const db = this.database.connection
     const visible = this.visible()
     const unread = db.prepare(`SELECT count(*) AS count ${visible} AND n.read_at IS NULL`).get()!
+    if (countOnly) return { unread: Number(unread.count), through: 0, more: false, items: [] }
     const through = db.prepare(`SELECT n.seq ${visible} ORDER BY n.seq DESC LIMIT 1`).get()
     const rows = db.prepare(`SELECT n.seq,n.kind,n.read_at,
       CASE WHEN EXISTS(SELECT 1 FROM session_classification c WHERE c.session_id=s.id

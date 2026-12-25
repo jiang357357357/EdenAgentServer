@@ -9,6 +9,7 @@ import type { ModelPricingTarget } from '@eden/api'
 import { childModel } from './child-model.ts'
 import type { ChildModelOptions } from './child-model.ts'
 import type { LocalChildModels } from './local-child-models.ts'
+import type { ReasoningSettings } from './reasoning.ts'
 import type { ModelContextLimitRepository } from './context-limit-repository.ts'
 
 export class ModelService {
@@ -18,7 +19,7 @@ export class ModelService {
   private readonly visionEntities = new Map<string, string | number>()
   private readonly directors = new Map<string, RuntimeModel>()
   private readonly actors = new Map<string, Map<string, ActorModelBinding>>()
-  constructor(private readonly origin: RuntimeOrigin, configured?: RuntimeModel, private readonly storage?: ModelBindingRepository, readonly pricing?: ModelPricingRepository, private readonly localChildren?: LocalChildModels, private readonly contextLimits?: ModelContextLimitRepository) {
+  constructor(private readonly origin: RuntimeOrigin, configured?: RuntimeModel, private readonly storage?: ModelBindingRepository, readonly pricing?: ModelPricingRepository, private readonly localChildren?: LocalChildModels, private readonly contextLimits?: ModelContextLimitRepository, private readonly efforts?: ReasoningSettings) {
     if (origin === 'mon' && configured) throw new Error('Mon models must be bound through the Mon integration')
     this.configured = configured ? configuredModelSchema.parse(configured) : undefined
     if (origin === 'local' && storage) throw new Error('Local models cannot restore Mon bindings')
@@ -85,8 +86,9 @@ export class ModelService {
   }
 
   resolve(sessionId: string): RuntimeModel | undefined {
-    this.refresh(sessionId)
-    return this.withContext(sessionId, this.origin === 'local' ? this.localChildren?.resolve(sessionId, this.configured) ?? this.configured : this.bindings.get(sessionId)?.model)
+    const model = this.contextModels(sessionId)[0]
+    if (this.actors.has(sessionId) || !model) return undefined
+    return this.withContext(sessionId, this.efforts?.apply(sessionId, model, this.bindings.get(sessionId)?.entityId) ?? model)
   }
   activateChildSnapshotInTransaction(sessionId: string, snapshot: ReturnType<ModelService['childSnapshot']>): void {
     if (snapshot.origin !== this.origin) throw new Error('Recovered model belongs to another world')
@@ -150,7 +152,7 @@ export class ModelService {
     this.refresh(sessionId)
     const actor = this.actors.get(sessionId)?.get(String(actorId))
     return actor ? {
-      ...actor, main: { ...actor.main, model: this.withContext(sessionId, actor.main.model)! },
+      ...actor, main: { ...actor.main, model: this.withContext(sessionId, this.efforts?.apply(sessionId, actor.main.model, actor.main.entityId, actor.characterId) ?? actor.main.model)! },
       ...(actor.vision ? { vision: { ...actor.vision, model: this.withRates(actor.vision.model)! } } : {})
     } : undefined
   }
@@ -180,9 +182,22 @@ export class ModelService {
   private contextModels(sessionId: string): RuntimeModel[] {
     this.refresh(sessionId)
     const models = this.origin === 'local' ? [this.localChildren?.resolve(sessionId, this.configured) ?? this.configured] :
-      this.actors.has(sessionId) ? [this.directors.get(sessionId), ...[...this.actors.get(sessionId)!.values()].map(actor => actor.main.model)] :
+      this.actors.has(sessionId) ? [...this.actors.get(sessionId)!.values()].map(actor => actor.main.model) :
         [this.bindings.get(sessionId)?.model]
     return models.filter((model): model is RuntimeModel => Boolean(model))
+  }
+
+  effort(sessionId: string, actorId: string | number | null, choice?: Parameters<ReasoningSettings['set']>[2]) {
+    this.refresh(sessionId)
+    const actor = actorId === null ? undefined : this.actors.get(sessionId)?.get(String(actorId))
+    const model = actorId === null ? (this.actors.has(sessionId) ? undefined : this.origin === 'local' ? this.localChildren?.resolve(sessionId, this.configured) ?? this.configured : this.bindings.get(sessionId)?.model) : actor?.main.model
+    const entity = actor?.main.entityId ?? this.bindings.get(sessionId)?.entityId
+    if (!this.efforts || !model) {
+      if (choice) throw new Error('请先绑定当前角色的模型。')
+      return null
+    }
+    return choice ? this.efforts.set(sessionId, model, choice, entity, actor?.characterId)
+      : this.efforts.read(sessionId, model, entity, actor?.characterId)
   }
 
   contextInfo(sessionId: string) {
@@ -255,12 +270,11 @@ export class ModelService {
         ...modelStatus(this.origin, id.success ? this.resolveActorModel(sessionId, id.data) : undefined, actor?.main)
       }
     })
-    const director = modelStatus(this.origin, this.resolveDirector(sessionId))
-    const available = director.available && actors.length <= 32 && actors.every(actor => actor.available) && new Set(actors.map(actor => String(actor.actorId))).size === actors.length
+    const available = actors.length > 0 && actors.length <= 32 && actors.every(actor => actor.available) && new Set(actors.map(actor => String(actor.actorId))).size === actors.length
     return {
-      ...modelStatus(this.origin), mode: 'multi_actor', actors, director, available,
+      ...modelStatus(this.origin), mode: 'multi_actor', actors, available,
       label: `${actors.filter(actor => actor.available).length}/${actors.length} actor models configured`,
-      error: available ? null : 'Bind a director and a model for every distinct session participant before starting a conversation',
+      error: available ? null : 'Bind a model for every distinct session participant before starting a conversation',
     }
   }
 }

@@ -1,3 +1,5 @@
+import { effortCapabilities } from '../models/index.ts'
+import { catalogGenerationParameters } from './model-parameters.ts'
 import { z } from 'zod'
 import type { CoreEntity } from './model-schema.ts'
 
@@ -14,7 +16,12 @@ export function publicVendors(raw: unknown): Record<string, { name: string; icon
 
 export function modelOption(entity: CoreEntity, selectedId: string | number | undefined, vendors: ReturnType<typeof publicVendors>) {
   const vendor = vendors[entity.vendor]
-  return { id: String(entity.id), aiEntityId: entity.id, label: entity.ai_name || entity.ai_model, name: entity.ai_name,
+  const params = entity.default_params
+  const explicit = z.array(z.enum(['off','minimal','low','medium','high','xhigh','max'])).max(7).safeParse(params.reasoning_levels)
+  const effort = effortCapabilities({ provider: entity.vendor, id: entity.ai_model,
+    ...catalogGenerationParameters(params),
+    ...(explicit.success ? { reasoningLevels: explicit.data } : {}) })
+  return { ...(effort ? { effort } : {}), id: String(entity.id), aiEntityId: entity.id, label: entity.ai_name || entity.ai_model, name: entity.ai_name,
     provider: entity.vendor, providerName: vendor?.name || entity.vendor, providerIcon: vendor?.icon || entity.vendor,
     supportedModels: vendor?.models ?? [], modelID: entity.ai_model, status: entity.status, isMultimodal: entity.is_multimodal,
     isChoiceDefault: entity.is_choice_default, isVisionDefault: entity.is_vision_default, contextWindow: entity.default_params.context_window,

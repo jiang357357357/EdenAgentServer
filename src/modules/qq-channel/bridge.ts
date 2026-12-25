@@ -1,8 +1,7 @@
 import { accountKey, withAccount } from '../accounts/index.ts'
-import { MonClient, acquireMonServiceToken } from '@eden/integrations'
+import { channelDirectory } from '../mon/index.ts'
 import type { MonServiceIdentity } from '@eden/integrations'
 import type { EdenDatabase } from '@eden/store'
-import type { SessionService } from '../sessions/index.ts'
 import type { PermissionService } from '../permissions/index.ts'
 import { QqPermissionModeConflict } from '../permissions/index.ts'
 import type { BlobService } from '../blobs/index.ts'
@@ -14,7 +13,7 @@ import type { MonBindingService } from '../mon/index.ts'
 import { z } from 'zod'
 import { qqTurnStatus } from './reply-status.ts'
 import { QqPrivateSessionBindings } from './private-session.ts'
-import { rememberPeer } from '../sessions/channel-peer.ts'
+import { rememberPeer, type SessionService } from '../sessions/index.ts'
 import { resolveQqPermission } from './permission-bridge.ts'
 import { QqSharedBridge } from './shared-bridge.ts'
 import { qqSharedInput } from './turn-origin.ts'
@@ -155,8 +154,8 @@ export class QqChannelBridge {
   async availability(raw: unknown): Promise<unknown> {
     const input = availabilityInput.parse(raw)
     if (input.user_id !== this.identity.userId) throw new Error('QQ channel owner mismatch')
-    const token = await acquireMonServiceToken(this.identity, this.abort.signal)
-    const result = await loadMonCatalog(new MonClient(this.identity.coreBaseUrl, token), input.character_id, this.abort.signal)
+    const {client} = await channelDirectory(this.mon,this.identity,this.abort.signal)
+    const result = await loadMonCatalog(client, input.character_id, this.abort.signal)
     if (String(result.catalog.character.id) !== String(input.character_id)) throw new Error('QQ bound character does not match assistant')
     return { available: Boolean(result.binding), reason: result.binding ? null : 'NO_MODEL', qq_permission_protocol: 'conversation.v1',
       qq_shared_history_protocol: QQ_SHARED_HISTORY_PROTOCOL,

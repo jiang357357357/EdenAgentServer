@@ -7,7 +7,7 @@ import { SessionRepository, SessionService } from '../src/modules/sessions/index
 import { MonBindingService } from '../src/modules/mon/index.ts'
 import { modelRoutes } from '../src/transport/rpc/model.routes.ts'
 
-test('explicit actor and director selection preserve target identity, durable intent and unrelated bindings', async () => {
+test('actor selection and rejected legacy director selection preserve target identity, durable intent and unrelated bindings', async () => {
   const selected = new Map<number, number | null>([[1, 1], [2, null], [3, 1]])
   const patches: { url: string; body: unknown }[] = []
   const entity = (id: number) => ({ id, ai_model: `model-${id}`, ai_name: `Model ${id}`, vendor: 'test', status: 'active',
@@ -43,7 +43,7 @@ test('explicit actor and director selection preserve target identity, durable in
   const params = { sessionId: session.id, coreBaseUrl: `http://127.0.0.1:${address.port}`, coreToken: 'private-token', aiEntityId: 2 }
   try {
     await mon.catalog(params)
-    await assert.rejects(Promise.resolve(routes['model.select']!(params)), /explicit actor or director/)
+    await assert.rejects(Promise.resolve(routes['model.select']!(params)), /explicit actor/)
     await assert.rejects(Promise.resolve(routes['model.select']!({ ...params, target: { kind: 'actor', actorId: 99 } })), /belong/)
     assert.equal(patches.length, 0)
     db.connection.exec("CREATE TRIGGER reject_selection BEFORE INSERT ON mon_operations BEGIN SELECT RAISE(ABORT, 'intent failure'); END")
@@ -54,13 +54,12 @@ test('explicit actor and director selection preserve target identity, durable in
     assert.deepEqual(patches, [{ url: '/api/characters/2/', body: { ai_talk_entity_id: 2 } }])
     assert.equal(models.resolveActorModel(session.id, 1)?.id, 'model-1')
     assert.equal(models.resolveActorModel(session.id, 22)?.id, 'model-2')
-    assert.equal(models.resolveDirector(session.id)?.id, 'model-1')
-    await routes['model.select']!({ ...params, target: { kind: 'director' } })
-    assert.deepEqual(patches[1], { url: '/api/characters/3/', body: { ai_talk_entity_id: 2 } })
-    assert.equal(models.resolveDirector(session.id)?.id, 'model-2')
+    assert.equal(models.resolveDirector(session.id), undefined)
+    await assert.rejects(Promise.resolve(routes['model.select']!({ ...params, target: { kind: 'director' } })), /participant model/)
+    assert.equal(patches.length, 1)
     assert.equal(models.resolveActorModel(session.id, 1)?.id, 'model-1')
     assert.equal(models.resolveActorModel(session.id, 22)?.id, 'model-2')
-    assert.deepEqual(db.connection.prepare('SELECT state FROM mon_operations ORDER BY rowid').all().map(row => row.state), ['applied', 'applied'])
+    assert.deepEqual(db.connection.prepare('SELECT state FROM mon_operations ORDER BY rowid').all().map(row => row.state), ['applied'])
     assert.doesNotMatch(JSON.stringify(repository.events.list(session.id)), /private-key|private-token/)
   } finally {
     await mon.close(); await sessions.close(); db.close(); core.closeAllConnections()

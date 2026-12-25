@@ -82,3 +82,19 @@ test('phase queries use session/turn/kind indexes and never restore stream bodie
     assert.ok(plan.every(row => !/SCAN events|USE TEMP B-TREE/.test(String(row.detail))))
   }
 })
+
+test('stream timing survives mid-response read and interruption without exposing any model body', t => {
+  const f = fixture(t)
+  const requestId = 'r'
+  f.at(2000); f.event('model.request', { requestId, timing: 'stream' })
+  f.at(3000); f.event('model.phase', { requestId, stage: 'thinking' })
+  f.at(5000)
+  assert.deepEqual(f.read().breakdown?.stages?.thinking, { elapsedMs: 0, activeIds: ['r'], activeSince: 3000 })
+  f.at(6000); f.event('model.phase', { requestId, stage: 'output' })
+  f.at(9000); f.inputs.finish(f.input, 'Stopped')
+  f.at(99000)
+  assert.deepEqual(replyTimerSnapshotSchema.parse(f.read()).breakdown?.stages, {
+    waiting: { elapsedMs: 1000, activeIds: [] }, thinking: { elapsedMs: 3000, activeIds: [] },
+    output: { elapsedMs: 3000, activeIds: [] },
+  })
+})

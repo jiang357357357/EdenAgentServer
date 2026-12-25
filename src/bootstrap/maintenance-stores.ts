@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
-import { EdenDatabase } from '@eden/store'
+import { EdenDatabase, accountStorage, agentDatabase, checkIntegrity, realmDirectory } from '@eden/store'
 import { accountKey } from '../modules/accounts/index.ts'
 import { assertLocalPath, readMaintenance } from '../modules/maintenance/index.ts'
 import { openRuntime, type RuntimeScope } from './runtime-scope.ts'
@@ -10,7 +10,7 @@ import type { ServerConfig } from './config.ts'
 export function maintenanceContext(config: ServerConfig) {
   const root = config.monWorkspaceRoot, marker = readMaintenance(root)
   if (!root || !marker) throw new Error('维护启动需要当前安装的有效维护标记')
-  const realms = path.join(root, 'Data', 'Agent', 'realms')
+  const realms = realmDirectory(root, 'portable')
   if (config.origin !== 'mon' || path.resolve(config.dataRoot) !== path.join(realms, 'mon')) throw new Error('安装维护由当前伊甸园宿主统一接管两个世界')
   assertLocalPath(config.dataRoot)
   if (config.os) {
@@ -21,27 +21,27 @@ export function maintenanceContext(config: ServerConfig) {
   return { root, marker }
 }
 
-function checkDatabase(filename: string, origin: 'mon' | 'local') {
+function checkDatabase(filename: string, origin: 'mon' | 'local', accountKey?: string) {
   assertLocalPath(filename)
-  const db = new EdenDatabase(filename, origin)
+  const db = new EdenDatabase(filename, origin, accountKey)
   try {
-    const result = db.connection.prepare('PRAGMA quick_check').all()
-    if (result.some(row => Object.values(row)[0] !== 'ok')) throw new Error('Agent 数据库完整性校验失败')
+    checkIntegrity(db.connection)
   } finally { db.close() }
 }
 
 async function openAccount(config: ServerConfig, origin: 'mon' | 'local', accountRoot: string, directory: string) {
-  const storage = path.join(accountRoot, 'storage'), filename = path.join(storage, 'eden-agent.db')
+  const storage = accountStorage(accountRoot), filename = agentDatabase(storage)
   if (!existsSync(filename)) return undefined
-  checkDatabase(filename, origin)
+  assertLocalPath(path.join(accountRoot, 'account.json'))
   const account = JSON.parse(readFileSync(path.join(accountRoot, 'account.json'), 'utf8'))
   if (typeof account.userId !== 'string' || !account.userId || account.userId.length > 128 || typeof account.coreBaseUrl !== 'string' || account.key !== accountKey(account.coreBaseUrl, account.userId) || createHash('sha256').update(account.key).digest('hex') !== directory) throw new Error('维护账户目录身份不匹配')
+  checkDatabase(filename, origin, account.key)
   return openRuntime({ ...config, origin, account, dataRoot: storage, databasePath: filename,
     defaultWorkspaceRoot: path.join(accountRoot, 'workspace'), systemSkillRoots: [path.join(accountRoot, 'skills')], monIdentity: undefined })
 }
 
 async function openRealm(config: ServerConfig, root: string, origin: 'mon' | 'local', runtimes: RuntimeScope[]) {
-  const dataRoot = path.join(root, 'Data', 'Agent', 'realms', origin), legacy = path.join(dataRoot, 'eden-agent.db')
+  const dataRoot = path.join(realmDirectory(root, 'portable'), origin), legacy = agentDatabase(dataRoot)
   if (existsSync(legacy)) checkDatabase(legacy, origin)
   if (origin === 'local') runtimes.push(await openRuntime({ ...config, origin, account: undefined, monIdentity: undefined,
     os: undefined, dataRoot, databasePath: legacy, defaultWorkspaceRoot: path.join(dataRoot, 'workspace') }))

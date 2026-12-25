@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { jsonValue, directorPlanSchema, directorRunSchema, toJson } from '@eden/api'
 import type { DirectorPlan, DirectorRun, JsonValue } from '@eden/api'
 import type { SessionRepository } from '../sessions/index.ts'
+import { planningBudget } from './attention.ts'
 import { directorCompatibilityEvents } from './compatibility-events.ts'
 import { publicParticipants } from '../actors/index.ts'
 
@@ -50,12 +51,16 @@ export class DirectorRunRepository {
     })
   }
 
-  completeBeat(planId: string, index: number): DirectorRun {
-    return this.change(planId, 'director.beat.completed', run => {
+  completeBeat(planId: string, index: number, next?: DirectorPlan['beats'][number]): DirectorRun {
+    return this.change(planId, 'director.beat.completed', (run, participants) => {
       if (run.status !== 'running' || run.activeBeatIndex !== index) throw new Error('Director beat is not active')
       const { activeBeatIndex: _active, ...rest } = run
       const completedBeatIndexes = [...run.completedBeatIndexes, index]
-      return { ...rest, completedBeatIndexes, status: completedBeatIndexes.length === run.beats.length ? 'completed' : 'running' }
+      if (next && (run.source !== 'autonomous' || index !== run.beats.length - 1 || run.beats.length >= planningBudget(run.participantCount) ||
+        String(run.beats[index]!.actorId) === String(next.actorId) || !participants.some(item =>
+          item && typeof item === 'object' && !Array.isArray(item) && String(item.actorId) === String(next.actorId)))) throw new Error('Invalid next participant')
+      const beats = next ? [...run.beats, next] : run.beats
+      return { ...rest, beats, completedBeatIndexes, status: completedBeatIndexes.length === beats.length ? 'completed' : 'running' }
     })
   }
 
@@ -72,13 +77,14 @@ export class DirectorRunRepository {
     for (const row of rows) this.fail(String(row.id), 'Host restarted before the director run completed; no beats were replayed')
   }
 
-  private change(planId: string, kind: string, update: (run: DirectorRun) => DirectorRun): DirectorRun {
+  private change(planId: string, kind: string, update: (run: DirectorRun, participants: JsonValue[]) => DirectorRun): DirectorRun {
     const result = this.sessions.database.transaction(() => {
       const row = this.sessions.database.connection.prepare('SELECT * FROM director_runs WHERE id=?').get(planId)
       if (!row) throw new Error('Director run not found')
-      const run = directorRunSchema.parse({ ...update(directorRunSchema.parse(parseStoredIdentity(String(row.run_json)))), updatedAt: Date.now() })
+      const participants = z.array(jsonValue).parse(parseStoredIdentity(String(row.participants_json)))
+      const run = directorRunSchema.parse({ ...update(directorRunSchema.parse(parseStoredIdentity(String(row.run_json))), participants), updatedAt: Date.now() })
       this.sessions.database.connection.prepare('UPDATE director_runs SET run_json=? WHERE id=?').run(JSON.stringify(run), planId)
-      const events = this.insertEvents(String(row.session_id), String(row.turn_id), kind, run, z.array(jsonValue).parse(parseStoredIdentity(String(row.participants_json))))
+      const events = this.insertEvents(String(row.session_id), String(row.turn_id), kind, run, participants)
       return { run, events }
     })
     for (const event of result.events) this.sessions.events.publish(event)

@@ -1,4 +1,3 @@
-import sharp from 'sharp'
 import type { AttachmentSnapshot } from '@eden/api'
 import { attachmentSnapshotSchema } from '@eden/api'
 import type { EdenDatabase } from '@eden/store'
@@ -6,8 +5,6 @@ import type { RuntimeImage } from '@eden/runtime-pi'
 import type { BlobService } from '../blobs/index.ts'
 
 const MAX_PIXELS = 64_000_000, MAX_DIMENSION = 8192
-// Version and encoder build participate in cache identity. Source bytes are never rewritten.
-const VERSION = `eden.image-projection.v1:${sharp.versions.sharp}:${sharp.versions.vips}:1024k:2048:q85-75-60`
 const options = { limitInputPixels: MAX_PIXELS, failOn: 'error' as const, animated: false }
 let active = 0
 const waiting: (() => void)[] = []
@@ -20,6 +17,7 @@ async function limited<T>(work: () => Promise<T>): Promise<T> {
 /** Full decode at admission, not merely a magic-byte check. GIF preview is explicitly first-frame only. */
 export async function inspectRaster(bytes: Buffer) {
   return limited(async () => {
+    const { default: sharp } = await import('sharp')
     const image = sharp(bytes, options), metadata = await image.metadata()
     const { width, height } = metadata
     if (!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION || width * height > MAX_PIXELS)
@@ -35,15 +33,18 @@ export class ImageProjection {
   constructor(private readonly blobs: BlobService, private readonly database?: EdenDatabase) {}
 
   async image(source: AttachmentSnapshot, bytes: Buffer): Promise<RuntimeImage> {
-    const key = `attachment.projection:${VERSION}:${source.sha256}`
+    const { default: sharp } = await import('sharp')
+    // Version and encoder build participate in cache identity. Source bytes are never rewritten.
+    const version = `eden.image-projection.v1:${sharp.versions.sharp}:${sharp.versions.vips}:1024k:2048:q85-75-60`
+    const key = `attachment.projection:${version}:${source.sha256}`
     const existing = this.pending.get(key)
     if (existing) return existing
-    const work = this.project(key, bytes).finally(() => this.pending.delete(key))
+    const work = this.project(key, bytes, sharp).finally(() => this.pending.delete(key))
     this.pending.set(key, work)
     return work
   }
 
-  private async project(key: string, bytes: Buffer): Promise<RuntimeImage> {
+  private async project(key: string, bytes: Buffer, sharp: typeof import('sharp').default): Promise<RuntimeImage> {
     const cached = this.database?.connection.prepare('SELECT value_json FROM runtime_settings WHERE key=?').get(key)
     let ref = cached ? attachmentSnapshotSchema.parse(JSON.parse(String(cached.value_json))) : this.memory.get(key)
     if (!ref) {

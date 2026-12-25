@@ -2,6 +2,7 @@ import type { MonServiceIdentity } from '@eden/integrations'
 
 /** Installation-owned capabilities are shared by Core; account runtimes retain their own databases. */
 export interface OsConfig {
+  identityStore?: import('../accounts/index.ts').IdentityStore | undefined
   root: string
   databasePath: string
   vectorDir: string

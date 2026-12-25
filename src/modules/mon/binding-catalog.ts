@@ -18,7 +18,7 @@ export async function sessionCatalog(client: MonClient, signal: AbortSignal, ses
     if (!saveConnection) return toJson(catalog)
     const result = await bind()
     signal.throwIfAborted()
-    commitMonModels(models, sessions, sessionId, { mode: 'multi', director: result.directorBinding.model,
+    commitMonModels(models, sessions, sessionId, { mode: 'multi', director: null,
       actors: result.bindings.map(actor => ({ ...actor, vision: actor.vision ?? null })) },
     'session.actor_models.bound', toJson({ actors: catalog.actors, director: catalog.director }), saveConnection)
     refreshParticipantVoiceBindings(sessions, sessionId, result.voiceBindings)

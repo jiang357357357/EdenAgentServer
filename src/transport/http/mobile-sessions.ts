@@ -10,8 +10,9 @@ import { detectImageMime } from '../../modules/attachments/index.ts'
 import { BlobNotFoundError } from '../../modules/blobs/index.ts'
 import { MessageDeletion } from '../../modules/sessions/index.ts'
 import { BodyError, readBlobBody } from './blob-body.ts'
-import { MobileCallSpeech, mobileVoiceSchema, mobileVoiceScope } from './mobile-call.ts'
-import { MobileControls, mobileControlsSchema, mobileControlsScope, mobileSessionSummary } from './mobile-controls.ts'
+import { mobileHandlers } from './mobile-handlers.ts'
+import { mobileVoiceSchema, mobileVoiceScope } from './mobile-call.ts'
+import { mobileControlsSchema, mobileControlsScope, mobileSessionSummary } from './mobile-controls.ts'
 import { mobileAssetId, mobileAudioMime, mobileCharacterId, mobileEventKinds, mobileMessage, mobileSticker, record } from './mobile-messages.ts'
 import { withSavedSpeech } from './mobile-speech.ts'
 import { mobileMessagesWithTools } from './mobile-tool-exchanges.ts'
@@ -23,7 +24,7 @@ const writeScope = 'mobile:sessions:send'
 const deleteScope = 'mobile:sessions:delete'
 const readScope = 'mobile:sessions:read'
 const scopes = new Set([readScope, writeScope, deleteScope, mobileVoiceScope, mobileControlsScope])
-const requestSchema = z.object({
+export const requestSchema = z.object({
   user_id: z.string().regex(/^[1-9][0-9]{0,18}$/),
   session_id: z.string().min(1).max(128).optional(),
   before: z.string().uuid().optional(),
@@ -50,7 +51,7 @@ const requestSchema = z.object({
   asset: z.object({ id: mobileAssetId, event_id: z.string().uuid(), offset: z.number().int().min(0).max(sessionAttachmentLimit).optional() }).strict().optional(),
 }).strict()
 type MobileRequest = z.infer<typeof requestSchema>
-type MobileRuntime = Awaited<ReturnType<AccountRuntimes['get']>>
+export type MobileRuntime = Awaited<ReturnType<AccountRuntimes['get']>>
 
 type MobileRepository = MobileRuntime['services']['sessions']['repository']
 
@@ -86,11 +87,9 @@ function sendRequestError(response: ServerResponse, scope: unknown, error: unkno
 
 export class MobileSessionsHttp {
   private readonly nonces = new Map<string, number>()
-  private readonly voice = new MobileCallSpeech()
-  private readonly controls: MobileControls | undefined
+  private readonly handlers: ReturnType<typeof mobileHandlers>
   constructor(private readonly runtimes: AccountRuntimes) {
-    const identity = runtimes.config.monIdentity
-    this.controls = identity ? new MobileControls(identity) : undefined
+    this.handlers = mobileHandlers(runtimes)
   }
 
   async handle(request: IncomingMessage, response: ServerResponse) {
@@ -124,22 +123,21 @@ export class MobileSessionsHttp {
         const repository = runtime.services.sessions.repository
         const conversationOperation = hasConversationOperation(input)
         if (input.control) {
-          if (!this.controls) throw new BodyError(503, '桌面会话设置不可用')
+          if (!this.handlers.controls) throw new BodyError(503, '桌面会话设置不可用')
           if (input.voice || conversationOperation)
             throw new BodyError(400, 'Invalid session control operation')
-          return this.controls.handle(runtime, input.user_id, input.session_id, input.control)
+          return this.handlers.controls.handle(runtime, input.user_id, input.session_id, input.control)
         }
         if (input.voice) {
           if (!input.session_id) throw new BodyError(400, 'Session required')
           if (conversationOperation)
             throw new BodyError(400, 'Invalid voice operation')
-          return this.voice.handle(runtime, input.user_id, input.session_id, input.voice)
+          return this.handlers.voice.handle(runtime, input.user_id, input.session_id, input.voice)
         }
         if (input.session_id) return readConversation(runtime, input.session_id, input)
         if (conversationOperation)
           throw new BodyError(400, 'Session required')
-        const sessions = await repository.listAsync(50, false, false, undefined, undefined, undefined, false)
-        return { sessions: sessions.map(mobileSessionSummary) }
+        return { sessions: await mobileList(repository) }
       })
       send(response, result ? 200 : 404, result ?? { error: 'Desktop session or message cursor not found' })
     } catch (error) {
@@ -164,35 +162,51 @@ export class MobileSessionsHttp {
   }
 }
 
-async function readConversation(runtime: MobileRuntime, id: string, input: MobileRequest) {
+export async function readConversation(runtime: MobileRuntime, id: string, input: MobileRequest) {
   const service = runtime.services.sessions
   const repository = service.repository
   try {
-    const session = repository.read(id)
-    if (session.status !== 'active' || session.archived || session.purpose !== 'user_chat'
-      || session.sourceChannel !== 'app') return null
+    const session = activeMobileSession(repository, id)
+    if (!session) return null
     if (input.send) return submitConversation(runtime, id, input.send)
     if (input.delete_reply) return modifyReply(runtime, id, input.delete_reply, 'delete')
     if (input.copy_reply) return modifyReply(runtime, id, input.copy_reply, 'copy')
     if (input.stream) return streamConversation(runtime, id, input.stream)
     if (input.asset) return readAttachment(runtime, id, input.asset)
     if (input.avatar) return conversationAvatar(repository, session, input.avatar)
-    const character_id = participantCharacter(session.participants[0])
-    const page = repository.events.messages(id, input.before, 30)
-    const messages = mobileMessagesWithTools(repository.events, id, page.items)
-    return {
-      title: session.title,
-      character_id,
-      messages: messages.some(message => !message.outgoing && message.sender_event_id)
-        ? withSavedSpeech(messages, runtime.services.speech.list({ sessionId: id })) : messages,
-      before: page.nextCursor,
-    }
+    return conversationPage(runtime, session, input.before)
   } catch (error) {
     if (error instanceof Error && [
       'Session not found', 'Message cursor not found in session', '会话不存在或不属于当前账号',
     ].includes(error.message))
       return null
     throw error
+  }
+}
+
+export function activeMobileSession(repository: MobileRepository, id: string) {
+  const session = repository.read(id)
+  return session.status === 'active' && !session.archived && session.purpose === 'user_chat'
+    && session.sourceChannel === 'app' ? session : null
+}
+
+export async function mobileList(repository: MobileRepository) {
+  const sessions = await repository.listAsync(50, false, false, undefined, undefined, undefined, false)
+  return sessions.map(mobileSessionSummary)
+}
+
+export function conversationPage(runtime: MobileRuntime, session: ReturnType<MobileRepository['read']>, before?: string) {
+  const repository = runtime.services.sessions.repository
+  const id = session.id
+  const character_id = participantCharacter(session.participants[0])
+  const page = repository.events.messages(id, before, 30)
+  const messages = mobileMessagesWithTools(repository.events, id, page.items)
+  return {
+    title: session.title,
+    character_id,
+    messages: messages.some(message => !message.outgoing && message.sender_event_id)
+      ? withSavedSpeech(messages, runtime.services.speech.list({ sessionId: id })) : messages,
+    before: page.nextCursor,
   }
 }
 
@@ -247,7 +261,7 @@ async function submitConversation(runtime: MobileRuntime, id: string, draft: Non
   return { input_id: accepted.inputId, after: service.repository.events.turnCursor(id, accepted.turnId) }
 }
 
-function streamConversation(runtime: MobileRuntime, id: string, stream: NonNullable<MobileRequest['stream']>) {
+export function streamConversation(runtime: MobileRuntime, id: string, stream: NonNullable<MobileRequest['stream']>) {
   const service = runtime.services.sessions
   const input = service.readInputState(id, stream.input_id)
   if (!input) return null

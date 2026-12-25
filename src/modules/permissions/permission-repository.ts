@@ -15,9 +15,13 @@ export class PermissionRepository {
     })
   }
 
-  list(sessionId?: string): PermissionRequest[] {
-    const rows = sessionId ? this.database.connection.prepare(`SELECT * FROM permission_requests WHERE ${accountFilter(this.database, 'session_id')} AND session_id=? ORDER BY created_at`).all(sessionId) :
-      this.database.connection.prepare(`SELECT * FROM permission_requests WHERE ${accountFilter(this.database, 'session_id')} ORDER BY created_at`).all()
+  list(sessionId?: string, pendingOnly = false): PermissionRequest[] {
+    const conditions = [accountFilter(this.database, 'session_id')]
+    if (pendingOnly) conditions.unshift("state='pending'")
+    if (sessionId) conditions.push('session_id=?')
+    const rows = this.database.connection.prepare(
+      `SELECT * FROM permission_requests WHERE ${conditions.join(' AND ')} ORDER BY created_at`
+    ).all(...(sessionId ? [sessionId] : []))
     return rows.map(row => ({ id: String(row.id), sessionId: String(row.session_id), turnId: String(row.turn_id),
       operationId: String(row.operation_id), capability: String(row.capability), resource: String(row.resource), state: String(row.state),
       details: jsonValue.parse(JSON.parse(String(row.request_json))), createdAt: Number(row.created_at) }))
